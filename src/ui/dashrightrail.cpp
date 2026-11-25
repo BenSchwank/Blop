@@ -75,19 +75,11 @@ SegStyle styleForModule(const QString &id) {
 }
 
 QString calloutWash(const QString &id) {
-  if (id == QLatin1String("weather")) {
-    return BlopTheme::instance().isDark()
-               ? QStringLiteral("rgba(91,157,255,0.12)")
-               : QStringLiteral("rgba(91,157,255,0.09)");
-  }
-  if (id == QLatin1String("focus")) {
-    return BlopTheme::instance().isDark()
-               ? QStringLiteral("rgba(52,211,153,0.12)")
-               : QStringLiteral("rgba(16,185,129,0.08)");
-  }
+  // Plain system look — neutral callouts, no accent-colored washes.
+  Q_UNUSED(id);
   return BlopTheme::instance().isDark()
-             ? QStringLiteral("rgba(255,255,255,0.03)")
-             : QStringLiteral("rgba(15,23,42,0.03)");
+             ? QStringLiteral("rgba(255,255,255,0.04)")
+             : QStringLiteral("#F4F5F7");
 }
 
 QString softWash() {
@@ -330,15 +322,14 @@ void DashRightRail::paintEvent(QPaintEvent *event) {
   p.fillRect(0, UiScale::dp(12), 1, qMax(0, height() - UiScale::dp(24)),
              QColor(55, 53, 47, BlopTheme::instance().isDark() ? 40 : 28));
 #else
-  // Floating translucent card over the page's ink field — no hairline.
+  // Solid floating card, same tokens as the DashWidget default card.
   const int i = UiScale::dp(8);
-  QColor fill = railFill();
-  fill.setAlphaF(BlopTheme::instance().isDark() ? 0.55 : 0.70);
+  const bool dark = BlopTheme::instance().isDark();
   p.setRenderHint(QPainter::Antialiasing, true);
-  p.setPen(Qt::NoPen);
-  p.setBrush(fill);
-  p.drawRoundedRect(rect().adjusted(i, i, -i, -i), UiScale::dp(14),
-                    UiScale::dp(14));
+  p.setPen(QPen(dark ? QColor(255, 255, 255, 15) : QColor(15, 23, 42, 20), 1));
+  p.setBrush(dark ? QColor(0x2B, 0x30, 0x3A) : QColor(0xFF, 0xFF, 0xFF));
+  p.drawRoundedRect(rect().adjusted(i, i, -i, -i), UiScale::dp(16),
+                    UiScale::dp(16));
 #endif
 }
 

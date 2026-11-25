@@ -5,7 +5,6 @@
 #include <QVector>
 #include <QWidget>
 
-class BlopInkField;
 class BlopModal;
 class DashCanvas;
 class DashPageScroll;
@@ -73,7 +72,6 @@ private:
   QWidget *m_bodyRow{nullptr};
   DashPageScroll *m_scroll{nullptr};
   DashCanvas *m_canvas{nullptr};
-  BlopInkField *m_ink{nullptr};
   DashRightRail *m_rightRail{nullptr};
   QTimer *m_clockTimer{nullptr};
   QShortcut *m_undoShortcut{nullptr};

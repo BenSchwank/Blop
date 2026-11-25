@@ -1,7 +1,6 @@
 #include "dashboardpage.h"
 
 #include "blop_inwindow_menu.h"
-#include "blopinkfield.h"
 #include "blop_modal.h"
 #include "blop_scroll.h"
 #include "blop_theme.h"
@@ -85,10 +84,6 @@ QString phonePillQss(bool accented) {
 DashboardPage::DashboardPage(QWidget *parent) : QWidget(parent) {
   setObjectName(QStringLiteral("DashboardPage"));
   setAttribute(Qt::WA_StyledBackground, true);
-#ifndef Q_OS_ANDROID
-  // Desktop "ink" backdrop: drifting accent blobs behind board + right rail.
-  m_ink = new BlopInkField(this);
-#endif
 
   m_root = new QVBoxLayout(this);
   m_root->setContentsMargins(0, 0, 0, 0);
@@ -313,18 +308,8 @@ void DashboardPage::paintEvent(QPaintEvent *event) {
   Q_UNUSED(event);
   QPainter p(this);
   p.fillRect(rect(), BlopTheme::instance().isDark()
-                         ? BlopStyle::obsidianContent()
-                         : QColor(0xF8, 0xFA, 0xFC));
-  if (BlopTheme::instance().isDark()) {
-    QRadialGradient vig(rect().center(),
-                        qMax(rect().width(), rect().height()) * 0.72);
-    vig.setColorAt(0.0, QColor(255, 255, 255, 10));
-    vig.setColorAt(0.55, QColor(255, 255, 255, 0));
-    vig.setColorAt(1.0, QColor(0, 0, 0, 55));
-    p.fillRect(rect(), vig);
-  }
-  if (m_ink)
-    m_ink->paint(p, rect());
+                         ? BlopStyle::libraryMain()
+                         : BlopStyle::paperBgLibrary());
 #endif
 }
 
