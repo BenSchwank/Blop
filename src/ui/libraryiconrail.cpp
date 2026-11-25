@@ -17,7 +17,10 @@
 #include <QPen>
 #include <QPixmap>
 #include <QToolButton>
+#include <QVariantAnimation>
 #include <QVBoxLayout>
+
+#include <cmath>
 
 namespace {
 QString accentRgba(const QColor &c, qreal a) {
@@ -132,8 +135,59 @@ QToolButton *LibraryIconRail::buttonFor(const QString &id) const {
 }
 
 void LibraryIconRail::setActiveId(const QString &id) {
+  if (id == m_active) {
+    refreshStyles();
+    return;
+  }
+#ifdef Q_OS_ANDROID
   m_active = id;
   refreshStyles();
+#else
+  // Ink blob: the drop flows from the currently shown active icon to the new
+  // one. Geometry is sampled at paint time so layout shifts can't break it.
+  m_fromId = m_visualActive.isEmpty() ? m_active : m_visualActive;
+  m_active = id;
+  const int dur = BlopMotion::duration(460);
+  if (!isVisible() || !buttonFor(m_fromId) || !buttonFor(m_active) ||
+      dur <= 0) {
+    m_t = 1.0;
+    m_visualActive = id;
+    m_fromId = id;
+    refreshStyles();
+    update();
+    return;
+  }
+  m_t = 0.0;
+  if (!m_blobAnim) {
+    m_blobAnim = new QVariantAnimation(this);
+    m_blobAnim->setStartValue(0.0);
+    m_blobAnim->setEndValue(1.0);
+    m_blobAnim->setEasingCurve(QEasingCurve::Linear);
+    connect(m_blobAnim, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant &v) {
+              m_t = v.toReal();
+              const QString vis =
+                  (m_t >= 0.55) ? m_active : m_fromId;
+              if (vis != m_visualActive) {
+                m_visualActive = vis;
+                refreshStyles();
+              }
+              update();
+            });
+    connect(m_blobAnim, &QVariantAnimation::finished, this, [this] {
+      m_t = 1.0;
+      m_visualActive = m_active;
+      m_fromId = m_active;
+      refreshStyles();
+      update();
+    });
+  }
+  m_blobAnim->setDuration(dur);
+  m_blobAnim->stop();
+  m_blobAnim->start();
+  refreshStyles();
+  update();
+#endif
 }
 
 void LibraryIconRail::setAccentColor(const QColor &color) {
@@ -215,6 +269,15 @@ void LibraryIconRail::applyBrand() {
 void LibraryIconRail::hideEvent(QHideEvent *event) {
   hideFlyout();
   QWidget::hideEvent(event);
+}
+
+bool LibraryIconRail::event(QEvent *event) {
+#ifndef Q_OS_ANDROID
+  if (event->type() == QEvent::Resize ||
+      event->type() == QEvent::LayoutRequest)
+    update();
+#endif
+  return QWidget::event(event);
 }
 
 bool LibraryIconRail::eventFilter(QObject *watched, QEvent *event) {
@@ -320,6 +383,65 @@ void LibraryIconRail::paintEvent(QPaintEvent *event) {
   // Desktop shell: rail is part of the seamless dark L-frame with the title
   // bar — just the frame color, no card.
   p.fillRect(rect(), BlopShell::frameColor());
+
+  // Ink blob behind the transparent buttons: a liquid drop that stretches
+  // from the previous active icon to the new one.
+  QToolButton *a =
+      buttonFor(m_fromId.isEmpty() ? m_active : m_fromId);
+  QToolButton *b = buttonFor(m_active);
+  if (a && b) {
+    constexpr qreal kPi = 3.14159265358979323846;
+    const auto lerp = [](qreal x, qreal y, qreal k) { return x + (y - x) * k; };
+    const auto outCubic = [](qreal k) {
+      const qreal u = 1.0 - k;
+      return 1.0 - u * u * u;
+    };
+    const auto inOutCubic = [](qreal k) {
+      return k < 0.5 ? 4.0 * k * k * k
+                     : 1.0 - std::pow(-2.0 * k + 2.0, 3) / 2.0;
+    };
+    const QRectF ra = a->geometry();
+    const QRectF rb = b->geometry();
+    const qreal eL = outCubic(qBound(0.0, m_t / 0.70, 1.0));
+    const qreal eT = inOutCubic(qBound(0.0, (m_t - 0.25) / 0.75, 1.0));
+    const bool down = rb.center().y() >= ra.center().y();
+    qreal top, bot;
+    if (down) {
+      bot = lerp(ra.bottom(), rb.bottom(), eL);
+      top = lerp(ra.top(), rb.top(), eT);
+    } else {
+      top = lerp(ra.top(), rb.top(), eL);
+      bot = lerp(ra.bottom(), rb.bottom(), eT);
+    }
+    if (bot < top)
+      bot = top;
+    const qreal span = qMax<qreal>(bot - top, 2.0);
+    const qreal buttonSize = UiScale::dp(40);
+    const qreal dist = qAbs(rb.center().y() - ra.center().y());
+    const qreal stretch =
+        dist > 0 ? qBound(0.0, (span - buttonSize) / dist, 1.0) : 0.0;
+    const qreal w =
+        buttonSize - UiScale::dp(8) * std::sin(kPi * qMin<qreal>(1.0, stretch));
+    const qreal cx = rb.center().x();
+    const qreal rad =
+        qMin<qreal>(UiScale::dp(12), qMin(w / 2.0, span / 2.0));
+    QColor ink = m_accent;
+    ink.setAlphaF(0.18);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setPen(Qt::NoPen);
+    p.setBrush(ink);
+    QPainterPath blob;
+    blob.addRoundedRect(QRectF(cx - w / 2.0, top, w, span), rad, rad);
+    // Trailing droplet while the drop is in flight.
+    if (m_t > 0.15 && m_t < 0.85) {
+      const qreal dr = UiScale::dp(5) * std::sin(kPi * m_t);
+      const qreal gap = UiScale::dp(6);
+      const qreal cy = down ? top - gap - dr : bot + gap + dr;
+      if (dr > 0.5)
+        blob.addEllipse(QPointF(cx, cy), dr, dr);
+    }
+    p.drawPath(blob);
+  }
 #endif
 }
 
@@ -335,8 +457,10 @@ void LibraryIconRail::refreshStyles() {
                                  : QStringLiteral("rgba(0,0,0,0.08)");
   const QString press = darkRail ? QStringLiteral("rgba(255,255,255,0.16)")
                                  : QStringLiteral("rgba(0,0,0,0.12)");
+#ifdef Q_OS_ANDROID
   const QString onBg = accentRgba(m_accent, 0.18);
   const QString onHover = accentRgba(m_accent, 0.28);
+#endif
   const int rad = BlopStyle::radiusMdDp();
   setStyleSheet(QStringLiteral(
       "QWidget#LibraryIconRail { background: %1; border: none; }"
@@ -356,7 +480,13 @@ void LibraryIconRail::refreshStyles() {
     if (!btn)
       continue;
     const bool isNew = it.key() == QLatin1String("new");
+#ifdef Q_OS_ANDROID
     const bool on = !isNew && it.key() == m_active;
+#else
+    // Desktop: the painted blob carries the highlight; the icon tint flips
+    // when the drop "arrives" (m_visualActive tracks the flight).
+    const bool on = !isNew && it.key() == m_visualActive;
+#endif
     const QString iconKey = btn->property("iconKey").toString();
     const bool lightRail = BlopStyle::libraryIconRail().lightness() > 140;
     const QColor idleIcon =
@@ -368,6 +498,7 @@ void LibraryIconRail::refreshStyles() {
                          UiScale::dp(20)));
     }
     if (on) {
+#ifdef Q_OS_ANDROID
       btn->setStyleSheet(QStringLiteral(
           "QToolButton#LibraryIconRailBtn {"
           "  background: %1; border: none; border-radius: %3px;"
@@ -376,6 +507,10 @@ void LibraryIconRail::refreshStyles() {
           "  background: %2;"
           "}")
                              .arg(onBg, onHover, QString::number(rad)));
+#else
+      // Blob paints the pill; hovering keeps only the icon accent.
+      btn->setStyleSheet(QString());
+#endif
     } else {
       btn->setStyleSheet(QString());
     }
