@@ -169,6 +169,8 @@ qt_add_executable(Blop
     src/ui/pagebookmarkrail.h
     src/ui/libraryiconrail.cpp
     src/ui/libraryiconrail.h
+    src/ui/blopshell.cpp
+    src/ui/blopshell.h
     src/ui/noteleftrail.cpp
     src/ui/noteleftrail.h
     src/ui/toolpropertiespanel.cpp

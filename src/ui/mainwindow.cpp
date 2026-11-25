@@ -63,6 +63,7 @@
 #include "notemanager.h"
 #include "pagemanager.h"
 #include "blop_scroll.h"
+#include "blopshell.h"
 #include "blopstyle.h"
 #include "blop_dialogs.h"
 #include "uiscale.h"
@@ -173,6 +174,12 @@
 #endif
 #ifndef DWMWA_COLOR_NONE
 #define DWMWA_COLOR_NONE 0xFFFFFFFE
+#endif
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+#ifndef DWMWCP_ROUND
+#define DWMWCP_ROUND 2
 #endif
 #endif
 #include <QSet>
@@ -4571,9 +4578,15 @@ void MainWindow::setupTitleBar() {
   m_titleBarWidget->setAttribute(Qt::WA_StyledBackground, true);
   m_titleBarWidget->setAutoFillBackground(true);
   // Match window fill exactly — no light top fringe / separator mismatch.
+#ifdef Q_OS_ANDROID
+  const QColor initialTitleBg = BlopTheme::surfaceBackground();
+#else
+  // Desktop shell: title bar is part of the continuous dark L-frame.
+  const QColor initialTitleBg = BlopShell::frameColor();
+#endif
   m_titleBarWidget->setStyleSheet(QStringLiteral(
       "QWidget#TitleBar { background: %1; border: none; }")
-                                      .arg(BlopTheme::surfaceBackground().name(
+                                      .arg(initialTitleBg.name(
                                           QColor::HexRgb)));
 
   QHBoxLayout *mainLayout = new QHBoxLayout(m_titleBarWidget);
@@ -6109,6 +6122,11 @@ void MainWindow::syncWindowsDwmChrome() {
     titleBg = BlopTheme::instance().isDark() ? BlopStyle::obsidianDesk()
                                              : libraryPageBackground();
   }
+#ifndef Q_OS_ANDROID
+  // Desktop shell: caption tint always matches the continuous dark L-frame.
+  if (!m_authNavigationLocked)
+    titleBg = BlopShell::frameColor();
+#endif
 
   BOOL dark = titleBg.lightness() < 148 ? TRUE : FALSE;
   DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark,
@@ -6120,6 +6138,12 @@ void MainWindow::syncWindowsDwmChrome() {
   DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &none, sizeof(none));
   const COLORREF cap = RGB(titleBg.red(), titleBg.green(), titleBg.blue());
   DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &cap, sizeof(cap));
+
+  // Win11: round the window corners to match the floating-sheet shell.
+  // Unsupported on Win10 — DwmSetWindowAttribute simply fails, ignore it.
+  const DWORD cornerPref = DWMWCP_ROUND;
+  DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &cornerPref,
+                        sizeof(cornerPref));
 
   const MARGINS margins = {0, 0, 0, 0};
   DwmExtendFrameIntoClientArea(hwnd, &margins);
@@ -6605,6 +6629,9 @@ void MainWindow::applyTheme() {
         BlopStyle::libraryTitleBar().lightness() < 148;
     const bool showLibrarySeam =
         !darkChrome && !BlopTheme::instance().isDark() && !onDashboard;
+#ifndef Q_OS_ANDROID
+    Q_UNUSED(showLibrarySeam);
+#endif
     m_sidebarContainer->setStyleSheet(
         QStringLiteral(
             "QWidget#SidebarContainer {"
@@ -6612,11 +6639,17 @@ void MainWindow::applyTheme() {
             "  border: none;"
             "  %2"
             "}")
+#ifdef Q_OS_ANDROID
             .arg(BlopStyle::librarySidebar().name(QColor::HexRgb),
                  showLibrarySeam
                      ? QStringLiteral("border-right: 1px solid %1;")
                            .arg(BlopStyle::paperBorder().name(QColor::HexRgb))
-                     : QStringLiteral("")));
+                     : QStringLiteral(""))
+#else
+            // Desktop shell: sidebar merges into the dark L-frame — no seam.
+            .arg(BlopShell::frameColor().name(QColor::HexRgb), QStringLiteral(""))
+#endif
+        );
   }
   if (m_sidebarStrip)
     m_sidebarStrip->setStyleSheet(
@@ -10150,11 +10183,25 @@ void MainWindow::setupUi() {
                         : UiScale::dp(48));
   m_desktopSidebarPushSpacer->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
   QWidget *desktopContentRow = new QWidget(m_centralContainer);
+  desktopContentRow->setObjectName(QStringLiteral("BlopShellDesk"));
+  desktopContentRow->setAttribute(Qt::WA_StyledBackground, true);
+  const auto deskQss = [] {
+    return QStringLiteral(
+               "QWidget#BlopShellDesk { background: %1; border: none; }")
+        .arg(BlopShell::frameColor().name(QColor::HexRgb));
+  };
+  desktopContentRow->setStyleSheet(deskQss());
+  connect(&BlopTheme::instance(), &BlopTheme::themeChanged, desktopContentRow,
+          [deskQss, desktopContentRow] {
+            desktopContentRow->setStyleSheet(deskQss());
+          });
   QHBoxLayout *desktopRowLay = new QHBoxLayout(desktopContentRow);
-  desktopRowLay->setContentsMargins(0, 0, 0, 0);
+  const int shellGap = UiScale::dp(BlopShell::sheetGapDp());
+  desktopRowLay->setContentsMargins(shellGap, 0, shellGap, shellGap);
   desktopRowLay->setSpacing(0);
   desktopRowLay->addWidget(m_desktopSidebarPushSpacer);
   desktopRowLay->addWidget(m_mainContentStack, 1);
+  BlopShell::SheetCorners::install(m_mainContentStack);
   mainLayout->addWidget(desktopContentRow, 1);
 #else
   mainLayout->addWidget(m_mainContentStack, 1);
@@ -11750,7 +11797,7 @@ void MainWindow::setupSidebar() {
       "  background-color: %1;"
       "  border: none;"
       "}")
-          .arg(BlopStyle::librarySidebar().name(QColor::HexRgb)));
+          .arg(BlopShell::frameColor().name(QColor::HexRgb)));
   const bool useShellRail = true;
 #endif
 
@@ -16853,13 +16900,8 @@ void MainWindow::switchToApp(bool notesApp) {
             "QWidget#SidebarContainer {"
             "  background-color: %1;"
             "  border: none;"
-            "  %2"
             "}")
-            .arg(BlopStyle::librarySidebar().name(QColor::HexRgb),
-                 (notesApp && !BlopTheme::instance().isDark())
-                     ? QStringLiteral(
-                           "border-right: 1px solid rgba(255,255,255,0.10);")
-                     : QStringLiteral("")));
+            .arg(BlopShell::frameColor().name(QColor::HexRgb)));
   }
 #endif
 }
@@ -21536,10 +21578,12 @@ void MainWindow::restoreLibrarySidebarSplitter() {
 void MainWindow::applyLibraryNoteFrame(bool on) {
 #ifndef Q_OS_ANDROID
   const bool frame = on && NoteChrome::isDark();
-  const QColor well = NoteChrome::canvasBg();
-  const QColor panel = BlopStyle::librarySidebar();
-  if (m_libraryIconRail)
-    m_libraryIconRail->setInnerEdge(frame);
+  // New shell: in Dark mode the nav body merges into the L-frame color —
+  // no canvas "well" and no seams. Light mode keeps the librarySidebar body.
+  const QColor well = BlopShell::frameColor();
+  const QColor panel =
+      BlopTheme::instance().isDark() ? BlopShell::frameColor()
+                                     : BlopStyle::librarySidebar();
   if (m_sidebarNavPanel) {
     m_sidebarNavPanel->setAttribute(Qt::WA_StyledBackground, true);
     m_sidebarNavPanel->setAutoFillBackground(true);
@@ -21553,21 +21597,12 @@ void MainWindow::applyLibraryNoteFrame(bool on) {
   }
   if (QWidget *header =
           findChild<QWidget *>(QStringLiteral("SidebarNavHeader"))) {
-    // Dark chrome strip continuing the title bar; body below stays librarySidebar.
-    const QColor headerBg = BlopStyle::libraryTitleBar();
-    header->setStyleSheet(
-        frame ? QStringLiteral(
-                    "QWidget#SidebarNavHeader {"
-                    "  background: %1; border: none;"
-                    "  border-bottom: 1px solid %2;"
-                    "}")
-                    .arg(well.name(QColor::HexRgb),
-                         NoteChrome::frameEdge().name(QColor::HexRgb))
-              : QStringLiteral(
-                    "QWidget#SidebarNavHeader {"
-                    "  background: %1; border: none;"
-                    "}")
-                    .arg(headerBg.name(QColor::HexRgb)));
+    // Dark chrome strip continuing the title bar — part of the L-frame.
+    header->setStyleSheet(QStringLiteral(
+        "QWidget#SidebarNavHeader {"
+        "  background: %1; border: none;"
+        "}")
+                            .arg(BlopShell::frameColor().name(QColor::HexRgb)));
   }
   const auto fill = [frame, well, panel](QWidget *w) {
     if (!w)
@@ -21923,9 +21958,13 @@ void MainWindow::refreshNoteTitleChrome(bool noteChrome) {
 
   const QColor titleBg =
       authChrome ? BlopStyle::obsidianNav()
+#ifdef Q_OS_ANDROID
                  : (libraryShellChrome || noteChrome)
                         ? libraryBarBg
                         : BlopTheme::surfaceBackground();
+#else
+                 : BlopShell::frameColor();
+#endif
   // Icon contrast follows the painted title-bar luminance.
   const bool iconsOnDarkBar =
       authChrome || titleBg.lightness() < 148;
