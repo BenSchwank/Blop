@@ -50,9 +50,9 @@ LibraryIconRail::LibraryIconRail(QWidget *parent) : QWidget(parent) {
   setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
   m_lay = new QVBoxLayout(this);
 #ifndef Q_OS_ANDROID
-  // Card column: 8 left / 4 right so the 40 buttons + 36 logo center inside
-  // the painted 48 card. Logo is vertically centered in the top-44 band.
-  m_lay->setContentsMargins(UiScale::dp(8), UiScale::dp(4), UiScale::dp(4),
+  // Buttons (40) center in the 48 rail column; the logo sits in the top-44
+  // band shared with the title bar / nav header (vertically centered there).
+  m_lay->setContentsMargins(0, UiScale::dp(4), 0,
                             UiScale::dp(BlopStyle::controlGapDp()));
 #else
   m_lay->setContentsMargins(0, UiScale::dp(BlopStyle::edgeInsetDp()), 0,
@@ -98,11 +98,7 @@ LibraryIconRail::LibraryIconRail(QWidget *parent) : QWidget(parent) {
 }
 
 int LibraryIconRail::preferredWidth() const {
-#ifdef Q_OS_ANDROID
   return UiScale::dp(48);
-#else
-  return UiScale::dp(60);
-#endif
 }
 
 QToolButton *LibraryIconRail::addBtn(const QString &id, const QString &iconKey,
@@ -321,18 +317,9 @@ void LibraryIconRail::paintEvent(QPaintEvent *event) {
     p.drawLine(width() - 1, y, width() - 1, height() - 1);
   }
 #else
-  // Desktop shell: rail is a floating card on the dark frame. The card starts
-  // under the 44 chrome band and stops 8 above the bottom, like the content
-  // sheet and the nav card.
+  // Desktop shell: rail is part of the seamless dark L-frame with the title
+  // bar — just the frame color, no card.
   p.fillRect(rect(), BlopShell::frameColor());
-  p.setRenderHint(QPainter::Antialiasing, true);
-  const int top = UiScale::dp(44);
-  const int x = UiScale::dp(8);
-  const int w = UiScale::dp(48);
-  const int r = UiScale::dp(BlopShell::sheetRadiusDp());
-  p.setPen(Qt::NoPen);
-  p.setBrush(BlopShell::railCardColor());
-  p.drawRoundedRect(QRectF(x, top, w, height() - top - UiScale::dp(8)), r, r);
 #endif
 }
 

@@ -10202,8 +10202,8 @@ void MainWindow::setupUi() {
           });
   QHBoxLayout *desktopRowLay = new QHBoxLayout(desktopContentRow);
   const int shellGap = UiScale::dp(BlopShell::sheetGapDp());
-  // Left 4 + rail's right margin 4 = uniform 8 between card and sheet.
-  desktopRowLay->setContentsMargins(UiScale::dp(4), 0, shellGap, shellGap);
+  // Left 3 + nav card's right margin 3 = uniform 6 between card and sheet.
+  desktopRowLay->setContentsMargins(UiScale::dp(3), 0, shellGap, shellGap);
   desktopRowLay->setSpacing(0);
   desktopRowLay->addWidget(m_desktopSidebarPushSpacer);
   desktopRowLay->addWidget(m_mainContentStack, 1);
@@ -11906,8 +11906,8 @@ void MainWindow::setupSidebar() {
   // Panel = chrome frame; the nav body floats inside it as a rounded card.
   // Header spans full panel width (menu bar slot, outside the card margins).
   panelLay = new QVBoxLayout(m_sidebarNavPanel);
-  panelLay->setContentsMargins(UiScale::dp(4), 0, UiScale::dp(4),
-                               UiScale::dp(8));
+  panelLay->setContentsMargins(UiScale::dp(2), 0, UiScale::dp(3),
+                               UiScale::dp(BlopShell::sheetGapDp()));
   panelLay->setSpacing(0);
   m_sidebarNavCard = new QWidget(m_sidebarNavPanel);
   m_sidebarNavCard->setObjectName(QStringLiteral("SidebarNavCard"));

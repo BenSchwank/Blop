@@ -13,8 +13,6 @@ namespace BlopShell {
 QColor frameColor();
 /// Nav panel body card — the library "well" tone in both modes.
 QColor navCardColor();
-/// Icon-rail card — stays dark in Light mode (rail icons are light-on-dark).
-QColor railCardColor();
 int sheetGapDp();
 int sheetRadiusDp();
 
