@@ -171,6 +171,8 @@ qt_add_executable(Blop
     src/ui/libraryiconrail.h
     src/ui/blopshell.cpp
     src/ui/blopshell.h
+    src/ui/blopinkfield.cpp
+    src/ui/blopinkfield.h
     src/ui/noteleftrail.cpp
     src/ui/noteleftrail.h
     src/ui/toolpropertiespanel.cpp

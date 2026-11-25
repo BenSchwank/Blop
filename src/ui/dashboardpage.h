@@ -5,11 +5,13 @@
 #include <QVector>
 #include <QWidget>
 
+class BlopInkField;
 class BlopModal;
 class DashCanvas;
 class DashPageScroll;
 class DashRightRail;
 class QHideEvent;
+class QPaintEvent;
 class QPushButton;
 class QShortcut;
 class QShowEvent;
@@ -38,6 +40,7 @@ signals:
   void customizeToggled(bool editing);
 
 protected:
+  void paintEvent(QPaintEvent *event) override;
   void resizeEvent(QResizeEvent *event) override;
   void hideEvent(QHideEvent *event) override;
   void showEvent(QShowEvent *event) override;
@@ -70,6 +73,7 @@ private:
   QWidget *m_bodyRow{nullptr};
   DashPageScroll *m_scroll{nullptr};
   DashCanvas *m_canvas{nullptr};
+  BlopInkField *m_ink{nullptr};
   DashRightRail *m_rightRail{nullptr};
   QTimer *m_clockTimer{nullptr};
   QShortcut *m_undoShortcut{nullptr};

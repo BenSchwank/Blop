@@ -145,7 +145,7 @@ void LibraryIconRail::setActiveId(const QString &id) {
 #else
   // Ink blob: the drop flows from the currently shown active icon to the new
   // one. Geometry is sampled at paint time so layout shifts can't break it.
-  m_fromId = m_visualActive.isEmpty() ? m_active : m_visualActive;
+  m_fromId = m_active;
   m_active = id;
   const int dur = BlopMotion::duration(460);
   if (!isVisible() || !buttonFor(m_fromId) || !buttonFor(m_active) ||

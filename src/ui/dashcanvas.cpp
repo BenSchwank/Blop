@@ -81,6 +81,7 @@ DashCanvas::DashCanvas(QWidget *parent) : QWidget(parent) {
 
 void DashCanvas::paintEvent(QPaintEvent *event) {
   Q_UNUSED(event);
+#ifdef Q_OS_ANDROID
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing, true);
   const bool dark = BlopTheme::instance().isDark();
@@ -98,6 +99,8 @@ void DashCanvas::paintEvent(QPaintEvent *event) {
     vig.setColorAt(1.0, QColor(0, 0, 0, 55));
     p.fillRect(rect(), vig);
   }
+#endif
+  // Desktop: fully transparent — the page's ink field shows through.
 }
 
 void DashCanvas::pinScrollNow() {

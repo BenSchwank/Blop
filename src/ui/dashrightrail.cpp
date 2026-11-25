@@ -325,9 +325,21 @@ QWidget *DashRightRail::overflowAnchor() const { return m_btnMore; }
 void DashRightRail::paintEvent(QPaintEvent *event) {
   Q_UNUSED(event);
   QPainter p(this);
+#ifdef Q_OS_ANDROID
   p.fillRect(rect(), railFill());
   p.fillRect(0, UiScale::dp(12), 1, qMax(0, height() - UiScale::dp(24)),
              QColor(55, 53, 47, BlopTheme::instance().isDark() ? 40 : 28));
+#else
+  // Floating translucent card over the page's ink field — no hairline.
+  const int i = UiScale::dp(8);
+  QColor fill = railFill();
+  fill.setAlphaF(BlopTheme::instance().isDark() ? 0.55 : 0.70);
+  p.setRenderHint(QPainter::Antialiasing, true);
+  p.setPen(Qt::NoPen);
+  p.setBrush(fill);
+  p.drawRoundedRect(rect().adjusted(i, i, -i, -i), UiScale::dp(14),
+                    UiScale::dp(14));
+#endif
 }
 
 void DashRightRail::refresh() { rebuildModules(); }
@@ -430,9 +442,15 @@ void DashRightRail::showModule(const QString &id) {
 void DashRightRail::applyChrome() {
   if (!m_btnAdd)
     return;
+#ifdef Q_OS_ANDROID
   setStyleSheet(QStringLiteral(
       "QWidget#DashRightRail { background: %1; border: none; }")
                     .arg(railFill().name(QColor::HexRgb)));
+#else
+  // Translucent card is painted in paintEvent; stylesheet stays clear.
+  setStyleSheet(QStringLiteral(
+      "QWidget#DashRightRail { background: transparent; border: none; }"));
+#endif
 
   if (m_btnCustomize) {
     m_btnCustomize->setText(m_editMode ? QStringLiteral("Fertig")

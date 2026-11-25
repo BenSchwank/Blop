@@ -1,6 +1,7 @@
 #include "dashboardpage.h"
 
 #include "blop_inwindow_menu.h"
+#include "blopinkfield.h"
 #include "blop_modal.h"
 #include "blop_scroll.h"
 #include "blop_theme.h"
@@ -19,9 +20,12 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QKeySequence>
+#include <QPainter>
 #include <QPushButton>
+#include <QRadialGradient>
 #include <QHideEvent>
 #include <QResizeEvent>
+#include <QScrollBar>
 #include <QShowEvent>
 #include <QShortcut>
 #include <QTimer>
@@ -81,6 +85,10 @@ QString phonePillQss(bool accented) {
 DashboardPage::DashboardPage(QWidget *parent) : QWidget(parent) {
   setObjectName(QStringLiteral("DashboardPage"));
   setAttribute(Qt::WA_StyledBackground, true);
+#ifndef Q_OS_ANDROID
+  // Desktop "ink" backdrop: drifting accent blobs behind board + right rail.
+  m_ink = new BlopInkField(this);
+#endif
 
   m_root = new QVBoxLayout(this);
   m_root->setContentsMargins(0, 0, 0, 0);
@@ -109,6 +117,13 @@ DashboardPage::DashboardPage(QWidget *parent) : QWidget(parent) {
       "QScrollBar:vertical, QScrollBar:horizontal { width: 0px; height: 0px; }"));
   OverlayScrollIndicator::install(m_scroll);
   BlopScroll::enableFingerScroll(m_scroll, BlopScroll::Axes::VerticalOnly);
+#ifndef Q_OS_ANDROID
+  // Transparent viewport over the animated ink: never let scroll blits
+  // smear — repaint the viewport region on every scroll step.
+  m_scroll->viewport()->setAttribute(Qt::WA_OpaquePaintEvent, false);
+  connect(m_scroll->verticalScrollBar(), &QScrollBar::valueChanged, this,
+          [this]() { m_scroll->viewport()->update(); });
+#endif
 
   m_canvas = new DashCanvas(m_scroll);
   m_scroll->setWidget(m_canvas);
@@ -209,8 +224,14 @@ bool DashboardPage::usePhone() const {
 }
 
 void DashboardPage::applyChrome() {
+#ifdef Q_OS_ANDROID
   setStyleSheet(QStringLiteral("QWidget#DashboardPage { background: %1; }")
                     .arg(pageBg()));
+#else
+  // Desktop: paintEvent owns the desk + vignette + ink.
+  setStyleSheet(
+      QStringLiteral("QWidget#DashboardPage { background: transparent; }"));
+#endif
   if (m_btnPhoneCustomize)
     m_btnPhoneCustomize->setStyleSheet(phonePillQss(m_editMode));
   if (m_btnPhoneMore)
@@ -283,6 +304,28 @@ void DashboardPage::layoutPhoneChrome() {
   const int y = UiScale::dp(2);
   m_phoneChrome->setGeometry(x, y, w, h);
   m_phoneChrome->raise();
+}
+
+void DashboardPage::paintEvent(QPaintEvent *event) {
+#ifdef Q_OS_ANDROID
+  QWidget::paintEvent(event);
+#else
+  Q_UNUSED(event);
+  QPainter p(this);
+  p.fillRect(rect(), BlopTheme::instance().isDark()
+                         ? BlopStyle::obsidianContent()
+                         : QColor(0xF8, 0xFA, 0xFC));
+  if (BlopTheme::instance().isDark()) {
+    QRadialGradient vig(rect().center(),
+                        qMax(rect().width(), rect().height()) * 0.72);
+    vig.setColorAt(0.0, QColor(255, 255, 255, 10));
+    vig.setColorAt(0.55, QColor(255, 255, 255, 0));
+    vig.setColorAt(1.0, QColor(0, 0, 0, 55));
+    p.fillRect(rect(), vig);
+  }
+  if (m_ink)
+    m_ink->paint(p, rect());
+#endif
 }
 
 void DashboardPage::resizeEvent(QResizeEvent *event) {

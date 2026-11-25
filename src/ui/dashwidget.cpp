@@ -263,10 +263,17 @@ void DashWidget::applyChrome() {
   } else if (!chromeless && m_borderEnabled) {
     if (!m_borderColor.isEmpty())
       border = m_borderColor;
+#ifdef Q_OS_ANDROID
     else if (BlopTheme::instance().isDark())
       border = QStringLiteral("rgba(255,255,255,0.08)");
     else
       border = QStringLiteral("#E5E7EB");
+#else
+    else if (BlopTheme::instance().isDark())
+      border = QStringLiteral("rgba(255,255,255,0.06)");
+    else
+      border = QStringLiteral("rgba(15,23,42,0.06)");
+#endif
   }
 
   QString bg = QStringLiteral("transparent");
@@ -282,6 +289,35 @@ void DashWidget::applyChrome() {
       bg = QStringLiteral("#FFFFFF");
   }
 
+  QString hoverBg;
+  QString hoverBorder = m_editMode ? accent() : border;
+#ifndef Q_OS_ANDROID
+  // Ink look: default cards get a soft vertical gradient; one step lighter
+  // on hover. User colors / lifted / chromeless keep their exact behavior.
+  const bool defaultCard = !m_lifted && !chromeless && m_bgEnabled &&
+                           m_bgColor.isEmpty();
+  if (defaultCard) {
+    const bool dark = BlopTheme::instance().isDark();
+    bg = dark ? QStringLiteral(
+                    "qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+                    " stop:0 rgba(40,45,56,0.92),"
+                    " stop:1 rgba(30,34,43,0.92))")
+              : QStringLiteral(
+                    "qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+                    " stop:0 rgba(255,255,255,0.94),"
+                    " stop:1 rgba(250,251,253,0.94))");
+    if (!m_editMode) {
+      hoverBg = dark ? QStringLiteral(
+                           "qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+                           " stop:0 rgba(48,54,67,0.94),"
+                           " stop:1 rgba(36,41,51,0.94))")
+                     : bg;
+      hoverBorder = dark ? QStringLiteral("rgba(255,255,255,0.10)")
+                         : QStringLiteral("rgba(15,23,42,0.10)");
+    }
+  }
+#endif
+
   setStyleSheet(QStringLiteral(
                     "QFrame#DashWidget {"
                     "  background: %1;"
@@ -289,10 +325,14 @@ void DashWidget::applyChrome() {
                     "  border-radius: %3px;"
                     "}"
                     "QFrame#DashWidget:hover {"
-                    "  border-color: %4;"
+                    "%4"
+                    "  border-color: %5;"
                     "}")
                     .arg(bg, border, QString::number(r),
-                         m_editMode ? accent() : border));
+                         hoverBg.isEmpty()
+                             ? QString()
+                             : QStringLiteral("  background: %1;").arg(hoverBg),
+                         hoverBorder));
   setGraphicsEffect(nullptr);
   const QString editInk = QStringLiteral("#9CA3AF");
   if (m_grip) {
@@ -438,7 +478,7 @@ void DashWidget::setSizeClass(DashSizeClass sizeClass) {
   applyChrome();
 }
 
-int DashWidget::cardRadiusDp() { return 12; }
+int DashWidget::cardRadiusDp() { return 16; }
 
 void DashWidget::layoutResizeHandle() {
   if (!m_resizeHandle)
@@ -665,7 +705,7 @@ QWidget *DashWidget::buildIntro() {
                        "}"
                        "QPushButton:hover { background: %4; }")
             .arg(primary ? primaryBg : chipBg)
-            .arg(UiScale::dp(BlopStyle::radiusMdDp()))
+            .arg(UiScale::dp(12))
             .arg(primary ? accC.name(QColor::HexRgb) : ink())
             .arg(primary ? primaryHover : chipHover));
     connect(btn, &QPushButton::clicked, this, q.fire);
