@@ -5707,7 +5707,8 @@ void MainWindow::openSettingsShell() {
     if (m_sidebarMidScroll)
       mid = m_sidebarMidScroll->widget();
     if (!mid)
-      mid = m_sidebarNavPanel;
+      mid = m_sidebarNavCard ? static_cast<QWidget *>(m_sidebarNavCard)
+                             : m_sidebarNavPanel;
     m_settingsNavList = new QListWidget(mid);
     m_settingsNavList->setObjectName(QStringLiteral("SettingsShellNavList"));
     m_settingsNavList->setItemDelegate(new SidebarNavDelegate(this));
@@ -5734,18 +5735,22 @@ void MainWindow::openSettingsShell() {
           insertAt = navIdx;
       }
       midLay->insertWidget(insertAt, m_settingsNavList);
-    } else if (auto *lay =
-                   m_sidebarNavPanel
-                       ? qobject_cast<QVBoxLayout *>(m_sidebarNavPanel->layout())
-                       : nullptr) {
-      int insertAt = 1;
-      if (m_sidebarSearchWrap)
-        insertAt = lay->indexOf(m_sidebarSearchWrap) + 1;
-      else if (m_sidebarMidScroll)
-        insertAt = lay->indexOf(m_sidebarMidScroll);
-      if (insertAt < 0)
-        insertAt = lay->count();
-      lay->insertWidget(insertAt, m_settingsNavList, 1);
+    } else {
+      QWidget *navHost = m_sidebarNavCard
+                             ? static_cast<QWidget *>(m_sidebarNavCard)
+                             : m_sidebarNavPanel;
+      auto *lay = navHost ? qobject_cast<QVBoxLayout *>(navHost->layout())
+                          : nullptr;
+      if (lay) {
+        int insertAt = 1;
+        if (m_sidebarSearchWrap)
+          insertAt = lay->indexOf(m_sidebarSearchWrap) + 1;
+        else if (m_sidebarMidScroll)
+          insertAt = lay->indexOf(m_sidebarMidScroll);
+        if (insertAt < 0)
+          insertAt = lay->count();
+        lay->insertWidget(insertAt, m_settingsNavList, 1);
+      }
     }
     BlopScroll::makeListFitContents(m_settingsNavList);
     connect(m_settingsNavList, &QListWidget::itemClicked, this,
@@ -10197,7 +10202,8 @@ void MainWindow::setupUi() {
           });
   QHBoxLayout *desktopRowLay = new QHBoxLayout(desktopContentRow);
   const int shellGap = UiScale::dp(BlopShell::sheetGapDp());
-  desktopRowLay->setContentsMargins(shellGap, 0, shellGap, shellGap);
+  // Left 4 + rail's right margin 4 = uniform 8 between card and sheet.
+  desktopRowLay->setContentsMargins(UiScale::dp(4), 0, shellGap, shellGap);
   desktopRowLay->setSpacing(0);
   desktopRowLay->addWidget(m_desktopSidebarPushSpacer);
   desktopRowLay->addWidget(m_mainContentStack, 1);
@@ -11802,6 +11808,7 @@ void MainWindow::setupSidebar() {
 #endif
 
   QVBoxLayout *layout = nullptr;
+  QVBoxLayout *panelLay = nullptr;
   if (useShellRail) {
   auto *shellLay = new QHBoxLayout(m_sidebarContainer);
   shellLay->setContentsMargins(0, 0, 0, 0);
@@ -11892,9 +11899,28 @@ void MainWindow::setupSidebar() {
   m_sidebarNavPanel->setObjectName(QStringLiteral("SidebarNavPanel"));
   m_sidebarNavPanel->setAttribute(Qt::WA_StyledBackground, true);
   m_sidebarNavPanel->setStyleSheet(QStringLiteral(
-      "QWidget#SidebarNavPanel { background: transparent; border: none; }"));
+      "QWidget#SidebarNavPanel { background: %1; border: none; }")
+      .arg(BlopShell::frameColor().name(QColor::HexRgb)));
   shellLay->addWidget(m_sidebarNavPanel, 1);
+#ifndef Q_OS_ANDROID
+  // Panel = chrome frame; the nav body floats inside it as a rounded card.
+  // Header spans full panel width (menu bar slot, outside the card margins).
+  panelLay = new QVBoxLayout(m_sidebarNavPanel);
+  panelLay->setContentsMargins(UiScale::dp(4), 0, UiScale::dp(4),
+                               UiScale::dp(8));
+  panelLay->setSpacing(0);
+  m_sidebarNavCard = new QWidget(m_sidebarNavPanel);
+  m_sidebarNavCard->setObjectName(QStringLiteral("SidebarNavCard"));
+  m_sidebarNavCard->setAttribute(Qt::WA_StyledBackground, true);
+  m_sidebarNavCard->setStyleSheet(QStringLiteral(
+      "QWidget#SidebarNavCard { background: %1; border: none; }")
+      .arg(BlopShell::navCardColor().name(QColor::HexRgb)));
+  panelLay->addWidget(m_sidebarNavCard, 1);
+  BlopShell::SheetCorners::install(m_sidebarNavCard);
+  layout = new QVBoxLayout(m_sidebarNavCard);
+#else
   layout = new QVBoxLayout(m_sidebarNavPanel);
+#endif
   } else {
   layout = new QVBoxLayout(m_sidebarContainer);
   }
@@ -11962,7 +11988,10 @@ void MainWindow::setupSidebar() {
           &MainWindow::onToggleSidebar);
   headerLay->insertWidget(0, m_closeSidebarBtn, 0, Qt::AlignVCenter);
   refreshSidebarHeaderChrome();
-  layout->addWidget(header);
+  if (panelLay)
+    panelLay->setMenuBar(header);
+  else
+    layout->addWidget(header);
 #else
   QWidget *header = new QWidget(m_sidebarContainer);
   header->setFixedHeight(UiScale::dp(44));
@@ -12002,7 +12031,8 @@ void MainWindow::setupSidebar() {
 #endif
 
 #ifndef Q_OS_ANDROID
-  m_sidebarSearch = new QLineEdit(m_sidebarNavPanel);
+  m_sidebarSearch =
+      new QLineEdit(m_sidebarNavCard ? m_sidebarNavCard : m_sidebarNavPanel);
   m_sidebarSearch->setObjectName(QStringLiteral("SidebarSearch"));
   m_sidebarSearch->setClearButtonEnabled(true);
   m_sidebarSearch->setFixedHeight(UiScale::dp(36));
@@ -12043,7 +12073,8 @@ void MainWindow::setupSidebar() {
         createModernIcon(QStringLiteral("search"), BlopStyle::paperInkMuted()),
         QLineEdit::LeadingPosition);
     refreshSidebarSearchHint();
-    auto *searchWrap = new QWidget(m_sidebarNavPanel);
+    auto *searchWrap =
+        new QWidget(m_sidebarNavCard ? m_sidebarNavCard : m_sidebarNavPanel);
     searchWrap->setObjectName(QStringLiteral("SidebarSearchWrap"));
     searchWrap->setAttribute(Qt::WA_StyledBackground, true);
     searchWrap->setStyleSheet(QStringLiteral(
@@ -12167,8 +12198,10 @@ void MainWindow::setupSidebar() {
 #ifndef Q_OS_ANDROID
   // Bibliothek | Explorer — compact text segment (exclusive body below).
   {
-    m_libraryModeSwitch = new QWidget(m_sidebarNavPanel ? m_sidebarNavPanel
-                                                       : m_sidebarContainer);
+    m_libraryModeSwitch = new QWidget(
+        m_sidebarNavCard ? static_cast<QWidget *>(m_sidebarNavCard)
+                         : (m_sidebarNavPanel ? m_sidebarNavPanel
+                                              : m_sidebarContainer));
     m_libraryModeSwitch->setObjectName(QStringLiteral("LibraryModeSwitch"));
     m_libraryModeSwitch->setFixedHeight(UiScale::dp(34));
     auto *swLay = new QHBoxLayout(m_libraryModeSwitch);
@@ -12561,7 +12594,9 @@ void MainWindow::setupSidebar() {
 
 #ifndef Q_OS_ANDROID
   m_libraryExplorer = new LibraryExplorerTree(
-      m_sidebarNavPanel ? m_sidebarNavPanel : m_sidebarContainer);
+      m_sidebarNavCard ? static_cast<QWidget *>(m_sidebarNavCard)
+                       : (m_sidebarNavPanel ? m_sidebarNavPanel
+                                            : m_sidebarContainer));
   m_libraryExplorer->setRootPath(m_rootPath);
   m_libraryExplorer->setAccentColor(m_currentAccentColor);
   m_libraryExplorer->hide();
@@ -21578,22 +21613,22 @@ void MainWindow::restoreLibrarySidebarSplitter() {
 void MainWindow::applyLibraryNoteFrame(bool on) {
 #ifndef Q_OS_ANDROID
   const bool frame = on && NoteChrome::isDark();
-  // New shell: in Dark mode the nav body merges into the L-frame color —
-  // no canvas "well" and no seams. Light mode keeps the librarySidebar body.
-  const QColor well = BlopShell::frameColor();
-  const QColor panel =
-      BlopTheme::instance().isDark() ? BlopShell::frameColor()
-                                     : BlopStyle::librarySidebar();
+  // Three-card shell: the nav panel widget is the frame; its body children
+  // inside SidebarNavCard all paint the nav-card tone in both modes.
+  const QColor well = BlopShell::navCardColor();
+  const QColor panel = BlopShell::navCardColor();
   if (m_sidebarNavPanel) {
     m_sidebarNavPanel->setAttribute(Qt::WA_StyledBackground, true);
     m_sidebarNavPanel->setAutoFillBackground(true);
     m_sidebarNavPanel->setStyleSheet(
-        frame ? QStringLiteral(
-                    "QWidget#SidebarNavPanel { background: %1; border: none; }")
-                    .arg(well.name(QColor::HexRgb))
-              : QStringLiteral(
-                    "QWidget#SidebarNavPanel { background: %1; border: none; }")
-                    .arg(panel.name(QColor::HexRgb)));
+        QStringLiteral(
+            "QWidget#SidebarNavPanel { background: %1; border: none; }")
+            .arg(BlopShell::frameColor().name(QColor::HexRgb)));
+  }
+  if (m_sidebarNavCard) {
+    m_sidebarNavCard->setStyleSheet(
+        QStringLiteral("QWidget#SidebarNavCard { background: %1; }")
+            .arg(BlopShell::navCardColor().name(QColor::HexRgb)));
   }
   if (QWidget *header =
           findChild<QWidget *>(QStringLiteral("SidebarNavHeader"))) {

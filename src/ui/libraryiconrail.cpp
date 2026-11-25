@@ -1,6 +1,7 @@
 #include "libraryiconrail.h"
 
 #include "blop_theme.h"
+#include "blopshell.h"
 #include "blopstyle.h"
 #include "moderntoolbar.h"
 #include "uiscale.h"
@@ -48,8 +49,15 @@ LibraryIconRail::LibraryIconRail(QWidget *parent) : QWidget(parent) {
 
   setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
   m_lay = new QVBoxLayout(this);
+#ifndef Q_OS_ANDROID
+  // Card column: 8 left / 4 right so the 40 buttons + 36 logo center inside
+  // the painted 48 card. Logo is vertically centered in the top-44 band.
+  m_lay->setContentsMargins(UiScale::dp(8), UiScale::dp(4), UiScale::dp(4),
+                            UiScale::dp(BlopStyle::controlGapDp()));
+#else
   m_lay->setContentsMargins(0, UiScale::dp(BlopStyle::edgeInsetDp()), 0,
                             UiScale::dp(BlopStyle::controlGapDp()));
+#endif
   m_lay->setSpacing(UiScale::dp(BlopStyle::controlGapDp()));
 
   m_logo = new QLabel(this);
@@ -85,9 +93,17 @@ LibraryIconRail::LibraryIconRail(QWidget *parent) : QWidget(parent) {
   }
   m_lay->addStretch(1);
   refreshStyles();
+  connect(&BlopTheme::instance(), &BlopTheme::themeChanged, this,
+          [this] { update(); });
 }
 
-int LibraryIconRail::preferredWidth() const { return UiScale::dp(48); }
+int LibraryIconRail::preferredWidth() const {
+#ifdef Q_OS_ANDROID
+  return UiScale::dp(48);
+#else
+  return UiScale::dp(60);
+#endif
+}
 
 QToolButton *LibraryIconRail::addBtn(const QString &id, const QString &iconKey,
                                      const QString &tip, QVBoxLayout *lay) {
@@ -295,6 +311,7 @@ void LibraryIconRail::setInnerEdge(bool on) {
 void LibraryIconRail::paintEvent(QPaintEvent *event) {
   Q_UNUSED(event);
   QPainter p(this);
+#ifdef Q_OS_ANDROID
   p.fillRect(rect(), BlopStyle::libraryIconRail());
   // Inner-edge hairline only in dark note chrome — in Light it reads as a
   // bright white seam along the rail bottom/right.
@@ -303,10 +320,29 @@ void LibraryIconRail::paintEvent(QPaintEvent *event) {
     p.setPen(QPen(QColor(0x4A, 0x4E, 0x58), 1));
     p.drawLine(width() - 1, y, width() - 1, height() - 1);
   }
+#else
+  // Desktop shell: rail is a floating card on the dark frame. The card starts
+  // under the 44 chrome band and stops 8 above the bottom, like the content
+  // sheet and the nav card.
+  p.fillRect(rect(), BlopShell::frameColor());
+  p.setRenderHint(QPainter::Antialiasing, true);
+  const int top = UiScale::dp(44);
+  const int x = UiScale::dp(8);
+  const int w = UiScale::dp(48);
+  const int r = UiScale::dp(BlopShell::sheetRadiusDp());
+  p.setPen(Qt::NoPen);
+  p.setBrush(BlopShell::railCardColor());
+  p.drawRoundedRect(QRectF(x, top, w, height() - top - UiScale::dp(8)), r, r);
+#endif
 }
 
 void LibraryIconRail::refreshStyles() {
+#ifdef Q_OS_ANDROID
   const QString nav = BlopStyle::libraryIconRail().name(QColor::HexRgb);
+#else
+  // Card is painted in paintEvent; the widget background must stay clear.
+  const QString nav = QStringLiteral("transparent");
+#endif
   const bool darkRail = BlopStyle::libraryIconRail().lightness() <= 140;
   const QString hover = darkRail ? QStringLiteral("rgba(255,255,255,0.10)")
                                  : QStringLiteral("rgba(0,0,0,0.08)");

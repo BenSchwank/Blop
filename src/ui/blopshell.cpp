@@ -11,6 +11,11 @@
 namespace BlopShell {
 
 QColor frameColor() { return BlopStyle::libraryTitleBar(); }
+QColor navCardColor() { return BlopStyle::librarySidebar(); }
+QColor railCardColor() {
+  return BlopTheme::instance().isDark() ? BlopStyle::librarySidebar()
+                                      : QColor(0x26, 0x29, 0x2E);
+}
 int sheetGapDp() { return 8; }
 int sheetRadiusDp() { return 14; }
 

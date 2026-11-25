@@ -768,6 +768,7 @@ private:
 
   QWidget *m_sidebarContainer{nullptr};
   QWidget *m_sidebarNavPanel{nullptr};
+  QWidget *m_sidebarNavCard{nullptr};
   QScrollArea *m_sidebarMidScroll{nullptr};
   QWidget *m_sidebarMidHost{nullptr};
   QVBoxLayout *m_sidebarMidLay{nullptr};
