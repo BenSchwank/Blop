@@ -195,6 +195,10 @@ void DashCanvas::wireWidget(DashWidget *w) {
   connect(w, &DashWidget::searchLibrary, this, &DashCanvas::searchLibrary);
   connect(w, &DashWidget::maximizeCalendarRequested, this,
           &DashCanvas::maximizeCalendarRequested);
+  connect(w, &DashWidget::editModeRequested, this,
+          &DashCanvas::editModeRequested);
+  connect(w, &DashWidget::overflowMenuRequested, this,
+          &DashCanvas::overflowMenuRequested);
   connect(w, &DashWidget::dragHandlePressed, this,
           [this, w](const QPoint &gp) {
             if (m_editMode)
@@ -268,6 +272,7 @@ void DashCanvas::refreshAll() {
 
 void DashCanvas::refreshTodoDependent() {
   static const QStringList kIds = {QStringLiteral("today"),
+                                   QStringLiteral("stats"),
                                    QStringLiteral("todos")};
   for (const QString &id : kIds) {
     if (DashWidget *w = m_widgets.value(id))
@@ -342,6 +347,10 @@ void DashCanvas::removeBanner(const QString &id) {
 }
 
 int DashCanvas::rowUnit() const { return UiScale::dp(92); }
+
+int DashCanvas::effRowUnit() const {
+  return m_rowUnitStretch > 0 ? m_rowUnitStretch : rowUnit();
+}
 int DashCanvas::hGap() const { return UiScale::dp(m_phone ? 10 : 12); }
 int DashCanvas::vGap() const { return UiScale::dp(m_phone ? 8 : 8); }
 
@@ -369,8 +378,8 @@ QRect DashCanvas::cellRect(int row, int col, int rowSpan, int colSpan) const {
   const int colW = qMax(1, (availW - 11 * gap) / 12);
   const int x = mg.left() + col * (colW + gap);
   const int w = colSpan * colW + (colSpan - 1) * gap;
-  const int y = mg.top() + row * (rowUnit() + vGap());
-  const int h = rowSpan * rowUnit() + (rowSpan - 1) * vGap();
+  const int y = mg.top() + row * (effRowUnit() + vGap());
+  const int h = rowSpan * effRowUnit() + (rowSpan - 1) * vGap();
   return QRect(x, y, w, h);
 }
 
@@ -392,7 +401,7 @@ int DashCanvas::contentBottomOf(
       continue;
     const int rs = DashboardLayoutStore::rowSpanFor(s.sizeClass);
     maxBottom = qMax(maxBottom, boardMargins().top() +
-                                    (s.row + rs) * (rowUnit() + vGap()));
+                                    (s.row + rs) * (effRowUnit() + vGap()));
   }
   return maxBottom + boardMargins().bottom();
 }
@@ -438,6 +447,27 @@ void DashCanvas::layoutPhoneStack() {
 }
 
 void DashCanvas::layoutDesktopGrid() {
+  // Fill the viewport: when the whole board fits, stretch the row unit so the
+  // last row reaches the bottom edge instead of leaving dead desk space.
+  m_rowUnitStretch = 0;
+  if (!m_editMode) {
+    int maxEnd = 0;
+    for (const auto &s : m_specs) {
+      if (!s.visible)
+        continue;
+      maxEnd =
+          qMax(maxEnd, s.row + DashboardLayoutStore::rowSpanFor(s.sizeClass));
+    }
+    const int avail = parentWidget() ? parentWidget()->height() : height();
+    if (maxEnd > 0 && avail > 0) {
+      const QMargins mg = boardMargins();
+      const int fit =
+          (avail - mg.top() - mg.bottom() - (maxEnd - 1) * vGap()) / maxEnd;
+      if (fit > rowUnit())
+        m_rowUnitStretch = fit;
+    }
+  }
+
   // Intro sizes to content. Positive slack = reclaim empty Title space;
   // negative slack = grow past Title and push cards down (no clipped greeting).
   int introRow = -1;

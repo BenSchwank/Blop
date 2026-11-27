@@ -2,8 +2,11 @@
 
 #include "dashboardlayoutstore.h"
 
+#include <QDate>
 #include <QFrame>
 #include <QString>
+
+class QTimer;
 
 class QLabel;
 class QPushButton;
@@ -40,6 +43,8 @@ signals:
   void studyRequested();
   void searchLibrary(const QString &text);
   void maximizeCalendarRequested();
+  void editModeRequested();
+  void overflowMenuRequested();
   void contentChanged();
   void dragHandlePressed(const QPoint &globalPos);
   void resizeHandlePressed(const QPoint &globalPos);
@@ -56,7 +61,12 @@ protected:
 
 private:
   void rebuildBody();
+  QWidget *buildStats();
   QWidget *buildToday();
+  QWidget *buildFocus();
+  QWidget *buildStudy();
+  void tickFocus();
+  void creditFocusMinutes();
   QWidget *buildTodos();
   QWidget *buildCalendar();
   QWidget *buildRecent();
@@ -90,4 +100,16 @@ private:
   QWidget *m_resizeHandle{nullptr};
   QWidget *m_bodyHost{nullptr};
   QVBoxLayout *m_bodyLay{nullptr};
+  // Calendar block header controls (week nav) + optional header link.
+  QLabel *m_calRange{nullptr};
+  QPushButton *m_calPrev{nullptr};
+  QPushButton *m_calNext{nullptr};
+  QPushButton *m_calAdd{nullptr};
+  QPushButton *m_headerLink{nullptr};
+  QDate m_calSelected{QDate::currentDate()};
+  // Pomodoro state for the "focus" board block.
+  bool m_focusRunning{false};
+  int m_focusSecsLeft{25 * 60};
+  int m_focusAccountedSecs{0};
+  QTimer *m_focusTick{nullptr};
 };

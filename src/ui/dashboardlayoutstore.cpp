@@ -9,7 +9,7 @@
 #include <algorithm>
 
 namespace {
-QString settingsKey() { return QStringLiteral("dashboard/layout_v7"); }
+QString settingsKey() { return QStringLiteral("dashboard/layout_v9"); }
 
 DashboardWidgetSpec make(const QString &id, int order, int row, int col,
                          DashSizeClass size) {
@@ -204,9 +204,11 @@ QString DashboardLayoutStore::sizeClassToString(DashSizeClass c) {
 }
 
 QStringList DashboardLayoutStore::knownIds() {
-  return {QStringLiteral("intro"), QStringLiteral("today"),
-          QStringLiteral("todos"), QStringLiteral("calendar"),
-          QStringLiteral("recent"), QStringLiteral("shortcuts")};
+  return {QStringLiteral("intro"),     QStringLiteral("stats"),
+          QStringLiteral("today"),    QStringLiteral("todos"),
+          QStringLiteral("calendar"), QStringLiteral("recent"),
+          QStringLiteral("focus"),    QStringLiteral("study"),
+          QStringLiteral("shortcuts")};
 }
 
 bool DashboardLayoutStore::isBannerId(const QString &id) {
@@ -245,8 +247,14 @@ QString DashboardLayoutStore::displayName(const QString &id) {
     return QStringLiteral("Aufgaben");
   if (id == QLatin1String("calendar"))
     return QStringLiteral("Kalender");
+  if (id == QLatin1String("stats"))
+    return QStringLiteral("Überblick");
   if (id == QLatin1String("recent"))
-    return QStringLiteral("Zuletzt");
+    return QStringLiteral("Zuletzt geöffnet");
+  if (id == QLatin1String("focus"))
+    return QStringLiteral("Fokus");
+  if (id == QLatin1String("study"))
+    return QStringLiteral("Lernen");
   if (id == QLatin1String("shortcuts"))
     return QStringLiteral("Schnellzugriff");
   if (isBannerId(id))
@@ -265,7 +273,7 @@ DashboardWidgetSpec DashboardLayoutStore::defaultFor(const QString &id) {
 }
 
 QVector<DashboardWidgetSpec> DashboardLayoutStore::defaults() {
-  // Short cover → title → 6+6 content → tasks (no tall empty hero band).
+#ifdef Q_OS_ANDROID
   auto today = make(QStringLiteral("today"), 99, 0, 0, DashSizeClass::M);
   today.visible = false;
   auto shortcuts = make(QStringLiteral("shortcuts"), 99, 0, 0, DashSizeClass::L);
@@ -279,16 +287,55 @@ QVector<DashboardWidgetSpec> DashboardLayoutStore::defaults() {
       make(QStringLiteral("todos"), 4, 5, 0, DashSizeClass::M),
       shortcuts,
   };
+#else
+  // Mosaik board: greeting strip → big "Heute" tile + recent notes on top,
+  // small Fokus/Lernen tiles below. Everything else opt-in via Blöcke menu.
+  auto hidden = [](const QString &id) {
+    auto s = make(id, 99, 24, 0, DashSizeClass::M);
+    s.visible = false;
+    return s;
+  };
+  return {
+      make(QStringLiteral("intro"), 0, 0, 0, DashSizeClass::Title),
+      make(QStringLiteral("today"), 1, 1, 0, DashSizeClass::M4),
+      make(QStringLiteral("recent"), 2, 1, 6, DashSizeClass::M),
+      make(QStringLiteral("focus"), 3, 3, 6, DashSizeClass::S),
+      make(QStringLiteral("study"), 4, 3, 9, DashSizeClass::S),
+      hidden(QStringLiteral("stats")),
+      hidden(QStringLiteral("calendar")),
+      hidden(QStringLiteral("todos")),
+      hidden(QStringLiteral("banner")),
+      hidden(QStringLiteral("shortcuts")),
+  };
+#endif
 }
 
 QVector<DashboardWidgetSpec> DashboardLayoutStore::load() {
   QSettings st(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
   QByteArray raw = st.value(settingsKey()).toByteArray();
-  // One-shot migrate from v6 if v7 empty.
-  if (raw.isEmpty())
-    raw = st.value(QStringLiteral("dashboard/layout_v6")).toByteArray();
-  if (raw.isEmpty())
+  // v9 is a fresh layout family — no migration from v8/v7/v6. On first load
+  // stamp every one-shot migration key so legacy fix-ups can never reshape
+  // the new defaults, then return them.
+  if (raw.isEmpty()) {
+    static const char *kStamped[] = {
+        "dashboard/layout.ensureBannerV1",
+        "dashboard/layout.bannerHeroV1",
+        "dashboard/layout.bannerShorterV1",
+        "dashboard/layout.notionStackV2",
+        "dashboard/layout.hideTodayV1",
+        "dashboard/layout.hideBannerStripV1",
+        "dashboard/layout.restoreBannerAfterHideV1",
+        "dashboard/layout.gridRhythmV1",
+        "dashboard/layout.coverIntroCalmV1",
+        "dashboard/layout.packDenseV2",
+        "dashboard/layout.packDenseV3",
+        "dashboard/layout.hideEmptyCoverV1",
+        "dashboard/layout.recentQuietBorderV1",
+    };
+    for (const char *k : kStamped)
+      st.setValue(QLatin1String(k), true);
     return defaults();
+  }
 
   const QJsonDocument doc = QJsonDocument::fromJson(raw);
   if (!doc.isArray())

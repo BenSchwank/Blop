@@ -7,6 +7,7 @@
 #include "bloplocale.h"
 #include "blopstyle.h"
 #include "calendarservice.h"
+#include "dashparts.h"
 #include "libraryorgstore.h"
 #include "overlayscrollindicator.h"
 #include "todostore.h"
@@ -156,7 +157,8 @@ QString todoCheckQss() {
 } // namespace
 
 QStringList DashRightRail::knownModules() {
-  return {QStringLiteral("weather"),   QStringLiteral("clock"),
+  return {QStringLiteral("profile"),   QStringLiteral("progress"),
+          QStringLiteral("weather"),   QStringLiteral("clock"),
           QStringLiteral("nextup"),    QStringLiteral("focus"),
           QStringLiteral("capture"),   QStringLiteral("shortcuts"),
           QStringLiteral("search"),    QStringLiteral("favorites"),
@@ -165,6 +167,8 @@ QStringList DashRightRail::knownModules() {
 
 QString DashRightRail::moduleTitle(const QString &id) {
   static const QHash<QString, QString> names = {
+      {QStringLiteral("profile"), QStringLiteral("Profil")},
+      {QStringLiteral("progress"), QStringLiteral("Fortschritt")},
       {QStringLiteral("weather"), QStringLiteral("Wetter")},
       {QStringLiteral("clock"), QStringLiteral("Uhr")},
       {QStringLiteral("nextup"), QStringLiteral("Als Nächstes")},
@@ -208,7 +212,6 @@ DashRightRail::DashRightRail(QWidget *parent) : QWidget(parent) {
   m_btnCustomize->setToolTip(QStringLiteral("Dashboard anpassen"));
   connect(m_btnCustomize, &QPushButton::clicked, this,
           &DashRightRail::customizeClicked);
-  chromeLay->addWidget(m_btnCustomize, 0);
 
   m_btnUndo = new QPushButton(QStringLiteral("↺ Reset"), m_chrome);
   m_btnUndo->setCursor(Qt::PointingHandCursor);
@@ -267,6 +270,7 @@ DashRightRail::DashRightRail(QWidget *parent) : QWidget(parent) {
   m_btnAdd->setToolTip(QStringLiteral("Seitenleisten-Widgets ein-/ausblenden"));
   connect(m_btnAdd, &QPushButton::clicked, this, &DashRightRail::showRailMenu);
   root->addWidget(m_btnAdd, 0);
+  root->addWidget(m_btnCustomize, 0);
 
   m_clockTimer = new QTimer(this);
   m_clockTimer->setInterval(30000);
@@ -382,6 +386,19 @@ void DashRightRail::loadModulePrefs() {
                        QStringLiteral("shortcuts"), QStringLiteral("search"),
                        QStringLiteral("favorites"), QStringLiteral("recent"),
                        QStringLiteral("todos")};
+    saveModulePrefs();
+  }
+
+  // SaaS overview: profile + stats up top; weather off by default.
+  constexpr const char *kModulesV6 = "dashboard/rightRail.modulesV6";
+  if (!st.value(QLatin1String(kModulesV6)).toBool()) {
+    st.setValue(QLatin1String(kModulesV6), true);
+    m_moduleOrder = {QStringLiteral("profile"), QStringLiteral("progress"),
+                     QStringLiteral("focus"), QStringLiteral("capture")};
+    m_hiddenModules = {QStringLiteral("weather"), QStringLiteral("clock"),
+                       QStringLiteral("nextup"), QStringLiteral("shortcuts"),
+                       QStringLiteral("search"), QStringLiteral("favorites"),
+                       QStringLiteral("recent"), QStringLiteral("todos")};
     saveModulePrefs();
   }
 
@@ -555,7 +572,11 @@ void DashRightRail::rebuildModules() {
       continue;
 
     QWidget *content = nullptr;
-    if (id == QLatin1String("weather"))
+    if (id == QLatin1String("profile"))
+      content = buildProfileContent();
+    else if (id == QLatin1String("progress"))
+      content = buildProgressContent();
+    else if (id == QLatin1String("weather"))
       content = buildWeatherContent();
     else if (id == QLatin1String("clock"))
       content = buildClockContent();
@@ -1080,6 +1101,7 @@ QWidget *DashRightRail::buildFocusContent() {
       m_focusTick->start();
     } else if (m_focusTick) {
       m_focusTick->stop();
+      creditFocusMinutes();
     }
     rebuildModules();
   });
@@ -1091,7 +1113,9 @@ QWidget *DashRightRail::buildFocusContent() {
   reset->setStyleSheet(linkBtnQss());
   connect(reset, &QPushButton::clicked, this, [this]() {
     m_focusRunning = false;
+    creditFocusMinutes();
     m_focusSecsLeft = 25 * 60;
+    m_focusAccountedSecs = 0;
     if (m_focusTick)
       m_focusTick->stop();
     rebuildModules();
@@ -1109,9 +1133,11 @@ void DashRightRail::tickFocus() {
     m_focusRunning = false;
     if (m_focusTick)
       m_focusTick->stop();
+    creditFocusMinutes();
     BlopDialogs::notify(this, QStringLiteral("Fokus"),
                         QStringLiteral("25 Minuten geschafft."));
     m_focusSecsLeft = 25 * 60;
+    m_focusAccountedSecs = 0;
     rebuildModules();
     return;
   }
@@ -1123,6 +1149,130 @@ void DashRightRail::tickFocus() {
                      .arg(mins, 2, 10, QLatin1Char('0'))
                      .arg(secs, 2, 10, QLatin1Char('0')));
   }
+}
+
+void DashRightRail::creditFocusMinutes() {
+  const int elapsed = (25 * 60) - m_focusSecsLeft - m_focusAccountedSecs;
+  const int wholeMins = elapsed / 60;
+  if (wholeMins <= 0)
+    return;
+  m_focusAccountedSecs += wholeMins * 60;
+  DashParts::addFocusMinutes(wholeMins);
+}
+
+QWidget *DashRightRail::buildProfileContent() {
+  auto *box = new QWidget();
+  auto *lay = new QVBoxLayout(box);
+  lay->setContentsMargins(0, 0, 0, 0);
+  lay->setSpacing(UiScale::dp(10));
+
+  QSettings st(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
+  QString name = st.value(QStringLiteral("username")).toString().trimmed();
+  if (name.isEmpty())
+    name = QStringLiteral("Gast");
+  const QString initial =
+      QString(name.at(0)).toUpper();
+
+  const int avatarDp = UiScale::dp(64);
+  auto *avatar = new QLabel(initial, box);
+  avatar->setAlignment(Qt::AlignCenter);
+  avatar->setFixedSize(avatarDp, avatarDp);
+  avatar->setStyleSheet(QStringLiteral(
+      "color: #FFFFFF; background: %1; border: none;"
+      "border-radius: %2px; font-size: 24px; font-weight: 700;")
+                            .arg(DashParts::accentCss())
+                            .arg(avatarDp / 2));
+  lay->addWidget(avatar, 0, Qt::AlignHCenter);
+
+  auto *nameLbl = new QLabel(name, box);
+  nameLbl->setAlignment(Qt::AlignCenter);
+  nameLbl->setStyleSheet(
+      QStringLiteral("color: %1; font-size: 15px; font-weight: 650;"
+                     "background: transparent;")
+          .arg(railInk()));
+  lay->addWidget(nameLbl);
+
+  const DashParts::BoardStats stats = DashParts::boardStats();
+  auto *statRow = new QWidget(box);
+  auto *statLay = new QHBoxLayout(statRow);
+  statLay->setContentsMargins(0, 0, 0, 0);
+  statLay->setSpacing(UiScale::dp(8));
+  const auto addStat = [&](const QString &value, const QString &label) {
+    auto *col = new QWidget(statRow);
+    auto *colLay = new QVBoxLayout(col);
+    colLay->setContentsMargins(0, 0, 0, 0);
+    colLay->setSpacing(UiScale::dp(2));
+    auto *v = new QLabel(value, col);
+    v->setAlignment(Qt::AlignCenter);
+    v->setStyleSheet(
+        QStringLiteral("color: %1; font-size: 16px; font-weight: 700;"
+                       "background: transparent;")
+            .arg(railInk()));
+    auto *l = new QLabel(label, col);
+    l->setAlignment(Qt::AlignCenter);
+    l->setStyleSheet(
+        QStringLiteral("color: %1; font-size: 11px; background: transparent;")
+            .arg(railMuted()));
+    colLay->addWidget(v);
+    colLay->addWidget(l);
+    statLay->addWidget(col, 1);
+  };
+  addStat(QString::number(stats.notes), QStringLiteral("Notizen"));
+  addStat(QString::number(stats.favorites), QStringLiteral("Favoriten"));
+  addStat(QString::number(stats.doneTodos), QStringLiteral("Erledigt"));
+  lay->addWidget(statRow);
+  return box;
+}
+
+QWidget *DashRightRail::buildProgressContent() {
+  auto *box = new QWidget();
+  auto *lay = new QVBoxLayout(box);
+  lay->setContentsMargins(0, 0, 0, 0);
+  lay->setSpacing(UiScale::dp(10));
+
+  const DashParts::BoardStats stats = DashParts::boardStats();
+  const double todoFrac =
+      stats.totalTodos > 0
+          ? double(stats.doneTodos) / double(stats.totalTodos)
+          : -1.0;
+
+  auto *ring = new ProgressRing(box);
+  ring->setFraction(todoFrac);
+  lay->addWidget(ring, 0, Qt::AlignHCenter);
+
+  auto *rowTodos = new ProgressBarRow(box);
+  rowTodos->setData(
+      QStringLiteral("Aufgaben erledigt"),
+      stats.totalTodos > 0
+          ? QStringLiteral("%1 %").arg(qRound(todoFrac * 100.0))
+          : QStringLiteral("–"),
+      todoFrac);
+  lay->addWidget(rowTodos);
+
+  constexpr int kFocusGoalMin = 100;
+  const int focusMins = DashParts::focusMinutes();
+  auto *rowFocus = new ProgressBarRow(box);
+  rowFocus->setData(QStringLiteral("Fokus heute"),
+                    QStringLiteral("%1/%2 Min")
+                        .arg(focusMins)
+                        .arg(kFocusGoalMin),
+                    double(focusMins) / double(kFocusGoalMin));
+  lay->addWidget(rowFocus);
+
+  const double calFrac =
+      stats.eventsToday > 0
+          ? double(stats.eventsPassedToday) / double(stats.eventsToday)
+          : -1.0;
+  auto *rowCal = new ProgressBarRow(box);
+  rowCal->setData(QStringLiteral("Termine heute vorbei"),
+                  stats.eventsToday > 0
+                      ? QStringLiteral("%1/%2")
+                            .arg(stats.eventsPassedToday)
+                            .arg(stats.eventsToday)
+                      : QStringLiteral("–"),
+                  calFrac);
+  lay->addWidget(rowCal);
+  return box;
 }
 
 QWidget *DashRightRail::buildCaptureContent() {

@@ -203,6 +203,8 @@ qt_add_executable(Blop
     src/ui/bloplocale.h
     src/ui/dashdeskhero.cpp
     src/ui/dashdeskhero.h
+    src/ui/dashparts.cpp
+    src/ui/dashparts.h
     src/ui/dashrightrail.cpp
     src/ui/dashrightrail.h
     src/ui/weatherservice.cpp

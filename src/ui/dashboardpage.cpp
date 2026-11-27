@@ -154,6 +154,10 @@ DashboardPage::DashboardPage(QWidget *parent) : QWidget(parent) {
   buildPhoneChrome();
 
   connect(m_canvas, &DashCanvas::openNotePath, this, &DashboardPage::openNotePath);
+  connect(m_canvas, &DashCanvas::editModeRequested, this,
+          &DashboardPage::toggleEditMode);
+  connect(m_canvas, &DashCanvas::overflowMenuRequested, this,
+          &DashboardPage::showOverflowMenu);
   connect(m_canvas, &DashCanvas::newNoteRequested, this,
           &DashboardPage::newNoteRequested);
   connect(m_canvas, &DashCanvas::snapToNotesRequested, this,
@@ -244,7 +248,8 @@ void DashboardPage::applyDensity() {
   if (m_canvas)
     m_canvas->setPhoneMode(phone);
   if (m_rightRail) {
-    m_rightRail->setVisible(!phone);
+    // Desktop: rail modules are board blocks now — rail only shows on phone.
+    m_rightRail->setVisible(phone);
     if (m_canvas)
       m_canvas->setBesideRail(!phone && m_rightRail->isVisible());
   } else if (m_canvas) {

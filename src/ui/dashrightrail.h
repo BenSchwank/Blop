@@ -60,6 +60,9 @@ private:
   QWidget *buildClockContent();
   QWidget *buildNextUpContent();
   QWidget *buildFocusContent();
+  QWidget *buildProfileContent();
+  QWidget *buildProgressContent();
+  void creditFocusMinutes();
   QWidget *buildCaptureContent();
   QWidget *buildShortcutsContent();
   QWidget *buildSearchContent();
@@ -83,4 +86,5 @@ private:
   QTimer *m_focusTick{nullptr};
   bool m_focusRunning{false};
   int m_focusSecsLeft{25 * 60};
+  int m_focusAccountedSecs{0};
 };

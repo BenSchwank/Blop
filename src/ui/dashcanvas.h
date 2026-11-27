@@ -50,6 +50,8 @@ signals:
   void studyRequested();
   void searchLibrary(const QString &text);
   void maximizeCalendarRequested();
+  void editModeRequested();
+  void overflowMenuRequested();
   void boardContentChanged();
   /// Emitted immediately before a committed layout mutation (for undo snapshots).
   void layoutAboutToChange();
@@ -73,6 +75,8 @@ private:
   void layoutDesktopGrid();
   int contentBottom() const;
   int contentBottomOf(const QVector<DashboardWidgetSpec> &specs) const;
+  /// Stretched row unit when the board fills the viewport (0 = normal 92dp).
+  int effRowUnit() const;
 
   bool overlaps(const DashboardWidgetSpec &a,
                 const DashboardWidgetSpec &b) const;
@@ -115,6 +119,7 @@ private:
   bool m_phone{false};
   bool m_besideRail{false};
   bool m_editMode{false};
+  int m_rowUnitStretch{0}; // >0: rows stretched to fill the viewport height
 
   Gesture m_gesture{Gesture::None};
   DashWidget *m_dragWidget{nullptr};
