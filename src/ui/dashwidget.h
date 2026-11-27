@@ -7,6 +7,7 @@
 #include <QString>
 
 class QTimer;
+class QVariantAnimation;
 
 class QLabel;
 class QPushButton;
@@ -95,6 +96,7 @@ private:
   QVBoxLayout *m_root{nullptr};
   QWidget *m_header{nullptr};
   QLabel *m_title{nullptr};
+  QLabel *m_badge{nullptr};
   QLabel *m_grip{nullptr};
   QPushButton *m_btnStyle{nullptr};
   QWidget *m_resizeHandle{nullptr};
@@ -112,4 +114,8 @@ private:
   int m_focusSecsLeft{25 * 60};
   int m_focusAccountedSecs{0};
   QTimer *m_focusTick{nullptr};
+  // 0→1 animated card hover (desktop; bg/border lerp in applyChrome).
+  qreal m_hoverT{0.0};
+  QVariantAnimation *m_hoverAnim{nullptr};
+  void animateHover(qreal target);
 };

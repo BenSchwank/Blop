@@ -38,6 +38,7 @@
 #include <QSettings>
 #include <QSizePolicy>
 #include <QTime>
+#include <QVariantAnimation>
 #include <QVBoxLayout>
 #include <algorithm>
 
@@ -68,6 +69,13 @@ QString accent() { return BlopTheme::accentPrimary().name(QColor::HexRgb); }
 QColor withAlpha(QColor c, int a) {
   c.setAlpha(a);
   return c;
+}
+
+QColor lerpColor(const QColor &a, const QColor &b, qreal t) {
+  return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * t,
+                          a.greenF() + (b.greenF() - a.greenF()) * t,
+                          a.blueF() + (b.blueF() - a.blueF()) * t,
+                          a.alphaF() + (b.alphaF() - a.alphaF()) * t);
 }
 
 QString checkBoxQss() {
@@ -205,6 +213,12 @@ DashWidget::DashWidget(const QString &id, QWidget *parent)
                             "background: transparent; padding: 2px 4px;")
                             .arg(muted()));
   hdrLay->addWidget(m_grip, 0);
+
+  // Colored block badge left of the title (color accents, surfaces stay gray).
+  m_badge = new QLabel(m_header);
+  m_badge->setFixedSize(UiScale::dp(22), UiScale::dp(22));
+  m_badge->setStyleSheet(QStringLiteral("background: transparent;"));
+  hdrLay->addWidget(m_badge, 0);
 
   m_title = new QLabel(DashboardLayoutStore::displayName(id), m_header);
   m_title->setObjectName(QStringLiteral("DashWidgetTitle"));
@@ -382,10 +396,21 @@ void DashWidget::applyChrome() {
                            m_bgColor.isEmpty();
   if (defaultCard) {
     const bool dark = BlopTheme::instance().isDark();
-    bg = dark ? QStringLiteral("#262626") : QStringLiteral("#FFFFFF");
-    if (!m_editMode)
-      hoverBorder = dark ? QStringLiteral("rgba(255,255,255,0.12)")
-                         : QStringLiteral("rgba(15,23,42,0.14)");
+    // Animated hover: bg one step lighter, border fades toward the accent.
+    // The animation owns the border — the QSS :hover rule is a no-op here.
+    const QColor bgA = dark ? QColor(0x26, 0x26, 0x26) : QColor(0xFF, 0xFF, 0xFF);
+    const QColor bgB = dark ? QColor(0x2B, 0x2B, 0x2B) : QColor(0xFA, 0xFA, 0xFA);
+    bg = lerpColor(bgA, bgB, m_hoverT).name(QColor::HexRgb);
+    const QColor bdA =
+        dark ? QColor(255, 255, 255, 15) : QColor(15, 23, 42, 20);
+    QColor bdHot = BlopTheme::accentPrimary();
+    bdHot.setAlphaF(0.30);
+    const QString animBorder =
+        lerpColor(bdA, bdHot, m_hoverT).name(QColor::HexArgb);
+    if (!m_editMode) {
+      border = animBorder;
+      hoverBorder = animBorder;
+    }
   }
 #endif
 
@@ -420,6 +445,11 @@ void DashWidget::applyChrome() {
                        "letter-spacing: 0.15px; background: transparent;")
             .arg(m_editMode ? editInk : ink())
             .arg(titlePx));
+  }
+  if (m_badge) {
+    const QPixmap pm = DashParts::blockBadgePixmap(m_id, UiScale::dp(22));
+    m_badge->setPixmap(pm);
+    m_badge->setVisible(!pm.isNull());
   }
   if (m_root) {
     if (banner) {
@@ -883,7 +913,17 @@ QWidget *DashWidget::buildIntro() {
   topLay->setContentsMargins(0, 0, 0, 0);
   topLay->setSpacing(UiScale::dp(8));
 
-  auto *helloLbl = new QLabel(hello, top);
+  const QString uname =
+      st.value(QStringLiteral("username")).toString().trimmed();
+  auto *helloLbl = new QLabel(top);
+  if (!uname.isEmpty() && uname != QLatin1String("Gast")) {
+    helloLbl->setTextFormat(Qt::RichText);
+    helloLbl->setText(
+        QStringLiteral("%1, <span style=\"color:%2;\">%3</span>")
+            .arg(hello.toHtmlEscaped(), accent(), uname.toHtmlEscaped()));
+  } else {
+    helloLbl->setText(hello);
+  }
   helloLbl->setWordWrap(false);
   QFont helloFont = helloLbl->font();
   helloFont.setPixelSize(20);
@@ -922,16 +962,20 @@ QWidget *DashWidget::buildIntro() {
   const DashParts::BoardStats bst = DashParts::boardStats();
   const QString dateStr = BlopLocale::instance().formatDate(
       QDate::currentDate(), QStringLiteral("dddd, d. MMMM"));
-  auto *meta = new QLabel(
-      QStringLiteral("%1 · %2 · %3 · %4")
-          .arg(dateStr,
-               bst.openTodos == 1
-                   ? QStringLiteral("1 Aufgabe offen")
-                   : tr("%1 Aufgaben offen").arg(bst.openTodos),
-               bst.notes == 1 ? QStringLiteral("1 Notiz")
-                              : tr("%1 Notizen").arg(bst.notes),
-               bst.favorites == 1 ? QStringLiteral("1 Favorit")
-                                  : tr("%1 Favoriten").arg(bst.favorites)),
+  auto *meta = new CountUpLabel(
+      [this, dateStr, bst](double t) {
+        const int open = qRound(bst.openTodos * t);
+        const int notes = qRound(bst.notes * t);
+        const int favs = qRound(bst.favorites * t);
+        return QStringLiteral("%1 · %2 · %3 · %4")
+            .arg(dateStr,
+                 open == 1 ? QStringLiteral("1 Aufgabe offen")
+                           : tr("%1 Aufgaben offen").arg(open),
+                 notes == 1 ? QStringLiteral("1 Notiz")
+                            : tr("%1 Notizen").arg(notes),
+                 favs == 1 ? QStringLiteral("1 Favorit")
+                           : tr("%1 Favoriten").arg(favs));
+      },
       body);
   meta->setWordWrap(true);
   meta->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
@@ -1071,16 +1115,44 @@ bool DashWidget::eventFilter(QObject *watched, QEvent *event) {
   return QFrame::eventFilter(watched, event);
 }
 
+void DashWidget::animateHover(qreal target) {
+#ifndef Q_OS_ANDROID
+  if (BlopMotion::reduceMotion() || m_editMode || m_phone) {
+    m_hoverT = target;
+    applyChrome();
+    return;
+  }
+  if (m_hoverAnim)
+    m_hoverAnim->stop();
+  auto *a = new QVariantAnimation(this);
+  a->setStartValue(m_hoverT);
+  a->setEndValue(target);
+  a->setDuration(BlopMotion::duration(140));
+  a->setEasingCurve(QEasingCurve::OutCubic);
+  connect(a, &QVariantAnimation::valueChanged, this,
+          [this](const QVariant &v) {
+            m_hoverT = v.toDouble();
+            applyChrome();
+          });
+  m_hoverAnim = a;
+  a->start(QAbstractAnimation::DeleteWhenStopped);
+#else
+  m_hoverT = target;
+#endif
+}
+
 void DashWidget::enterEvent(QEnterEvent *event) {
   QFrame::enterEvent(event);
   if (m_resizeHandle)
     m_resizeHandle->update();
+  animateHover(1.0);
 }
 
 void DashWidget::leaveEvent(QEvent *event) {
   QFrame::leaveEvent(event);
   if (m_resizeHandle)
     m_resizeHandle->update();
+  animateHover(0.0);
 }
 
 void DashWidget::resizeEvent(QResizeEvent *event) {
@@ -1339,6 +1411,9 @@ QWidget *DashWidget::buildToday() {
 
   // --- Day timeline: all-day first, then timed rows -------------------------
   const auto events = CalendarService::instance().eventsForDay(today);
+  auto *daybar = new DayTimelineBar(body);
+  daybar->setEvents(events);
+  lay->addWidget(daybar, 0);
   bool nextTagged = false;
   auto tagBadge = [&](const QString &text, QWidget *parent) {
     auto *b = new QLabel(text, parent);
@@ -1469,9 +1544,17 @@ QWidget *DashWidget::buildToday() {
         makeMutedLine(QStringLiteral("Keine offenen Aufgaben."), body));
 
   lay->addStretch(1);
-  if (doneCount > 0)
-    lay->addWidget(
-        makeMutedLine(QStringLiteral("%1 erledigt").arg(doneCount), body));
+  if (doneCount > 0) {
+    auto *done = new CountUpLabel(
+        [doneCount](double t) {
+          return QStringLiteral("%1 erledigt").arg(qRound(doneCount * t));
+        },
+        body);
+    done->setStyleSheet(QStringLiteral(
+        "color: %1; font-size: 12px; font-weight: 400; background: transparent;")
+                            .arg(muted()));
+    lay->addWidget(done);
+  }
   return body;
 }
 #endif
@@ -1567,27 +1650,33 @@ QWidget *DashWidget::buildFocus() {
 
   const int mins = m_focusSecsLeft / 60;
   const int secs = m_focusSecsLeft % 60;
-  auto *lbl = new QLabel(QStringLiteral("%1:%2")
-                             .arg(mins, 2, 10, QLatin1Char('0'))
-                             .arg(secs, 2, 10, QLatin1Char('0')),
-                         body);
-  lbl->setObjectName(QStringLiteral("DashFocusLabel"));
-  QFont tf = lbl->font();
-  tf.setPixelSize(24);
-  tf.setWeight(QFont::Bold);
-  tf.setLetterSpacing(QFont::AbsoluteSpacing, -1.0);
-  lbl->setFont(tf);
-  lbl->setStyleSheet(
-      QStringLiteral("color: %1; background: transparent;").arg(ink()));
-  lay->addWidget(lbl);
+  const QString timeText = QStringLiteral("%1:%2")
+                               .arg(mins, 2, 10, QLatin1Char('0'))
+                               .arg(secs, 2, 10, QLatin1Char('0'));
 
-  auto *hint = new QLabel(QStringLiteral("Pomodoro"), body);
+  // Ring around the countdown; controls sit in a column next to it.
+  auto *mid = new QWidget(body);
+  auto *midLay = new QHBoxLayout(mid);
+  midLay->setContentsMargins(0, 0, 0, 0);
+  midLay->setSpacing(UiScale::dp(12));
+
+  auto *ring = new PomodoroRing(mid);
+  ring->setObjectName(QStringLiteral("DashFocusRing"));
+  ring->setState(1.0 - m_focusSecsLeft / 1500.0, timeText);
+  midLay->addWidget(ring, 0, Qt::AlignTop);
+
+  auto *col = new QWidget(mid);
+  auto *colLay = new QVBoxLayout(col);
+  colLay->setContentsMargins(0, 0, 0, 0);
+  colLay->setSpacing(UiScale::dp(6));
+
+  auto *hint = new QLabel(QStringLiteral("Pomodoro"), col);
   hint->setStyleSheet(
       QStringLiteral("color: %1; font-size: 11px; background: transparent;")
           .arg(muted()));
-  lay->addWidget(hint);
+  colLay->addWidget(hint);
 
-  auto *row = new QWidget(body);
+  auto *row = new QWidget(col);
   auto *rowLay = new QHBoxLayout(row);
   rowLay->setContentsMargins(0, UiScale::dp(4), 0, 0);
   rowLay->setSpacing(UiScale::dp(8));
@@ -1637,15 +1726,23 @@ QWidget *DashWidget::buildFocus() {
   });
   rowLay->addWidget(reset, 0);
   rowLay->addStretch(1);
-  lay->addWidget(row);
+  colLay->addWidget(row);
 
-  lay->addStretch(1);
-  auto *todayLine = new QLabel(
-      QStringLiteral("Heute: %1 Min").arg(DashParts::focusMinutes()), body);
+  const int todayMins = DashParts::focusMinutes();
+  auto *todayLine = new CountUpLabel(
+      [todayMins](double t) {
+        return QStringLiteral("Heute: %1 Min").arg(qRound(todayMins * t));
+      },
+      col);
   todayLine->setStyleSheet(
       QStringLiteral("color: %1; font-size: 11px; background: transparent;")
           .arg(muted()));
-  lay->addWidget(todayLine);
+  colLay->addWidget(todayLine);
+  colLay->addStretch(1);
+
+  midLay->addWidget(col, 1);
+  lay->addWidget(mid);
+  lay->addStretch(1);
   return body;
 }
 
@@ -1706,12 +1803,17 @@ void DashWidget::tickFocus() {
     return;
   }
   --m_focusSecsLeft;
-  if (auto *lbl = findChild<QLabel *>(QStringLiteral("DashFocusLabel"))) {
-    const int mins = m_focusSecsLeft / 60;
-    const int secs = m_focusSecsLeft % 60;
-    lbl->setText(QStringLiteral("%1:%2")
-                     .arg(mins, 2, 10, QLatin1Char('0'))
-                     .arg(secs, 2, 10, QLatin1Char('0')));
+  const int mins = m_focusSecsLeft / 60;
+  const int secs = m_focusSecsLeft % 60;
+  const QString timeText = QStringLiteral("%1:%2")
+                               .arg(mins, 2, 10, QLatin1Char('0'))
+                               .arg(secs, 2, 10, QLatin1Char('0'));
+  if (auto *ring =
+          findChild<PomodoroRing *>(QStringLiteral("DashFocusRing"))) {
+    ring->setState(1.0 - m_focusSecsLeft / 1500.0, timeText);
+  } else if (auto *lbl =
+                 findChild<QLabel *>(QStringLiteral("DashFocusLabel"))) {
+    lbl->setText(timeText);
   }
 }
 

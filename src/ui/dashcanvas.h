@@ -30,6 +30,8 @@ public:
 
   void syncWidgets();
   void applyPositions();
+  /// Staggered fade/slide-in of all tiles (desktop, no-op in edit/reduced).
+  void playEntrance();
   void refreshAll();
   /// Refresh only widgets that depend on todos / “today” (not calendar/recent).
   void refreshTodoDependent();
@@ -75,7 +77,6 @@ private:
   void layoutDesktopGrid();
   int contentBottom() const;
   int contentBottomOf(const QVector<DashboardWidgetSpec> &specs) const;
-  /// Stretched row unit when the board fills the viewport (0 = normal 92dp).
   int effRowUnit() const;
 
   bool overlaps(const DashboardWidgetSpec &a,

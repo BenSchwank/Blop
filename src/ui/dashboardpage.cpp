@@ -333,6 +333,12 @@ void DashboardPage::showEvent(QShowEvent *event) {
   QWidget::showEvent(event);
   if (m_clockTimer && !m_clockTimer->isActive())
     m_clockTimer->start(30000);
+#ifndef Q_OS_ANDROID
+  if (!usePhone() && m_canvas && !m_editMode) {
+    // Defer one turn so the tiles have their final geometry first.
+    QTimer::singleShot(0, m_canvas, [this]() { m_canvas->playEntrance(); });
+  }
+#endif
 }
 
 void DashboardPage::updateHeader() {

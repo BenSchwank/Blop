@@ -10,6 +10,7 @@
 #include <QApplication>
 #include <QCursor>
 #include <QEvent>
+#include <QGraphicsOpacityEffect>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLayout>
@@ -261,6 +262,54 @@ void DashCanvas::syncWidgets() {
     w->applyChromePrefs(s.bgEnabled, s.borderEnabled, s.bgColor, s.borderColor);
   }
   applyPositions();
+}
+
+void DashCanvas::playEntrance() {
+#ifndef Q_OS_ANDROID
+  if (m_phone || m_editMode || BlopMotion::reduceMotion())
+    return;
+  QVector<DashboardWidgetSpec> vis;
+  for (const auto &s : m_specs) {
+    if (s.visible)
+      vis.append(s);
+  }
+  std::stable_sort(vis.begin(), vis.end(), [](const auto &a, const auto &b) {
+    if (a.row != b.row)
+      return a.row < b.row;
+    return a.col < b.col;
+  });
+  int i = 0;
+  for (const auto &s : vis) {
+    DashWidget *w = m_widgets.value(s.id);
+    if (!w || !w->isVisible())
+      continue;
+    const int delay = 40 * i++;
+    const int dur = BlopMotion::duration(260);
+    const QPoint target = w->geometry().topLeft();
+
+    auto *eff = new QGraphicsOpacityEffect(w);
+    eff->setOpacity(0.0);
+    w->setGraphicsEffect(eff);
+    auto *fade = new QPropertyAnimation(eff, "opacity", w);
+    fade->setStartValue(0.0);
+    fade->setEndValue(1.0);
+    fade->setDuration(dur);
+    fade->setEasingCurve(QEasingCurve::OutCubic);
+    connect(fade, &QPropertyAnimation::finished, w,
+            [w]() { w->setGraphicsEffect(nullptr); });
+    QTimer::singleShot(delay, fade,
+                     [fade]() { fade->start(QAbstractAnimation::DeleteWhenStopped); });
+
+    auto *slide = new QPropertyAnimation(w, "pos", w);
+    slide->setStartValue(target + QPoint(0, UiScale::dp(10)));
+    slide->setEndValue(target);
+    slide->setDuration(dur);
+    slide->setEasingCurve(QEasingCurve::OutCubic);
+    QTimer::singleShot(
+        delay, slide,
+        [slide]() { slide->start(QAbstractAnimation::DeleteWhenStopped); });
+  }
+#endif
 }
 
 void DashCanvas::refreshAll() {

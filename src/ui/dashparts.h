@@ -5,13 +5,19 @@
 #include <QColor>
 #include <QDate>
 #include <QFrame>
+#include <QImage>
+#include <QLabel>
 #include <QSet>
 #include <QString>
 #include <QWidget>
 
-class QLabel;
+#include <functional>
+
 class QMouseEvent;
 class QPushButton;
+class QShowEvent;
+class QHideEvent;
+class QTimer;
 
 /// Shared neutral card tokens + small painted widgets for the desktop
 /// dashboard (plain system look — no gradients, no accent washes).
@@ -33,6 +39,13 @@ QColor trackFill();
 QString cardQss(const QString &objectName, int radiusPx);
 /// Renders one toolbar glyph to a square pixmap, tinted.
 QPixmap glyphPixmap(const QString &name, int px, const QColor &color);
+
+/// Per-block accent color for the tile header badge (invalid → no badge).
+QColor blockColor(const QString &id);
+/// Toolbar-glyph name for the tile header badge (empty → no badge).
+QString blockGlyph(const QString &id);
+/// Rounded-square badge (block color fill at low alpha + glyph), `px` square.
+QPixmap blockBadgePixmap(const QString &id, int px);
 
 /// Aggregated real-data snapshot for KPI tiles / profile / progress.
 struct BoardStats {
@@ -112,17 +125,24 @@ private:
   QString m_path;
 };
 
-/// Fills its rect with the note's paper preview (12dp rounded clip).
+/// Fills its rect with the note's real first-page preview (12dp rounded
+/// clip); falls back to the generic hero art while loading / on failure.
 class NoteHero : public QWidget {
   Q_OBJECT
 public:
   explicit NoteHero(const QString &path, QWidget *parent = nullptr);
 
+  /// Called by the deferred thumbnail pump when the real preview is ready.
+  void applyThumb(const QImage &img);
+
 protected:
   void paintEvent(QPaintEvent *event) override;
 
 private:
+  void requestThumb();
   QString m_path;
+  QImage m_img;
+  bool m_requested{false};
 };
 
 /// Big "Zuletzt geöffnet" tile: preview fills the top, title + relative date
@@ -196,6 +216,57 @@ protected:
 
 private:
   double m_fraction{-1.0};
+};
+
+/// QLabel whose text counts its embedded number(s) up from 0 on first show
+/// (500 ms OutCubic; instant with BlopMotion::reduceMotion()).
+class CountUpLabel : public QLabel {
+  Q_OBJECT
+public:
+  CountUpLabel(std::function<QString(double)> fmt, QWidget *parent = nullptr);
+
+protected:
+  void showEvent(QShowEvent *event) override;
+
+private:
+  std::function<QString(double)> m_fmt;
+  bool m_done{false};
+};
+
+/// 07:00–22:00 day bar: neutral rounded track, accent event blocks, a
+/// "Jetzt" marker repainted once per minute while visible.
+class DayTimelineBar : public QWidget {
+  Q_OBJECT
+public:
+  explicit DayTimelineBar(QWidget *parent = nullptr);
+  void setEvents(const QVector<CalendarEvent> &events);
+
+protected:
+  void paintEvent(QPaintEvent *event) override;
+  void showEvent(QShowEvent *event) override;
+  void hideEvent(QHideEvent *event) override;
+
+private:
+  QVector<CalendarEvent> m_events;
+  QTimer *m_timer{nullptr};
+};
+
+/// Pomodoro countdown ring: 6dp track + accent arc (elapsed fraction) with
+/// the MM:SS text centered.
+class PomodoroRing : public QWidget {
+  Q_OBJECT
+public:
+  explicit PomodoroRing(QWidget *parent = nullptr);
+  void setState(double fraction, const QString &text);
+  QSize sizeHint() const override;
+  QSize minimumSizeHint() const override;
+
+protected:
+  void paintEvent(QPaintEvent *event) override;
+
+private:
+  double m_fraction{0.0};
+  QString m_text{QStringLiteral("25:00")};
 };
 
 /// Label + right-aligned value + thin progress bar, accent fill.
