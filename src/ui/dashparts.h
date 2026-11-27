@@ -370,6 +370,7 @@ private:
   void playTick();
   void ensureTickFile();
   qreal arcRadius() const;
+  qreal labelRadius() const;
 
   double m_valueMin{25.0};
   QString m_time{QStringLiteral("25:00")};

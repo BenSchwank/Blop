@@ -1081,7 +1081,7 @@ void writeFocusTickWav(const QString &path) {
 
 FocusDial::FocusDial(QWidget *parent) : QWidget(parent) {
   setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-  setFixedSize(UiScale::dp(140), UiScale::dp(140));
+  setFixedSize(UiScale::dp(150), UiScale::dp(150));
   setFocusPolicy(Qt::StrongFocus);
   connect(&BlopTheme::instance(), &BlopTheme::themeChanged, this,
           [this]() { update(); });
@@ -1105,10 +1105,26 @@ void FocusDial::setAdjustable(bool on) {
   update();
 }
 
+qreal FocusDial::labelRadius() const {
+  // Outermost band: the cardinal minute labels sit 4dp inside the widget
+  // edge, so their boxes never clip (horizontal labels need the half-width).
+  QFont f = font();
+  f.setPixelSize(10);
+  const QFontMetrics fm(f);
+  const qreal half =
+      qMax(fm.height(), fm.horizontalAdvance(QStringLiteral("45"))) / 2.0;
+  return width() / 2.0 - UiScale::dp(4) - half;
+}
+
 qreal FocusDial::arcRadius() const {
-  // Outer → inner: label band (14dp), tick band (10dp), gap (4dp), arc.
-  return width() / 2.0 - UiScale::dp(14) - UiScale::dp(10) - UiScale::dp(4)
-         - UiScale::dp(3);
+  // Outer → inner: label band, 4dp gap, tick band (10dp), 4dp gap, arc.
+  QFont f = font();
+  f.setPixelSize(10);
+  const QFontMetrics fm(f);
+  const qreal half =
+      qMax(fm.height(), fm.horizontalAdvance(QStringLiteral("45"))) / 2.0;
+  return labelRadius() - half - UiScale::dp(4) - UiScale::dp(10)
+         - UiScale::dp(4);
 }
 
 QSize FocusDial::sizeHint() const { return size(); }
@@ -1285,18 +1301,21 @@ void FocusDial::paintEvent(QPaintEvent *) {
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing, true);
   const QPointF c = rect().center();
-  const qreal rTick = width() / 2.0 - UiScale::dp(14); // outer tick edge
+  const qreal rLabel = labelRadius();               // label centers
+  QFont lf = font();
+  lf.setPixelSize(10);
+  const QFontMetrics lfm(lf);
+  const qreal labHalf =
+      qMax(lfm.height(), lfm.horizontalAdvance(QStringLiteral("45"))) / 2.0;
+  const qreal rTick = rLabel - labHalf - UiScale::dp(4); // outer tick edge
   const qreal rArc = arcRadius();
   const QColor acc = m_arc.isValid() ? m_arc : DashParts::accent();
   QColor tickCol = DashParts::muted();
   tickCol.setAlphaF(0.35);
 
   // --- outer 0/15/30/45 labels -------------------------------------------
-  QFont lf = font();
-  lf.setPixelSize(10);
   p.setFont(lf);
   p.setPen(DashParts::muted());
-  const qreal rLabel = rTick + UiScale::dp(9);
   const QPair<qreal, QString> labels[] = {
       {0.0, QStringLiteral("0")}, {90.0, QStringLiteral("15")},
       {180.0, QStringLiteral("30")}, {270.0, QStringLiteral("45")}};
@@ -1304,7 +1323,10 @@ void FocusDial::paintEvent(QPaintEvent *) {
     const qreal rad = qDegreesToRadians(deg);
     const QPointF pt(c.x() + rLabel * qSin(rad),
                      c.y() - rLabel * qCos(rad));
-    p.drawText(QRectF(pt.x() - 12, pt.y() - 7, 24, 14), Qt::AlignCenter, txt);
+    const qreal hw = lfm.horizontalAdvance(txt) / 2.0 + 2;
+    p.drawText(QRectF(pt.x() - hw, pt.y() - lfm.height() / 2.0, hw * 2,
+                      lfm.height()),
+               Qt::AlignCenter, txt);
   }
 
   // --- tick marks: 1-min short/thin, 5-min longer --------------------------
@@ -1347,26 +1369,28 @@ void FocusDial::paintEvent(QPaintEvent *) {
   p.setBrush(acc);
   p.drawEllipse(hp, UiScale::dp(2), UiScale::dp(2));
 
-  // --- center: time + phase -------------------------------------------------
+  // --- center: phase label above, time centered -----------------------------
   QFont tf = font();
   tf.setPixelSize(26);
   tf.setWeight(QFont::Bold);
   tf.setLetterSpacing(QFont::AbsoluteSpacing, -0.6);
-  p.setFont(tf);
-  p.setPen(DashParts::ink());
   const QFontMetrics tm(tf);
-  const qreal cy = c.y() - (m_phase.isEmpty() ? tm.height() / 2.0 : tm.height() * 0.42);
-  p.drawText(QRectF(0, cy, width(), tm.height()), Qt::AlignHCenter, m_time);
+  const qreal tTop = c.y() - tm.height() / 2.0;
   if (!m_phase.isEmpty()) {
     QFont pf = font();
-    pf.setPixelSize(11);
+    pf.setPixelSize(10);
     pf.setWeight(QFont::Medium);
+    pf.setLetterSpacing(QFont::AbsoluteSpacing, 0.5);
+    const QFontMetrics pm(pf);
     p.setFont(pf);
     p.setPen(DashParts::muted());
-    p.drawText(QRectF(0, cy + tm.height() + UiScale::dp(1), width(),
-                      QFontMetrics(pf).height()),
-               Qt::AlignHCenter, m_phase);
+    p.drawText(QRectF(0, tTop - pm.height() - UiScale::dp(2), width(),
+                      pm.height()),
+               Qt::AlignHCenter, m_phase.toUpper());
   }
+  p.setFont(tf);
+  p.setPen(DashParts::ink());
+  p.drawText(QRectF(0, tTop, width(), tm.height()), Qt::AlignHCenter, m_time);
 }
 
 // -------------------------------------------------------------- MonthGrid ---

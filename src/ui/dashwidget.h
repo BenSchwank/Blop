@@ -4,6 +4,7 @@
 
 #include <QDate>
 #include <QFrame>
+#include <QPointer>
 #include <QString>
 
 class QTimer;
@@ -133,6 +134,8 @@ private:
   QString m_focusSig;
   // 0→1 animated card hover (desktop; bg/border lerp in applyChrome).
   qreal m_hoverT{0.0};
-  QVariantAnimation *m_hoverAnim{nullptr};
+  // QPointer auto-nulls when the DeleteWhenStopped animation self-deletes
+  // on finish — a raw pointer here dangled and the next hover stop() crashed.
+  QPointer<QVariantAnimation> m_hoverAnim;
   void animateHover(qreal target);
 };
