@@ -12,6 +12,7 @@
 #include "dashdeskhero.h"
 #include "dashparts.h"
 #include "editoroverlays.h"
+#include "focustimer.h"
 #include "libraryorgstore.h"
 #include "todostore.h"
 #include "uiscale.h"
@@ -26,6 +27,8 @@
 #include <QFont>
 #include <QFontMetrics>
 #include <QFrame>
+#include <QGridLayout>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QBoxLayout>
 #include <functional>
@@ -35,7 +38,10 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
+#include <QSpinBox>
 #include <QSizePolicy>
 #include <QTime>
 #include <QVariantAnimation>
@@ -261,14 +267,51 @@ DashWidget::DashWidget(const QString &id, QWidget *parent)
     b->setVisible(false);
     return b;
   };
+  // Segmented view picker for the calendar block (desktop).
+  m_calSeg = new QWidget(m_header);
+  m_calSeg->setObjectName(QStringLiteral("CalSeg"));
+  m_calSeg->setVisible(false);
+  {
+    auto *segLay = new QHBoxLayout(m_calSeg);
+    segLay->setContentsMargins(0, 0, 0, 0);
+    segLay->setSpacing(UiScale::dp(2));
+    const QStringList keys{QStringLiteral("monat"),
+                           QStringLiteral("woche"),
+                           QStringLiteral("agenda")};
+    const QStringList labels{tr("Monat"), tr("Woche"), tr("Agenda")};
+    for (int i = 0; i < keys.size(); ++i) {
+      auto *b = new QPushButton(labels[i], m_calSeg);
+      b->setObjectName(QStringLiteral("CalSeg%1").arg(keys[i]));
+      b->setCursor(Qt::PointingHandCursor);
+      b->setFlat(true);
+      b->setFixedHeight(UiScale::dp(20));
+      const QString key = keys[i];
+      connect(b, &QPushButton::clicked, this, [this, key]() {
+        if (m_calView == key)
+          return;
+        m_calView = key;
+        QSettings st(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
+        st.setValue(QStringLiteral("dashboard/calendar.view"), key);
+        syncCalSeg();
+        rebuildBody();
+      });
+      segLay->addWidget(b, 0);
+    }
+  }
+  hdrLay->addWidget(m_calSeg, 0, Qt::AlignVCenter);
+
   m_calPrev = makeNavBtn(QStringLiteral("‹"), QStringLiteral("CalPrev"));
   m_calNext = makeNavBtn(QStringLiteral("›"), QStringLiteral("CalNext"));
   connect(m_calPrev, &QPushButton::clicked, this, [this]() {
-    m_calSelected = m_calSelected.addDays(-7);
+    m_calSelected = m_calView == QLatin1String("monat")
+                        ? m_calSelected.addMonths(-1)
+                        : m_calSelected.addDays(-7);
     rebuildBody();
   });
   connect(m_calNext, &QPushButton::clicked, this, [this]() {
-    m_calSelected = m_calSelected.addDays(7);
+    m_calSelected = m_calView == QLatin1String("monat")
+                        ? m_calSelected.addMonths(1)
+                        : m_calSelected.addDays(7);
     rebuildBody();
   });
   hdrLay->addWidget(m_calPrev, 0, Qt::AlignVCenter);
@@ -315,6 +358,21 @@ DashWidget::DashWidget(const QString &id, QWidget *parent)
   });
   hdrLay->addWidget(m_headerLink, 0, Qt::AlignVCenter);
 
+  // "focus" block: gear toggles the in-tile settings view (desktop only).
+  m_btnGear = new QPushButton(QStringLiteral("⚙"), m_header);
+  m_btnGear->setCursor(Qt::PointingHandCursor);
+  m_btnGear->setFlat(true);
+  m_btnGear->setVisible(false);
+  m_btnGear->setFixedSize(UiScale::dp(22), UiScale::dp(22));
+  m_btnGear->setStyleSheet(BlopStyle::quietIconButtonQss());
+  m_btnGear->setToolTip(tr("Fokus-Einstellungen"));
+  connect(m_btnGear, &QPushButton::clicked, this, [this]() {
+    m_focusSettings = !m_focusSettings;
+    m_focusSig.clear();
+    rebuildBody();
+  });
+  hdrLay->addWidget(m_btnGear, 0, Qt::AlignVCenter);
+
   m_root->addWidget(m_header, 0);
 
   m_bodyHost = new QWidget(this);
@@ -330,10 +388,84 @@ DashWidget::DashWidget(const QString &id, QWidget *parent)
   m_resizeHandle->installEventFilter(this);
 
 #ifndef Q_OS_ANDROID
+  // Floating edit toolbar pill: [⋮⋮] [S M L XL] [●] [✕]. Anchored at the
+  // tile's top-right, half outside the top edge, above neighbors.
+  m_toolbar = new QFrame(this);
+  m_toolbar->setObjectName(QStringLiteral("DashTileBar"));
+  m_toolbar->setAttribute(Qt::WA_StyledBackground, true);
+  m_toolbar->setVisible(false);
+  {
+    auto *tl = new QHBoxLayout(m_toolbar);
+    tl->setContentsMargins(UiScale::dp(4), UiScale::dp(1), UiScale::dp(4),
+                           UiScale::dp(1));
+    tl->setSpacing(UiScale::dp(2));
+    m_toolbar->setFixedHeight(UiScale::dp(26));
+
+    m_tbGrip = new QLabel(QStringLiteral("⋮⋮"), m_toolbar);
+    m_tbGrip->setCursor(Qt::SizeAllCursor);
+    m_tbGrip->setMinimumWidth(UiScale::dp(22));
+    m_tbGrip->setAlignment(Qt::AlignCenter);
+    m_tbGrip->installEventFilter(this);
+    tl->addWidget(m_tbGrip, 0);
+
+    const QStringList chipIds{QStringLiteral("S"), QStringLiteral("M"),
+                              QStringLiteral("L"), QStringLiteral("XL")};
+    for (const QString &c : chipIds) {
+      auto *b = new QPushButton(c, m_toolbar);
+      b->setObjectName(QStringLiteral("DashTb%1").arg(c));
+      b->setCursor(Qt::PointingHandCursor);
+      b->setMinimumSize(UiScale::dp(22), UiScale::dp(22));
+      connect(b, &QPushButton::clicked, this, [this, c]() {
+        DashSizeClass sc = DashSizeClass::S;
+        if (c == QLatin1String("M"))
+          sc = DashSizeClass::Tall;
+        else if (c == QLatin1String("L"))
+          sc = DashSizeClass::M4;
+        else if (c == QLatin1String("XL"))
+          sc = DashSizeClass::XL;
+        emit sizeClassPicked(sc);
+      });
+      tl->addWidget(b, 0);
+    }
+
+    auto *color = new QPushButton(QStringLiteral("●"), m_toolbar);
+    color->setObjectName(QStringLiteral("DashTbColor"));
+    color->setCursor(Qt::PointingHandCursor);
+    color->setMinimumSize(UiScale::dp(22), UiScale::dp(22));
+    connect(color, &QPushButton::clicked, this, &DashWidget::showColorPopover);
+    tl->addWidget(color, 0);
+
+    auto *hide = new QPushButton(QStringLiteral("✕"), m_toolbar);
+    hide->setObjectName(QStringLiteral("DashTbHide"));
+    hide->setCursor(Qt::PointingHandCursor);
+    hide->setMinimumSize(UiScale::dp(22), UiScale::dp(22));
+    hide->setToolTip(tr("Ausblenden"));
+    connect(hide, &QPushButton::clicked, this,
+            &DashWidget::blockHideRequested);
+    tl->addWidget(hide, 0);
+  }
+#endif
+
+#ifndef Q_OS_ANDROID
   // Card chrome snapshots the theme — re-apply on mode switches.
   connect(&BlopTheme::instance(), &BlopTheme::themeChanged, this,
           [this]() { applyChrome(); });
+  // Focus tile follows the shared timer service (every second while running).
+  connect(&FocusTimerService::instance(), &FocusTimerService::changed, this,
+          [this]() { syncFocus(); });
 #endif
+
+  if (m_id == QLatin1String("calendar")) {
+    const QString v = QSettings(QStringLiteral("Blop"),
+                                QStringLiteral("BlopApp"))
+                          .value(QStringLiteral("dashboard/calendar.view"),
+                                 QStringLiteral("monat"))
+                          .toString();
+    if (v == QLatin1String("woche") || v == QLatin1String("agenda") ||
+        v == QLatin1String("monat"))
+      m_calView = v;
+    syncCalSeg();
+  }
 
   applyChrome();
   rebuildBody();
@@ -357,7 +489,10 @@ void DashWidget::applyChrome() {
   if (m_lifted) {
     border = withAlpha(BlopTheme::accentPrimary(), 170).name(QColor::HexArgb);
   } else if (m_editMode && !banner) {
-    border = withAlpha(BlopTheme::accentPrimary(), 70).name(QColor::HexArgb);
+    // m_hoverT doubles as the "added tile" pulse driver in edit mode.
+    border = withAlpha(BlopTheme::accentPrimary(),
+                       102 + int(m_hoverT * 60))
+                 .name(QColor::HexArgb);
   } else if (!chromeless && m_borderEnabled) {
     if (!m_borderColor.isEmpty())
       border = m_borderColor;
@@ -414,10 +549,12 @@ void DashWidget::applyChrome() {
   }
 #endif
 
+  // Edit mode: 1.5dp accent border; normal cards keep 1px.
+  const int bw = m_editMode ? qMax(1, UiScale::dp(3) / 2) : 1;
   setStyleSheet(QStringLiteral(
                     "QFrame#DashWidget {"
                     "  background: %1;"
-                    "  border: 1px solid %2;"
+                    "  border: %6px solid %2;"
                     "  border-radius: %3px;"
                     "}"
                     "QFrame#DashWidget:hover {"
@@ -428,7 +565,8 @@ void DashWidget::applyChrome() {
                          hoverBg.isEmpty()
                              ? QString()
                              : QStringLiteral("  background: %1;").arg(hoverBg),
-                         hoverBorder));
+                         hoverBorder)
+                    .arg(bw));
   setGraphicsEffect(nullptr);
   const QString editInk = QStringLiteral("#9CA3AF");
   if (m_grip) {
@@ -510,10 +648,18 @@ void DashWidget::updateEditAffordances() {
   // On phone the board is a stack — move/resize handles do nothing.
   const bool showHandles = m_editMode && !m_phone;
   if (m_grip)
-    m_grip->setVisible(showHandles);
+    m_grip->setVisible(false); // drag affordance moved into the tile toolbar
   if (m_btnStyle)
-    m_btnStyle->setVisible(showChrome &&
-                           !DashboardLayoutStore::isBannerId(m_id));
+    m_btnStyle->setVisible(false); // replaced by the toolbar's ● color popover
+  if (m_toolbar) {
+    const bool showTb = showHandles && !DashboardLayoutStore::isBannerId(m_id);
+    m_toolbar->setVisible(showTb);
+    if (showTb) {
+      layoutTileToolbar();
+      syncTileToolbar();
+      m_toolbar->raise();
+    }
+  }
   if (m_resizeHandle) {
     m_resizeHandle->setVisible(showHandles);
     if (showHandles)
@@ -560,12 +706,17 @@ void DashWidget::updateEditAffordances() {
   }
   if (m_calRange)
     m_calRange->setVisible((calBlock || todayBlock) && !m_editMode && !m_phone);
+  if (m_calSeg)
+    m_calSeg->setVisible(calBlock && !m_editMode && !m_phone);
   if (m_headerLink) {
     const bool linked = m_id == QLatin1String("recent") || todayBlock;
     m_headerLink->setText(todayBlock ? QStringLiteral("Kalender")
                                      : QStringLiteral("Alle anzeigen"));
     m_headerLink->setVisible(linked && !m_editMode && !m_phone);
   }
+  if (m_btnGear)
+    m_btnGear->setVisible(m_id == QLatin1String("focus") && !m_editMode &&
+                          !m_phone);
   adaptHeaderDensity();
 }
 
@@ -942,10 +1093,32 @@ QWidget *DashWidget::buildIntro() {
   anpassen->setObjectName(QStringLiteral("DashAnpassen"));
   anpassen->setCursor(Qt::PointingHandCursor);
   anpassen->setFlat(true);
-  anpassen->setStyleSheet(quietLinkQss());
+  if (m_editMode) {
+    anpassen->setFixedHeight(UiScale::dp(28));
+    anpassen->setStyleSheet(QStringLiteral(
+        "QPushButton {"
+        "  color: #FFFFFF; background: %1; border: none; border-radius: 8px;"
+        "  padding: 0 12px; font-size: 12px; font-weight: 600;"
+        "}"
+        "QPushButton:hover { background: %2; }")
+        .arg(accent(), BlopTheme::accentHover().name(QColor::HexRgb)));
+  } else {
+    anpassen->setStyleSheet(quietLinkQss());
+  }
   connect(anpassen, &QPushButton::clicked, this,
           &DashWidget::editModeRequested);
   topLay->addWidget(anpassen, 0, Qt::AlignVCenter);
+
+  if (m_editMode) {
+    auto *tiles = new QPushButton(QStringLiteral("Kacheln"), top);
+    tiles->setCursor(Qt::PointingHandCursor);
+    tiles->setFlat(true);
+    tiles->setFixedHeight(UiScale::dp(28));
+    tiles->setStyleSheet(quietLinkQss());
+    connect(tiles, &QPushButton::clicked, this,
+            &DashWidget::blocksPanelRequested);
+    topLay->addWidget(tiles, 0, Qt::AlignVCenter);
+  }
 
   if (m_editMode) {
     auto *more = new QPushButton(QStringLiteral("⋯"), top);
@@ -1110,6 +1283,10 @@ bool DashWidget::eventFilter(QObject *watched, QEvent *event) {
         emit resizeHandlePressed(me->globalPosition().toPoint());
         return true;
       }
+      if (watched == m_tbGrip) {
+        emit dragHandlePressed(me->globalPosition().toPoint());
+        return true;
+      }
     }
   }
   return QFrame::eventFilter(watched, event);
@@ -1157,10 +1334,199 @@ void DashWidget::leaveEvent(QEvent *event) {
 
 void DashWidget::resizeEvent(QResizeEvent *event) {
   QFrame::resizeEvent(event);
-  if (m_editMode)
+  if (m_editMode) {
     layoutResizeHandle();
+    layoutTileToolbar();
+  }
   adaptHeaderDensity();
 }
+
+#ifndef Q_OS_ANDROID
+void DashWidget::layoutTileToolbar() {
+  if (!m_toolbar)
+    return;
+  m_toolbar->adjustSize();
+  const QSize sz = m_toolbar->sizeHint();
+  // Top-right, overlapping the top edge by half its height.
+  m_toolbar->setGeometry(qMax(0, width() - sz.width() - UiScale::dp(10)),
+                         -sz.height() / 2, sz.width(), sz.height());
+  m_toolbar->raise();
+}
+
+void DashWidget::syncTileToolbar() {
+  if (!m_toolbar)
+    return;
+  const bool dark = BlopTheme::instance().isDark();
+  m_toolbar->setStyleSheet(QStringLiteral(
+      "QFrame#DashTileBar {"
+      "  background: %1; border: 1px solid %2; border-radius: %3px;"
+      "}")
+      .arg(dark ? QStringLiteral("#2E2E2E") : QStringLiteral("#FFFFFF"),
+           dark ? QStringLiteral("rgba(255,255,255,0.12)")
+                : QStringLiteral("rgba(15,23,42,0.12)"),
+           QString::number(UiScale::dp(10))));
+  if (m_tbGrip)
+    m_tbGrip->setStyleSheet(QStringLiteral(
+        "color: %1; font-size: 12px; font-weight: 700; padding: 0 2px;")
+                                .arg(muted()));
+  struct Map {
+    const char *obj;
+    DashSizeClass sc;
+  };
+  const Map maps[] = {{"DashTbS", DashSizeClass::S},
+                      {"DashTbM", DashSizeClass::Tall},
+                      {"DashTbL", DashSizeClass::M4},
+                      {"DashTbXL", DashSizeClass::XL}};
+  for (const Map &mm : maps) {
+    auto *b = m_toolbar->findChild<QPushButton *>(QLatin1String(mm.obj));
+    if (!b)
+      continue;
+    const bool on = m_sizeClass == mm.sc;
+    b->setStyleSheet(QStringLiteral(
+        "QPushButton {"
+        "  color: %1; background: %2; border: none; border-radius: %3px;"
+        "  padding: 0 6px; font-size: 11px; font-weight: 600;"
+        "}"
+        "QPushButton:hover { background: %5; }")
+        .arg(on ? accent() : muted(),
+             on ? BlopTheme::accentSubtle().name(QColor::HexArgb)
+                : QStringLiteral("transparent"),
+             QString::number(UiScale::dp(9)),
+             dark ? QStringLiteral("rgba(255,255,255,0.08)")
+                  : QStringLiteral("rgba(15,23,42,0.06)")));
+  }
+  for (const char *obj : {"DashTbColor", "DashTbHide"}) {
+    if (auto *b = m_toolbar->findChild<QPushButton *>(QLatin1String(obj))) {
+      b->setStyleSheet(QStringLiteral(
+          "QPushButton {"
+          "  color: %1; background: transparent; border: none;"
+          "  border-radius: %2px; padding: 0 4px; font-size: 11px;"
+          "}"
+          "QPushButton:hover { background: %3; }")
+          .arg(muted(), QString::number(UiScale::dp(9)),
+               dark ? QStringLiteral("rgba(255,255,255,0.08)")
+                    : QStringLiteral("rgba(15,23,42,0.06)")));
+    }
+  }
+}
+
+/// Blend `tint` over `base` at `a` alpha → resulting opaque color.
+static QColor tintOver(const QColor &base, const QColor &tint, qreal a) {
+  return QColor::fromRgbF(tint.redF() * a + base.redF() * (1.0 - a),
+                          tint.greenF() * a + base.greenF() * (1.0 - a),
+                          tint.blueF() * a + base.blueF() * (1.0 - a));
+}
+
+void DashWidget::showColorPopover() {
+  auto *pop = new QFrame(this, Qt::Popup | Qt::FramelessWindowHint);
+  pop->setAttribute(Qt::WA_StyledBackground, true);
+  pop->setAttribute(Qt::WA_DeleteOnClose, true);
+  const bool dark = BlopTheme::instance().isDark();
+  pop->setStyleSheet(QStringLiteral(
+      "QFrame { background: %1; border: 1px solid %2; border-radius: %3px; }")
+      .arg(dark ? QStringLiteral("#2E2E2E") : QStringLiteral("#FFFFFF"),
+           dark ? QStringLiteral("rgba(255,255,255,0.12)")
+                : QStringLiteral("rgba(15,23,42,0.12)"),
+           QString::number(UiScale::dp(10))));
+  auto *lay = new QVBoxLayout(pop);
+  lay->setContentsMargins(UiScale::dp(10), UiScale::dp(10), UiScale::dp(10),
+                          UiScale::dp(10));
+  lay->setSpacing(UiScale::dp(6));
+
+  const QColor card =
+      dark ? QColor(0x26, 0x26, 0x26) : QColor(0xFF, 0xFF, 0xFF);
+  const qreal tintA = dark ? 0.14 : 0.10;
+  struct Sw {
+    QString name;
+    QColor tint; // invalid = Standard
+  };
+  const QVector<Sw> swatches{
+      {tr("Standard"), QColor()},
+      {tr("Lila"), QColor(0x8B, 0x5C, 0xF6)},
+      {tr("Blau"), QColor(0x5B, 0x9D, 0xFF)},
+      {tr("Türkis"), QColor(0x14, 0xB8, 0xA6)},
+      {tr("Grün"), QColor(0x10, 0xB9, 0x81)},
+      {tr("Gelb"), QColor(0xEA, 0xB3, 0x08)},
+      {tr("Orange"), QColor(0xF5, 0x9E, 0x0B)},
+      {tr("Rosa"), QColor(0xEC, 0x48, 0x99)},
+  };
+  auto *grid = new QWidget(pop);
+  auto *gl = new QGridLayout(grid);
+  gl->setContentsMargins(0, 0, 0, 0);
+  gl->setSpacing(UiScale::dp(6));
+  const int d = UiScale::dp(22);
+  for (int i = 0; i < swatches.size(); ++i) {
+    const Sw sw = swatches[i];
+    const QColor shown =
+        sw.tint.isValid() ? tintOver(card, sw.tint, tintA) : card;
+    auto *b = new QPushButton(grid);
+    b->setToolTip(sw.name);
+    b->setCursor(Qt::PointingHandCursor);
+    b->setFixedSize(d, d);
+    b->setStyleSheet(QStringLiteral(
+        "QPushButton { background: %1; border: 1px solid %2;"
+        "  border-radius: %3px; }"
+        "QPushButton:hover { border-color: %4; }")
+        .arg(shown.name(QColor::HexRgb), DashParts::cardBorderCss(),
+             QString::number(d / 2), accent()));
+    connect(b, &QPushButton::clicked, this, [this, sw, shown, pop]() {
+      m_bgEnabled = true;
+      m_bgColor = sw.tint.isValid() ? shown.name(QColor::HexRgb) : QString();
+      applyChrome();
+      emit chromePrefsChanged(m_bgEnabled, m_borderEnabled, m_bgColor,
+                              m_borderColor);
+      pop->close();
+    });
+    gl->addWidget(b, i / 4, i % 4);
+  }
+  lay->addWidget(grid);
+
+  auto *frame = new QCheckBox(tr("Rahmen"), pop);
+  frame->setChecked(m_borderEnabled);
+  frame->setStyleSheet(QStringLiteral(
+      "QCheckBox { color: %1; font-size: 12px; background: transparent; }")
+                           .arg(ink()));
+  connect(frame, &QCheckBox::toggled, this, [this](bool on) {
+    m_borderEnabled = on;
+    applyChrome();
+    emit chromePrefsChanged(m_bgEnabled, m_borderEnabled, m_bgColor,
+                            m_borderColor);
+  });
+  lay->addWidget(frame, 0, Qt::AlignLeft);
+
+  pop->adjustSize();
+  const QPoint anchor = m_toolbar
+                            ? m_toolbar->mapToGlobal(QPoint(
+                                  m_toolbar->width(), m_toolbar->height()))
+                            : mapToGlobal(QPoint(width(), 0));
+  pop->move(anchor - QPoint(pop->width(), -UiScale::dp(4)));
+  pop->show();
+}
+
+void DashWidget::pulseHighlight() {
+  if (BlopMotion::reduceMotion()) {
+    m_hoverT = 0.0;
+    applyChrome();
+    return;
+  }
+  if (m_hoverAnim)
+    m_hoverAnim->stop();
+  m_hoverT = 1.0;
+  applyChrome();
+  auto *a = new QVariantAnimation(this);
+  a->setStartValue(1.0);
+  a->setEndValue(0.0);
+  a->setDuration(BlopMotion::duration(600));
+  a->setEasingCurve(QEasingCurve::OutCubic);
+  connect(a, &QVariantAnimation::valueChanged, this,
+          [this](const QVariant &v) {
+            m_hoverT = v.toDouble();
+            applyChrome();
+          });
+  m_hoverAnim = a;
+  a->start(QAbstractAnimation::DeleteWhenStopped);
+}
+#endif
 
 bool DashWidget::isCompact() const {
   const int cs = DashboardLayoutStore::colSpanFor(m_sizeClass);
@@ -1642,48 +2008,313 @@ QWidget *DashWidget::buildTodos() {
   return body;
 }
 
-QWidget *DashWidget::buildFocus() {
+#ifndef Q_OS_ANDROID
+QString DashWidget::focusSignature() const {
+  auto &svc = FocusTimerService::instance();
+  return QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|%9|%10|%11")
+      .arg(int(svc.phase()))
+      .arg(svc.running())
+      .arg(svc.started())
+      .arg(svc.round())
+      .arg(svc.workMin())
+      .arg(svc.shortMin())
+      .arg(svc.longMin())
+      .arg(svc.rounds())
+      .arg(svc.activePreset())
+      .arg(svc.isCustomized())
+      .arg(m_focusSettings);
+}
+
+void DashWidget::syncFocus() {
+  if (m_id != QLatin1String("focus") || m_phone)
+    return;
+  const QString sig = focusSignature();
+  if (sig != m_focusSig) {
+    m_focusSig = sig;
+    rebuildBody();
+    return;
+  }
+  auto &svc = FocusTimerService::instance();
+  const int s = svc.remainingSecs();
+  const QString timeText = QStringLiteral("%1:%2")
+                               .arg(s / 60, 2, 10, QLatin1Char('0'))
+                               .arg(s % 60, 2, 10, QLatin1Char('0'));
+  const bool work = svc.phase() == FocusTimerService::Phase::Work;
+  const QColor arc =
+      work ? BlopTheme::accentPrimary() : QColor(0x10, 0xB9, 0x81);
+  if (auto *ring =
+          findChild<PomodoroRing *>(QStringLiteral("DashFocusRing"))) {
+    ring->setState(svc.fraction(), timeText, arc);
+    ring->setAdjustable(!svc.running());
+  }
+  if (auto *btn =
+          findChild<QPushButton *>(QStringLiteral("DashFocusToggle"))) {
+    btn->setText(svc.running() ? QStringLiteral("Pause")
+                               : QStringLiteral("Start"));
+  }
+}
+
+QWidget *DashWidget::buildFocusSettings() {
+  auto &svc = FocusTimerService::instance();
   auto *body = new QWidget();
   auto *lay = new QVBoxLayout(body);
   lay->setContentsMargins(0, 0, 0, 0);
   lay->setSpacing(UiScale::dp(6));
 
-  const int mins = m_focusSecsLeft / 60;
-  const int secs = m_focusSecsLeft % 60;
+  const QString spinQss = QStringLiteral(
+      "QSpinBox {"
+      "  color: %1; background: %2; border: 1px solid %3; border-radius: 6px;"
+      "  padding: 2px 6px; font-size: 12px; min-height: %4px;"
+      "}")
+      .arg(ink(), DashParts::cardFillCss(), DashParts::cardBorderCss())
+      .arg(UiScale::dp(24));
+
+  struct Row {
+    QString label;
+    int value;
+    int lo, hi;
+    std::function<void(int)> set;
+  };
+  const QVector<Row> rows{
+      {tr("Arbeit"), svc.workMin(), 1, 120,
+       [](int v) { FocusTimerService::instance().setWorkMin(v); }},
+      {tr("Kurze Pause"), svc.shortMin(), 1, 60,
+       [](int v) { FocusTimerService::instance().setShortMin(v); }},
+      {tr("Lange Pause"), svc.longMin(), 1, 90,
+       [](int v) { FocusTimerService::instance().setLongMin(v); }},
+      {tr("Runden"), svc.rounds(), 1, 12,
+       [](int v) { FocusTimerService::instance().setRounds(v); }},
+  };
+  for (const Row &r : rows) {
+    auto *row = new QWidget(body);
+    auto *rl = new QHBoxLayout(row);
+    rl->setContentsMargins(0, 0, 0, 0);
+    auto *lbl = new QLabel(r.label, row);
+    lbl->setStyleSheet(QStringLiteral(
+        "color: %1; font-size: 12px; background: transparent;").arg(ink()));
+    rl->addWidget(lbl, 1);
+    auto *spin = new QSpinBox(row);
+    spin->setRange(r.lo, r.hi);
+    spin->setSuffix(QStringLiteral(" min"));
+    if (r.label == tr("Runden"))
+      spin->setSuffix(QString());
+    spin->setValue(r.value);
+    spin->setStyleSheet(spinQss);
+    const auto setter = r.set;
+    connect(spin, QOverload<int>::of(&QSpinBox::valueChanged), this,
+            [setter](int v) { setter(v); });
+    rl->addWidget(spin, 0);
+    lay->addWidget(row);
+  }
+
+  const QString cbQss = QStringLiteral(
+      "QCheckBox { color: %1; font-size: 12px; background: transparent;"
+      "  spacing: 6px; }"
+      "QCheckBox::indicator { width: %2px; height: %2px; }")
+                            .arg(ink())
+                            .arg(UiScale::dp(14));
+  auto *autoStart = new QCheckBox(tr("Nächste Phase automatisch starten"), body);
+  autoStart->setChecked(svc.autoStart());
+  autoStart->setStyleSheet(cbQss);
+  connect(autoStart, &QCheckBox::toggled, this,
+          [](bool on) { FocusTimerService::instance().setAutoStart(on); });
+  lay->addWidget(autoStart);
+  auto *sound = new QCheckBox(tr("Ton am Ende"), body);
+  sound->setChecked(svc.sound());
+  sound->setStyleSheet(cbQss);
+  connect(sound, &QCheckBox::toggled, this,
+          [](bool on) { FocusTimerService::instance().setSound(on); });
+  lay->addWidget(sound);
+
+  lay->addStretch(1);
+  auto *done = new QPushButton(tr("Fertig"), body);
+  done->setCursor(Qt::PointingHandCursor);
+  done->setFixedHeight(UiScale::dp(28));
+  done->setStyleSheet(QStringLiteral(
+      "QPushButton {"
+      "  color: #FFFFFF; background: %1; border: none; border-radius: 8px;"
+      "  padding: 0 12px; font-size: 12px; font-weight: 600;"
+      "}"
+      "QPushButton:hover { background: %2; }")
+                          .arg(accent(),
+                               BlopTheme::accentHover().name(QColor::HexRgb)));
+  connect(done, &QPushButton::clicked, this, [this]() {
+    m_focusSettings = false;
+    m_focusSig.clear();
+    rebuildBody();
+  });
+  lay->addWidget(done, 0, Qt::AlignRight);
+  return body;
+}
+#endif
+
+QWidget *DashWidget::buildFocus() {
+#ifndef Q_OS_ANDROID
+  auto &svc = FocusTimerService::instance();
+  if (m_focusSettings)
+    return buildFocusSettings();
+
+  auto *body = new QWidget();
+  auto *lay = new QVBoxLayout(body);
+  lay->setContentsMargins(0, 0, 0, 0);
+  lay->setSpacing(UiScale::dp(4));
+
+  const int cs = DashboardLayoutStore::colSpanFor(m_sizeClass);
+  const bool narrow = cs <= 3;
+
+  const int s = svc.remainingSecs();
   const QString timeText = QStringLiteral("%1:%2")
-                               .arg(mins, 2, 10, QLatin1Char('0'))
-                               .arg(secs, 2, 10, QLatin1Char('0'));
+                               .arg(s / 60, 2, 10, QLatin1Char('0'))
+                               .arg(s % 60, 2, 10, QLatin1Char('0'));
+  const bool work = svc.phase() == FocusTimerService::Phase::Work;
+  const QColor arc =
+      work ? BlopTheme::accentPrimary() : QColor(0x10, 0xB9, 0x81);
 
-  // Ring around the countdown; controls sit in a column next to it.
-  auto *mid = new QWidget(body);
-  auto *midLay = new QHBoxLayout(mid);
-  midLay->setContentsMargins(0, 0, 0, 0);
-  midLay->setSpacing(UiScale::dp(12));
+  const QString quietBtnQss = quietLinkQss();
+  auto stepBtn = [&](const QString &text, int delta) {
+    auto *b = new QPushButton(text, body);
+    b->setCursor(Qt::PointingHandCursor);
+    b->setFixedSize(UiScale::dp(20), UiScale::dp(20));
+    b->setStyleSheet(quietBtnQss);
+    connect(b, &QPushButton::clicked, this, [this, delta](bool) {
+      const int step =
+          (QGuiApplication::keyboardModifiers() & Qt::ShiftModifier)
+              ? delta * 5
+              : delta;
+      auto &svc = FocusTimerService::instance();
+      svc.setCurrentPhaseMin(svc.durationSecs() / 60 + step);
+    });
+    return b;
+  };
 
-  auto *ring = new PomodoroRing(mid);
+  // --- top: ring + phase column -------------------------------------------
+  auto *ringBox = new QWidget(body);
+  auto *ringLay = new QHBoxLayout(ringBox);
+  ringLay->setContentsMargins(0, 0, 0, 0);
+  ringLay->setSpacing(UiScale::dp(4));
+  auto *ring = new PomodoroRing(ringBox);
   ring->setObjectName(QStringLiteral("DashFocusRing"));
-  ring->setState(1.0 - m_focusSecsLeft / 1500.0, timeText);
-  midLay->addWidget(ring, 0, Qt::AlignTop);
+  ring->setState(svc.fraction(), timeText, arc);
+  ring->setAdjustable(!svc.running());
+  ring->setToolTip(tr("Ziehen zum Einstellen (1–90 Min)"));
+  connect(ring, &PomodoroRing::minutesPicked, this, [](int m) {
+    FocusTimerService::instance().setCurrentPhaseMin(m);
+  });
+  if (!narrow) {
+    ringLay->addWidget(stepBtn(QStringLiteral("−"), -1), 0,
+                     Qt::AlignVCenter);
+    ringLay->addWidget(ring, 0, Qt::AlignCenter);
+    ringLay->addWidget(stepBtn(QStringLiteral("+"), +1), 0,
+                     Qt::AlignVCenter);
+  } else {
+    ringLay->addWidget(ring, 0, Qt::AlignCenter);
+  }
 
-  auto *col = new QWidget(mid);
-  auto *colLay = new QVBoxLayout(col);
-  colLay->setContentsMargins(0, 0, 0, 0);
-  colLay->setSpacing(UiScale::dp(6));
+  auto *phaseCol = new QWidget(body);
+  auto *phaseLay = new QVBoxLayout(phaseCol);
+  phaseLay->setContentsMargins(0, 0, 0, 0);
+  phaseLay->setSpacing(UiScale::dp(2));
 
-  auto *hint = new QLabel(QStringLiteral("Pomodoro"), col);
-  hint->setStyleSheet(
-      QStringLiteral("color: %1; font-size: 11px; background: transparent;")
-          .arg(muted()));
-  colLay->addWidget(hint);
+  auto *phaseLbl = new QLabel(svc.phaseLabel(), phaseCol);
+  phaseLbl->setObjectName(QStringLiteral("DashFocusPhase"));
+  phaseLbl->setStyleSheet(QStringLiteral(
+      "color: %1; font-size: 11px; font-weight: 600; background: transparent;")
+                              .arg(muted()));
+  phaseLay->addWidget(phaseLbl, 0,
+                      narrow ? Qt::AlignHCenter : Qt::AlignLeft);
 
-  auto *row = new QWidget(col);
-  auto *rowLay = new QHBoxLayout(row);
-  rowLay->setContentsMargins(0, UiScale::dp(4), 0, 0);
-  rowLay->setSpacing(UiScale::dp(8));
+  const int dotsOn = svc.round();
+  QString dots;
+  for (int i = 1; i <= svc.roundsTotal(); ++i)
+    dots += (i <= dotsOn) ? QChar(0x25CF) : QChar(0x25CB);
+  auto *roundsLbl = new QLabel(
+      dots + QStringLiteral("  ") + tr("Runde %1/%2").arg(svc.round()).arg(svc.roundsTotal()),
+      phaseCol);
+  roundsLbl->setStyleSheet(QStringLiteral(
+      "color: %1; font-size: 10px; background: transparent;").arg(muted()));
+  phaseLay->addWidget(roundsLbl, 0,
+                      narrow ? Qt::AlignHCenter : Qt::AlignLeft);
 
-  const QColor accC = BlopTheme::accentPrimary();
+  if (narrow) {
+    auto *steps = new QWidget(phaseCol);
+    auto *sl = new QHBoxLayout(steps);
+    sl->setContentsMargins(0, 0, 0, 0);
+    sl->setSpacing(UiScale::dp(4));
+    sl->addWidget(stepBtn(QStringLiteral("−"), -1));
+    sl->addWidget(stepBtn(QStringLiteral("+"), +1));
+    phaseLay->addWidget(steps, 0, Qt::AlignHCenter);
+  }
+
+  // --- preset chips ---------------------------------------------------------
+  auto *chips = new QWidget(body);
+  auto *chipLay = new QHBoxLayout(chips);
+  chipLay->setContentsMargins(0, UiScale::dp(2), 0, 0);
+  chipLay->setSpacing(UiScale::dp(4));
+  const auto builtins = FocusTimerService::builtinPresets();
+  const auto users = svc.userPresets();
+  const auto mkChip = [&](const QString &name, bool active, bool userMade) {
+    auto *c = new QPushButton(name, chips);
+    c->setCursor(Qt::PointingHandCursor);
+    c->setFixedHeight(UiScale::dp(20));
+    c->setStyleSheet(QStringLiteral(
+        "QPushButton {"
+        "  color: %1; background: %2; border: 1px solid %3;"
+        "  border-radius: %4px; padding: 0 8px; font-size: 11px;"
+        "  font-weight: %5;"
+        "}"
+        "QPushButton:hover { background: %6; }")
+        .arg(active ? accent() : muted(),
+             active ? BlopTheme::accentSubtle().name(QColor::HexArgb)
+                    : QStringLiteral("transparent"),
+             active ? accent() : DashParts::cardBorderCss(),
+             QString::number(UiScale::dp(10)),
+             active ? QStringLiteral("600") : QStringLiteral("500"),
+             BlopTheme::instance().isDark()
+                 ? QStringLiteral("rgba(255,255,255,0.06)")
+                 : QStringLiteral("rgba(15,23,42,0.05)")));
+    connect(c, &QPushButton::clicked, this,
+            [name](bool) { FocusTimerService::instance().applyPreset(name); });
+    if (userMade) {
+      c->setContextMenuPolicy(Qt::CustomContextMenu);
+      connect(c, &QPushButton::customContextMenuRequested, this,
+              [this, name](const QPoint &pos) {
+                Q_UNUSED(pos);
+                if (BlopDialogs::confirm(
+                        this, tr("Preset löschen"),
+                        tr("\"%1\" wirklich löschen?").arg(name),
+                        tr("Löschen"), tr("Abbrechen")))
+                  FocusTimerService::instance().deletePreset(name);
+              });
+    }
+    return c;
+  };
+  for (const auto &p : builtins)
+    chipLay->addWidget(mkChip(p.name, svc.activePreset() == p.name, false));
+  for (const auto &p : users)
+    chipLay->addWidget(mkChip(p.name, svc.activePreset() == p.name, true));
+  if (svc.isCustomized())
+    chipLay->addWidget(mkChip(tr("Eigene"), true, false));
+  auto *saveChip = new QPushButton(QStringLiteral("+ Speichern"), chips);
+  saveChip->setCursor(Qt::PointingHandCursor);
+  saveChip->setFixedHeight(UiScale::dp(20));
+  saveChip->setStyleSheet(quietBtnQss);
+  connect(saveChip, &QPushButton::clicked, this, [this](bool) {
+    const QString name = BlopDialogs::promptText(
+        this, tr("Preset speichern"), tr("Name:"));
+    if (!name.trimmed().isEmpty())
+      FocusTimerService::instance().savePreset(name.trimmed());
+  });
+  chipLay->addWidget(saveChip);
+  chipLay->addStretch(1);
+
+  // --- controls --------------------------------------------------------------
+  auto *ctrl = new QWidget(body);
+  auto *ctrlLay = new QHBoxLayout(ctrl);
+  ctrlLay->setContentsMargins(0, UiScale::dp(2), 0, 0);
+  ctrlLay->setSpacing(UiScale::dp(6));
   auto *toggle = new QPushButton(
-      m_focusRunning ? QStringLiteral("Pause") : QStringLiteral("Start"), row);
+      svc.running() ? tr("Pause") : tr("Start"), ctrl);
+  toggle->setObjectName(QStringLiteral("DashFocusToggle"));
   toggle->setCursor(Qt::PointingHandCursor);
   toggle->setFixedHeight(UiScale::dp(28));
   toggle->setStyleSheet(QStringLiteral(
@@ -1692,59 +2323,97 @@ QWidget *DashWidget::buildFocus() {
       "  padding: 0 12px; font-size: 12px; font-weight: 600;"
       "}"
       "QPushButton:hover { background: %2; }")
-                            .arg(accC.name(QColor::HexRgb))
-                            .arg(BlopTheme::accentHover().name(QColor::HexRgb)));
-  connect(toggle, &QPushButton::clicked, this, [this]() {
-    m_focusRunning = !m_focusRunning;
-    if (m_focusRunning) {
-      if (!m_focusTick) {
-        m_focusTick = new QTimer(this);
-        m_focusTick->setInterval(1000);
-        connect(m_focusTick, &QTimer::timeout, this, &DashWidget::tickFocus);
-      }
-      m_focusTick->start();
-    } else if (m_focusTick) {
-      m_focusTick->stop();
-      creditFocusMinutes();
-    }
-    rebuildBody();
-  });
-  rowLay->addWidget(toggle, 0);
-
-  auto *reset = new QPushButton(QStringLiteral("Zurücksetzen"), row);
+                            .arg(accent(),
+                                 BlopTheme::accentHover().name(QColor::HexRgb)));
+  connect(toggle, &QPushButton::clicked, this,
+          [](bool) { FocusTimerService::instance().toggle(); });
+  ctrlLay->addWidget(toggle, 0);
+  auto *reset = new QPushButton(tr("Zurücksetzen"), ctrl);
   reset->setCursor(Qt::PointingHandCursor);
-  reset->setFlat(true);
-  reset->setStyleSheet(quietLinkQss());
-  connect(reset, &QPushButton::clicked, this, [this]() {
-    m_focusRunning = false;
-    creditFocusMinutes();
-    m_focusSecsLeft = 25 * 60;
-    m_focusAccountedSecs = 0;
-    if (m_focusTick)
-      m_focusTick->stop();
-    rebuildBody();
-  });
-  rowLay->addWidget(reset, 0);
-  rowLay->addStretch(1);
-  colLay->addWidget(row);
+  reset->setStyleSheet(quietBtnQss);
+  connect(reset, &QPushButton::clicked, this,
+          [](bool) { FocusTimerService::instance().reset(); });
+  ctrlLay->addWidget(reset, 0);
+  auto *skip = new QPushButton(tr("Überspringen"), ctrl);
+  skip->setCursor(Qt::PointingHandCursor);
+  skip->setStyleSheet(quietBtnQss);
+  connect(skip, &QPushButton::clicked, this,
+          [](bool) { FocusTimerService::instance().skip(); });
+  ctrlLay->addWidget(skip, 0);
+  ctrlLay->addStretch(1);
 
   const int todayMins = DashParts::focusMinutes();
   auto *todayLine = new CountUpLabel(
       [todayMins](double t) {
         return QStringLiteral("Heute: %1 Min").arg(qRound(todayMins * t));
       },
-      col);
+      body);
   todayLine->setStyleSheet(
       QStringLiteral("color: %1; font-size: 11px; background: transparent;")
           .arg(muted()));
-  colLay->addWidget(todayLine);
-  colLay->addStretch(1);
 
-  midLay->addWidget(col, 1);
-  lay->addWidget(mid);
+  if (narrow) {
+    lay->addWidget(ringBox, 0, Qt::AlignHCenter);
+    lay->addWidget(phaseCol);
+    lay->addWidget(chips);
+    lay->addWidget(ctrl, 0, Qt::AlignHCenter);
+    lay->addWidget(todayLine, 0, Qt::AlignHCenter);
+  } else {
+    auto *mid = new QWidget(body);
+    auto *midLay = new QHBoxLayout(mid);
+    midLay->setContentsMargins(0, 0, 0, 0);
+    midLay->setSpacing(UiScale::dp(12));
+    midLay->addWidget(ringBox, 0, Qt::AlignVCenter);
+    auto *rightCol = new QWidget(mid);
+    auto *rcLay = new QVBoxLayout(rightCol);
+    rcLay->setContentsMargins(0, 0, 0, 0);
+    rcLay->setSpacing(UiScale::dp(4));
+    rcLay->addWidget(phaseCol);
+    rcLay->addWidget(chips);
+    rcLay->addWidget(ctrl);
+    rcLay->addStretch(1);
+    midLay->addWidget(rightCol, 1);
+    lay->addWidget(mid);
+    lay->addStretch(1);
+    lay->addWidget(todayLine);
+  }
+  return body;
+#else
+  // Phone: minimal service-backed tile (same look as before).
+  auto &svc = FocusTimerService::instance();
+  auto *body = new QWidget();
+  auto *lay = new QVBoxLayout(body);
+  lay->setContentsMargins(0, 0, 0, 0);
+  lay->setSpacing(UiScale::dp(6));
+  const int s = svc.remainingSecs();
+  auto *lbl = new QLabel(QStringLiteral("%1:%2")
+                             .arg(s / 60, 2, 10, QLatin1Char('0'))
+                             .arg(s % 60, 2, 10, QLatin1Char('0')),
+                         body);
+  lbl->setObjectName(QStringLiteral("DashFocusLabel"));
+  QFont tf = lbl->font();
+  tf.setPixelSize(24);
+  tf.setWeight(QFont::Bold);
+  lbl->setFont(tf);
+  lbl->setStyleSheet(
+      QStringLiteral("color: %1; background: transparent;").arg(ink()));
+  lay->addWidget(lbl);
+  auto *hint = new QLabel(svc.phaseLabel(), body);
+  hint->setStyleSheet(
+      QStringLiteral("color: %1; font-size: 11px; background: transparent;")
+          .arg(muted()));
+  lay->addWidget(hint);
+  auto *toggle = new QPushButton(
+      svc.running() ? tr("Pause") : tr("Start"), body);
+  toggle->setCursor(Qt::PointingHandCursor);
+  connect(toggle, &QPushButton::clicked, this,
+          [](bool) { FocusTimerService::instance().toggle(); });
+  lay->addWidget(toggle);
   lay->addStretch(1);
   return body;
+#endif
 }
+
 
 QWidget *DashWidget::buildStudy() {
   auto *body = new QWidget();
@@ -1787,45 +2456,6 @@ QWidget *DashWidget::buildStudy() {
   return body;
 }
 
-void DashWidget::tickFocus() {
-  if (!m_focusRunning)
-    return;
-  if (m_focusSecsLeft <= 0) {
-    m_focusRunning = false;
-    if (m_focusTick)
-      m_focusTick->stop();
-    creditFocusMinutes();
-    BlopDialogs::notify(this, QStringLiteral("Fokus"),
-                        QStringLiteral("25 Minuten geschafft."));
-    m_focusSecsLeft = 25 * 60;
-    m_focusAccountedSecs = 0;
-    rebuildBody();
-    return;
-  }
-  --m_focusSecsLeft;
-  const int mins = m_focusSecsLeft / 60;
-  const int secs = m_focusSecsLeft % 60;
-  const QString timeText = QStringLiteral("%1:%2")
-                               .arg(mins, 2, 10, QLatin1Char('0'))
-                               .arg(secs, 2, 10, QLatin1Char('0'));
-  if (auto *ring =
-          findChild<PomodoroRing *>(QStringLiteral("DashFocusRing"))) {
-    ring->setState(1.0 - m_focusSecsLeft / 1500.0, timeText);
-  } else if (auto *lbl =
-                 findChild<QLabel *>(QStringLiteral("DashFocusLabel"))) {
-    lbl->setText(timeText);
-  }
-}
-
-void DashWidget::creditFocusMinutes() {
-  const int elapsed = (25 * 60) - m_focusSecsLeft - m_focusAccountedSecs;
-  const int wholeMins = elapsed / 60;
-  if (wholeMins <= 0)
-    return;
-  m_focusAccountedSecs += wholeMins * 60;
-  DashParts::addFocusMinutes(wholeMins);
-}
-
 QWidget *DashWidget::buildStats() {
   auto *body = new QWidget();
   auto *lay = new QHBoxLayout(body);
@@ -1866,6 +2496,37 @@ QWidget *DashWidget::buildStats() {
   return body;
 }
 
+void DashWidget::syncCalSeg() {
+  if (!m_calSeg)
+    return;
+  const QStringList keys{QStringLiteral("monat"),
+                         QStringLiteral("woche"),
+                         QStringLiteral("agenda")};
+  const bool dark = BlopTheme::instance().isDark();
+  for (const QString &k : keys) {
+    auto *b = m_calSeg->findChild<QPushButton *>(
+        QStringLiteral("CalSeg%1").arg(k));
+    if (!b)
+      continue;
+    const bool on = m_calView == k;
+    b->setStyleSheet(QStringLiteral(
+        "QPushButton {"
+        "  color: %1; background: %2; border: 1px solid %3;"
+        "  border-radius: %4px; padding: 0 8px; font-size: 11px;"
+        "  font-weight: %5;"
+        "}"
+        "QPushButton:hover { background: %6; }")
+        .arg(on ? accent() : muted(),
+             on ? BlopTheme::accentSubtle().name(QColor::HexArgb)
+                : QStringLiteral("transparent"),
+             on ? accent() : DashParts::cardBorderCss(),
+             QString::number(UiScale::dp(10)),
+             on ? QStringLiteral("600") : QStringLiteral("500"),
+             dark ? QStringLiteral("rgba(255,255,255,0.06)")
+                  : QStringLiteral("rgba(15,23,42,0.05)")));
+  }
+}
+
 QWidget *DashWidget::buildCalendar() {
 #ifdef Q_OS_ANDROID
   auto *body = new QWidget();
@@ -1900,48 +2561,148 @@ QWidget *DashWidget::buildCalendar() {
 #else
   if (!m_calSelected.isValid())
     m_calSelected = QDate::currentDate();
-  const QDate weekMonday = m_calSelected.addDays(1 - m_calSelected.dayOfWeek());
+  const int cs = DashboardLayoutStore::colSpanFor(m_sizeClass);
+
+  // Header range label per view.
   if (m_calRange) {
-    const QDate sunday = weekMonday.addDays(6);
-    m_calRange->setText(
-        QStringLiteral("%1 – %2")
-            .arg(QLocale().toString(weekMonday, QStringLiteral("d. MMM")),
-                 QLocale().toString(sunday, QStringLiteral("d. MMM yyyy"))));
+    if (m_calView == QLatin1String("monat")) {
+      m_calRange->setText(QLocale().toString(
+          QDate(m_calSelected.year(), m_calSelected.month(), 1),
+          QStringLiteral("MMMM yyyy")));
+    } else if (m_calView == QLatin1String("woche")) {
+      const QDate mon = m_calSelected.addDays(1 - m_calSelected.dayOfWeek());
+      m_calRange->setText(QStringLiteral("%1 – %2")
+                              .arg(QLocale().toString(
+                                  mon, QStringLiteral("d. MMM")),
+                                   QLocale().toString(
+                                       mon.addDays(6),
+                                       QStringLiteral("d. MMM yyyy"))));
+    } else {
+      m_calRange->setText(QStringLiteral("%1 – %2")
+                              .arg(QLocale().toString(
+                                  m_calSelected, QStringLiteral("d. MMM")),
+                                   QLocale().toString(
+                                       m_calSelected.addDays(6),
+                                       QStringLiteral("d. MMM"))));
+    }
   }
+
+  // Shared: open an event the same way the old list did.
+  auto openEvent = [this](const QString &id) {
+    const CalendarEvent ev = CalendarService::instance().eventById(id);
+    if (ev.id.isEmpty())
+      return;
+    CalendarEvent out;
+    if (CalendarEventEditor::promptEdit(this, ev, &out))
+      CalendarService::instance().updateEvent(out);
+  };
 
   auto *body = new QWidget();
   auto *lay = new QVBoxLayout(body);
   lay->setContentsMargins(0, 0, 0, 0);
   lay->setSpacing(UiScale::dp(8));
 
-  auto *strip = new WeekStrip(body);
-  strip->setSelected(m_calSelected);
-  QSet<QDate> eventDays;
-  for (int i = 0; i < 7; ++i) {
-    const QDate d = weekMonday.addDays(i);
-    if (!CalendarService::instance().eventsForDay(d).isEmpty())
-      eventDays.insert(d);
-  }
-  strip->setEventDays(eventDays);
-  connect(strip, &WeekStrip::dayPicked, this, [this](const QDate &d) {
-    m_calSelected = d;
-    rebuildBody();
-  });
-  lay->addWidget(strip, 0);
+  if (m_calView == QLatin1String("monat")) {
+    const int csWide = cs >= 9;
+    QBoxLayout *split =
+        csWide ? static_cast<QBoxLayout *>(new QHBoxLayout())
+               : static_cast<QBoxLayout *>(new QVBoxLayout());
+    split->setContentsMargins(0, 0, 0, 0);
+    split->setSpacing(UiScale::dp(12));
+    auto *splitHost = new QWidget(body);
+    splitHost->setLayout(split);
+    lay->addWidget(splitHost, 1);
 
-  auto *timeline = new TimelineList(body);
-  timeline->setEvents(CalendarService::instance().eventsForDay(m_calSelected));
-  connect(timeline, &TimelineList::eventPicked, this,
-          [this](const QString &id) {
-            const CalendarEvent ev =
-                CalendarService::instance().eventById(id);
-            if (ev.id.isEmpty())
-              return;
-            CalendarEvent out;
-            if (CalendarEventEditor::promptEdit(this, ev, &out))
-              CalendarService::instance().updateEvent(out);
-          });
-  lay->addWidget(timeline, 1);
+    auto *grid = new MonthGrid(splitHost);
+    grid->setMonth(m_calSelected);
+    grid->setSelected(m_calSelected);
+    // Dots for the visible 42 days (event color, else accent).
+    QHash<QDate, QVector<QColor>> dots;
+    const QDate first =
+        QDate(m_calSelected.year(), m_calSelected.month(), 1)
+            .addDays(1 - QDate(m_calSelected.year(), m_calSelected.month(), 1)
+                              .dayOfWeek());
+    for (int i = 0; i < 42; ++i) {
+      const QDate d = first.addDays(i);
+      const auto evs = CalendarService::instance().eventsForDay(d);
+      QVector<QColor> cols;
+      for (const auto &e : evs) {
+        if (cols.size() >= 3)
+          break;
+        cols.append(e.color.isEmpty() ? BlopTheme::accentPrimary()
+                                      : QColor(e.color));
+      }
+      if (!cols.isEmpty())
+        dots.insert(d, cols);
+    }
+    grid->setEventDots(dots);
+    connect(grid, &MonthGrid::dayPicked, this, [this](const QDate &d) {
+      m_calSelected = d;
+      rebuildBody();
+    });
+    // Stacked: grid takes its natural height, the day list gets the rest.
+    // Wide: grid fills the remaining width, list is a fixed right column.
+    split->addWidget(grid, csWide ? 1 : 0);
+
+    auto *timeline = new TimelineList(splitHost);
+    timeline->setEvents(
+        CalendarService::instance().eventsForDay(m_calSelected));
+    connect(timeline, &TimelineList::eventPicked, this, openEvent);
+    if (csWide) {
+      timeline->setFixedWidth(UiScale::dp(220));
+      split->addWidget(timeline, 0);
+    } else {
+      split->addWidget(timeline, 1);
+    }
+    return body;
+  }
+
+  if (m_calView == QLatin1String("woche")) {
+    const QDate mon = m_calSelected.addDays(1 - m_calSelected.dayOfWeek());
+    QVector<CalendarEvent> week;
+    for (int i = 0; i < 7; ++i) {
+      const auto dayEvs =
+          CalendarService::instance().eventsForDay(mon.addDays(i));
+      for (const auto &e : dayEvs)
+        week.append(e);
+    }
+    auto *sa = new QScrollArea(body);
+    sa->setWidgetResizable(true);
+    sa->setFrameShape(QFrame::NoFrame);
+    sa->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    sa->setStyleSheet(QStringLiteral(
+        "QScrollArea { background: transparent; border: none; }"));
+    auto *weekGrid = new WeekGrid(sa);
+    weekGrid->setWeek(mon);
+    weekGrid->setEvents(week);
+    connect(weekGrid, &WeekGrid::eventPicked, this, openEvent);
+    sa->setWidget(weekGrid);
+    lay->addWidget(sa, 1);
+    // Auto-scroll so "now" is in view.
+    const int ny = weekGrid->nowLineY();
+    QTimer::singleShot(0, sa, [sa, ny]() {
+      if (ny >= 0) {
+        auto *bar = sa->verticalScrollBar();
+        bar->setValue(qMax(0, ny - sa->viewport()->height() / 3));
+      } else {
+        sa->verticalScrollBar()->setValue(0);
+      }
+    });
+    return body;
+  }
+
+  // Agenda
+  auto *sa = new QScrollArea(body);
+  sa->setWidgetResizable(true);
+  sa->setFrameShape(QFrame::NoFrame);
+  sa->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  sa->setStyleSheet(QStringLiteral(
+      "QScrollArea { background: transparent; border: none; }"));
+  auto *agenda = new AgendaList(sa);
+  agenda->setStart(m_calSelected, 7);
+  connect(agenda, &AgendaList::eventPicked, this, openEvent);
+  sa->setWidget(agenda);
+  lay->addWidget(sa, 1);
   return body;
 #endif
 }

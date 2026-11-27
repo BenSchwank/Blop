@@ -205,6 +205,10 @@ qt_add_executable(Blop
     src/ui/dashdeskhero.h
     src/ui/dashparts.cpp
     src/ui/dashparts.h
+    src/ui/focustimer.cpp
+    src/ui/focustimer.h
+    src/ui/focustimerchip.cpp
+    src/ui/focustimerchip.h
     src/ui/dashrightrail.cpp
     src/ui/dashrightrail.h
     src/ui/weatherservice.cpp

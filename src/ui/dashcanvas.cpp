@@ -50,13 +50,13 @@ protected:
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
     QColor pen = BlopTheme::accentPrimary();
-    pen.setAlpha(170);
+    pen.setAlphaF(0.55);
     QColor brush = BlopTheme::accentPrimary();
-    brush.setAlpha(42);
-    p.setPen(QPen(pen, 2));
+    brush.setAlphaF(0.18);
+    p.setPen(QPen(pen, 1.5));
     p.setBrush(brush);
-    p.drawRoundedRect(rect().adjusted(1, 1, -1, -1), UiScale::dp(16),
-                      UiScale::dp(16));
+    p.drawRoundedRect(rect().adjusted(1, 1, -1, -1), UiScale::dp(14),
+                      UiScale::dp(14));
   }
 };
 
@@ -100,8 +100,36 @@ void DashCanvas::paintEvent(QPaintEvent *event) {
     vig.setColorAt(1.0, QColor(0, 0, 0, 55));
     p.fillRect(rect(), vig);
   }
+#else
+  // Desktop: transparent — the page's ink field shows through. In edit mode a
+  // subtle dot grid marks the 12-col cells.
+  if (m_editMode) {
+    QPainter p(this);
+    const QMargins mg = boardMargins();
+    const int availW = qMax(12, width() - mg.left() - mg.right());
+    const int gap = hGap();
+    const int colW = qMax(1, (availW - 11 * gap) / 12);
+    int rows = 0;
+    for (const auto &s : m_specs) {
+      if (s.visible)
+        rows = qMax(rows,
+                    s.row + DashboardLayoutStore::rowSpanFor(s.sizeClass));
+    }
+    rows += 2;
+    QColor dot = BlopTheme::instance().isDark() ? QColor(255, 255, 255)
+                                              : QColor(15, 23, 42);
+    dot.setAlphaF(0.10);
+    p.setPen(Qt::NoPen);
+    p.setBrush(dot);
+    for (int c = 0; c <= 12; ++c) {
+      const int x = mg.left() + c * (colW + gap);
+      for (int r = 0; r <= rows; ++r) {
+        const int y = mg.top() + r * (effRowUnit() + vGap());
+        p.drawEllipse(QPointF(x, y), 1.5, 1.5);
+      }
+    }
+  }
 #endif
-  // Desktop: fully transparent — the page's ink field shows through.
 }
 
 void DashCanvas::pinScrollNow() {
@@ -142,6 +170,13 @@ void DashCanvas::setBesideRail(bool on) {
   if (m_besideRail == on)
     return;
   m_besideRail = on;
+  applyPositions();
+}
+
+void DashCanvas::setPanelInset(int px) {
+  if (m_panelInset == px)
+    return;
+  m_panelInset = px;
   applyPositions();
 }
 
@@ -212,12 +247,16 @@ void DashCanvas::wireWidget(DashWidget *w) {
           });
   connect(w, &DashWidget::sizeClassPicked, this,
           [this, w](DashSizeClass sc) { resizeBlock(w->blockId(), sc); });
+  connect(w, &DashWidget::blocksPanelRequested, this,
+          &DashCanvas::blocksPanelRequested);
   connect(w, &DashWidget::contentChanged, this, [this]() {
     refreshTodoDependent();
     emit boardContentChanged();
   });
   connect(w, &DashWidget::removeBannerRequested, this,
           &DashCanvas::removeBanner);
+  connect(w, &DashWidget::blockHideRequested, this,
+          [this, w]() { setBlockVisible(w->blockId(), false); });
   connect(w, &DashWidget::chromePrefsChanged, this,
           [this, w](bool bg, bool border, const QString &bgColor,
                    const QString &borderColor) {
@@ -350,6 +389,13 @@ void DashCanvas::setBlockVisible(const QString &id, bool visible) {
   }
   syncWidgets();
   emit specsChanged(m_specs);
+  if (visible) {
+    // Short accent pulse so the newly added tile is easy to spot.
+    QTimer::singleShot(0, this, [this, id]() {
+      if (DashWidget *w = m_widgets.value(id))
+        w->pulseHighlight();
+    });
+  }
 }
 
 void DashCanvas::addBanner() {
@@ -407,7 +453,8 @@ QMargins DashCanvas::boardMargins() const {
   // Windows-looking dead strip + scrollbar gutter before the rail.
   const int right =
       m_phone ? left
-              : (m_besideRail ? UiScale::dp(8) : UiScale::dp(40));
+              : ((m_besideRail ? UiScale::dp(8) : UiScale::dp(40)) +
+                 m_panelInset);
   // Tight top so cover sits close under the title bar / Anpassen overlay.
   const int top = UiScale::dp(m_phone ? 2 : 4);
   // Extra bottom pad so the last board row can clear the window edge and the

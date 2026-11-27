@@ -9,7 +9,7 @@
 #include <algorithm>
 
 namespace {
-QString settingsKey() { return QStringLiteral("dashboard/layout_v9"); }
+QString settingsKey() { return QStringLiteral("dashboard/layout_v10"); }
 
 DashboardWidgetSpec make(const QString &id, int order, int row, int col,
                          DashSizeClass size) {
@@ -298,11 +298,11 @@ QVector<DashboardWidgetSpec> DashboardLayoutStore::defaults() {
   return {
       make(QStringLiteral("intro"), 0, 0, 0, DashSizeClass::Title),
       make(QStringLiteral("today"), 1, 1, 0, DashSizeClass::M4),
-      make(QStringLiteral("recent"), 2, 1, 6, DashSizeClass::Tall),
-      make(QStringLiteral("focus"), 3, 4, 6, DashSizeClass::S),
-      make(QStringLiteral("study"), 4, 4, 9, DashSizeClass::S),
+      make(QStringLiteral("calendar"), 2, 1, 6, DashSizeClass::M4),
+      make(QStringLiteral("focus"), 3, 5, 0, DashSizeClass::Tall),
+      make(QStringLiteral("recent"), 4, 5, 6, DashSizeClass::Tall),
+      make(QStringLiteral("study"), 5, 8, 0, DashSizeClass::M),
       hidden(QStringLiteral("stats")),
-      hidden(QStringLiteral("calendar")),
       hidden(QStringLiteral("todos")),
       hidden(QStringLiteral("banner")),
       hidden(QStringLiteral("shortcuts")),
@@ -313,7 +313,7 @@ QVector<DashboardWidgetSpec> DashboardLayoutStore::defaults() {
 QVector<DashboardWidgetSpec> DashboardLayoutStore::load() {
   QSettings st(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
   QByteArray raw = st.value(settingsKey()).toByteArray();
-  // v9 is a fresh layout family — no migration from v8/v7/v6. On first load
+  // v10 is a fresh layout family — no migration from older keys. On first load
   // stamp every one-shot migration key so legacy fix-ups can never reshape
   // the new defaults, then return them.
   if (raw.isEmpty()) {

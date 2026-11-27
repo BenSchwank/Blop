@@ -31,6 +31,8 @@ public:
   DashSizeClass sizeClass() const { return m_sizeClass; }
   void applyChromePrefs(bool bgEnabled, bool borderEnabled,
                         const QString &bgColor, const QString &borderColor);
+  /// Short accent border flash (new tile added in edit mode).
+  void pulseHighlight();
 
   QSize sizeHint() const override;
   QSize minimumSizeHint() const override;
@@ -53,6 +55,9 @@ signals:
   void removeBannerRequested(const QString &id);
   void chromePrefsChanged(bool bgEnabled, bool borderEnabled,
                           const QString &bgColor, const QString &borderColor);
+  /// Edit-mode mini toolbar: hide this block / open the Kacheln panel.
+  void blockHideRequested();
+  void blocksPanelRequested();
 
 protected:
   bool eventFilter(QObject *watched, QEvent *event) override;
@@ -65,9 +70,12 @@ private:
   QWidget *buildStats();
   QWidget *buildToday();
   QWidget *buildFocus();
+#ifndef Q_OS_ANDROID
+  QWidget *buildFocusSettings();
+  void syncFocus();
+  QString focusSignature() const;
+#endif
   QWidget *buildStudy();
-  void tickFocus();
-  void creditFocusMinutes();
   QWidget *buildTodos();
   QWidget *buildCalendar();
   QWidget *buildRecent();
@@ -76,6 +84,9 @@ private:
   QWidget *buildIntro();
   void applyChrome();
   void layoutResizeHandle();
+  void layoutTileToolbar();
+  void syncTileToolbar();
+  void showColorPopover();
   void updateEditAffordances();
   void adaptHeaderDensity();
   void showStyleMenu();
@@ -100,6 +111,8 @@ private:
   QLabel *m_grip{nullptr};
   QPushButton *m_btnStyle{nullptr};
   QWidget *m_resizeHandle{nullptr};
+  QFrame *m_toolbar{nullptr};
+  QLabel *m_tbGrip{nullptr};
   QWidget *m_bodyHost{nullptr};
   QVBoxLayout *m_bodyLay{nullptr};
   // Calendar block header controls (week nav) + optional header link.
@@ -108,12 +121,14 @@ private:
   QPushButton *m_calNext{nullptr};
   QPushButton *m_calAdd{nullptr};
   QPushButton *m_headerLink{nullptr};
+  QWidget *m_calSeg{nullptr};
   QDate m_calSelected{QDate::currentDate()};
-  // Pomodoro state for the "focus" board block.
-  bool m_focusRunning{false};
-  int m_focusSecsLeft{25 * 60};
-  int m_focusAccountedSecs{0};
-  QTimer *m_focusTick{nullptr};
+  QString m_calView{QStringLiteral("monat")};
+  void syncCalSeg();
+  QPushButton *m_btnGear{nullptr};
+  // "focus" board block: in-tile settings flip + last-rendered signature.
+  bool m_focusSettings{false};
+  QString m_focusSig;
   // 0→1 animated card hover (desktop; bg/border lerp in applyChrome).
   qreal m_hoverT{0.0};
   QVariantAnimation *m_hoverAnim{nullptr};

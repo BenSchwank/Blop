@@ -20,6 +20,8 @@ public:
   void setPhoneMode(bool phone);
   /// Tighten right board inset when a right rail sits beside the canvas.
   void setBesideRail(bool on);
+  /// Extra right margin while the Kacheln panel overlays the board.
+  void setPanelInset(int px);
   void setEditMode(bool on);
   bool editMode() const { return m_editMode; }
 
@@ -57,6 +59,8 @@ signals:
   void boardContentChanged();
   /// Emitted immediately before a committed layout mutation (for undo snapshots).
   void layoutAboutToChange();
+  /// Edit-mode: a block asked for the Kacheln side panel.
+  void blocksPanelRequested();
 
 protected:
   void resizeEvent(QResizeEvent *event) override;
@@ -119,6 +123,7 @@ private:
   QHash<QString, DashWidget *> m_widgets;
   bool m_phone{false};
   bool m_besideRail{false};
+  int m_panelInset{0};
   bool m_editMode{false};
 
   Gesture m_gesture{Gesture::None};

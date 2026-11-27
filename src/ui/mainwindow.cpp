@@ -19,6 +19,8 @@
 #include "androidphonetoolbar.h"
 #include "documenttabbar.h"
 #include "blopwindowcontrols.h"
+#include "focustimer.h"
+#include "focustimerchip.h"
 #include "librarytagspanel.h"
 #include "librarydetailpanel.h"
 #include "librarylistcolumns.h"
@@ -4917,6 +4919,18 @@ void MainWindow::setupTitleBar() {
   mainLayout->addSpacing(16); // Gap before window controls
 
 #ifndef Q_OS_ANDROID
+  // Mini focus timer: visible only while a phase runs and the dashboard is
+  // not on screen; clicking the time jumps back to the dashboard.
+  m_focusChip = new FocusTimerChip(m_titleBarWidget);
+  connect(m_focusChip, &FocusTimerChip::openDashboardRequested, this, [this]() {
+    if (m_settingsShellActive)
+      closeSettingsShell();
+    switchToApp(false);
+    if (m_libraryIconRail)
+      m_libraryIconRail->setActiveId(QStringLiteral("home"));
+  });
+  mainLayout->addWidget(m_focusChip, 0, Qt::AlignVCenter);
+  mainLayout->addSpacing(UiScale::dp(6));
   // Blop Studio Capsule — segmented min / max / close (Windows order, iOS hovers).
   m_winControls = new BlopWindowControls(m_titleBarWidget);
   m_winControls->setProperty("blopTitleInteractive", true);
@@ -7606,6 +7620,12 @@ void MainWindow::setupUi() {
   // Custom TitleBar nur auf Android wurde deaktiviert - Desktop nutzt native Titelleiste
 #ifndef Q_OS_ANDROID
   setupTitleBar();
+  // Dev-only: start a Work phase + land on the notes app so the title-bar
+  // focus chip is visible in automated screenshot runs.
+  if (qEnvironmentVariableIsSet("BLOP_FOCUS_DEBUG_START")) {
+    FocusTimerService::instance().start();
+    QTimer::singleShot(0, this, [this]() { switchToApp(true); });
+  }
 #endif
 
   m_centralContainer = new QWidget(this);

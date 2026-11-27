@@ -4,6 +4,7 @@
 
 #include <QColor>
 #include <QDate>
+#include <QHash>
 #include <QFrame>
 #include <QImage>
 #include <QLabel>
@@ -202,6 +203,79 @@ protected:
   bool eventFilter(QObject *watched, QEvent *event) override;
 };
 
+/// Month view: Mo–So header + 6-week grid. Today = accent circle, selected =
+/// accent ring, out-of-month muted, up to 3 colored dots per day.
+class MonthGrid : public QWidget {
+  Q_OBJECT
+public:
+  explicit MonthGrid(QWidget *parent = nullptr);
+  void setMonth(const QDate &anyDayInMonth);
+  void setSelected(const QDate &d);
+  void setEventDots(const QHash<QDate, QVector<QColor>> &dots);
+  QSize sizeHint() const override;
+  QSize minimumSizeHint() const override;
+
+signals:
+  void dayPicked(const QDate &date);
+
+protected:
+  void paintEvent(QPaintEvent *event) override;
+  void mouseReleaseEvent(QMouseEvent *event) override;
+
+private:
+  QDate m_month{QDate::currentDate()};
+  QDate m_selected{QDate::currentDate()};
+  QHash<QDate, QVector<QColor>> m_dots;
+};
+
+/// Week columns 07:00–22:00 with an all-day strip on top. Events are rounded
+/// blocks (event color or accent at ~85%), today's header is highlighted and
+/// an accent now-line is drawn on today. Fixed content height — host it in a
+/// QScrollArea.
+class WeekGrid : public QWidget {
+  Q_OBJECT
+public:
+  explicit WeekGrid(QWidget *parent = nullptr);
+  void setWeek(const QDate &monday);
+  void setEvents(const QVector<CalendarEvent> &events);
+  /// Y of the now-line (for auto-scroll); -1 when today isn't in the week.
+  int nowLineY() const;
+
+signals:
+  void eventPicked(const QString &id);
+
+protected:
+  void paintEvent(QPaintEvent *event) override;
+  void mouseReleaseEvent(QMouseEvent *event) override;
+  void showEvent(QShowEvent *event) override;
+  void hideEvent(QHideEvent *event) override;
+
+private:
+  int headerH() const;
+  int allDayH() const;
+
+  QDate m_monday{QDate::currentDate()};
+  QVector<CalendarEvent> m_events;
+  QVector<QPair<QRect, QString>> m_hit;
+  QTimer *m_timer{nullptr};
+};
+
+/// Next-7-days grouped list: day headers, then time · colored bar · title ·
+/// muted location rows. Days without events are skipped.
+class AgendaList : public QWidget {
+  Q_OBJECT
+public:
+  explicit AgendaList(QWidget *parent = nullptr);
+  /// Rebuilds rows for `days` starting at `start` (queries CalendarService).
+  void setStart(const QDate &start, int days = 7);
+
+signals:
+  void eventPicked(const QString &id);
+
+protected:
+  bool eventFilter(QObject *watched, QEvent *event) override;
+};
+
 /// Donut progress ring with centered percentage ("–" for < 0).
 class ProgressRing : public QWidget {
   Q_OBJECT
@@ -252,21 +326,35 @@ private:
 };
 
 /// Pomodoro countdown ring: 6dp track + accent arc (elapsed fraction) with
-/// the MM:SS text centered.
+/// the MM:SS text centered. Optionally lets the user drag around the ring to
+/// pick a duration in minutes (1–90, one revolution = 90 min).
 class PomodoroRing : public QWidget {
   Q_OBJECT
 public:
   explicit PomodoroRing(QWidget *parent = nullptr);
-  void setState(double fraction, const QString &text);
+  void setState(double fraction, const QString &text,
+                const QColor &arcColor = QColor());
+  /// While adjustable, dragging on the ring emits minutesPicked (live).
+  void setAdjustable(bool on);
   QSize sizeHint() const override;
   QSize minimumSizeHint() const override;
 
+signals:
+  void minutesPicked(int minutes);
+
 protected:
   void paintEvent(QPaintEvent *event) override;
+  void mousePressEvent(QMouseEvent *event) override;
+  void mouseMoveEvent(QMouseEvent *event) override;
 
 private:
+  void pickMinutes(const QPoint &pos);
+
   double m_fraction{0.0};
   QString m_text{QStringLiteral("25:00")};
+  QColor m_arc;
+  bool m_adjustable{false};
+  int m_previewMin{0}; // live drag preview, 0 = none
 };
 
 /// Label + right-aligned value + thin progress bar, accent fill.

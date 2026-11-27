@@ -52,6 +52,7 @@ class QFrame;
 class QVariantAnimation;
 class DocumentTabBar;
 class BlopWindowControls;
+class FocusTimerChip;
 class LibraryTagsPanel;
 class LibraryOrgBar;
 class LibraryListHeader;
@@ -741,6 +742,7 @@ private:
   QWidget *m_editorTitleControls{nullptr};
 #ifndef Q_OS_ANDROID
   BlopWindowControls *m_winControls{nullptr};
+  FocusTimerChip *m_focusChip{nullptr};
 #endif
   QPoint m_windowDragPos;
   bool m_isDragging{false};
