@@ -7624,7 +7624,8 @@ void MainWindow::setupUi() {
   // focus chip is visible in automated screenshot runs.
   if (qEnvironmentVariableIsSet("BLOP_FOCUS_DEBUG_START")) {
     FocusTimerService::instance().start();
-    QTimer::singleShot(0, this, [this]() { switchToApp(true); });
+    if (!qEnvironmentVariableIsSet("BLOP_FOCUS_DEBUG_STAY"))
+      QTimer::singleShot(0, this, [this]() { switchToApp(true); });
   }
 #endif
 

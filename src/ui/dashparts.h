@@ -19,6 +19,10 @@ class QPushButton;
 class QShowEvent;
 class QHideEvent;
 class QTimer;
+class QSoundEffect;
+class QKeyEvent;
+class QWheelEvent;
+class QEnterEvent;
 
 /// Shared neutral card tokens + small painted widgets for the desktop
 /// dashboard (plain system look — no gradients, no accent washes).
@@ -325,17 +329,25 @@ private:
   QTimer *m_timer{nullptr};
 };
 
-/// Pomodoro countdown ring: 6dp track + accent arc (elapsed fraction) with
-/// the MM:SS text centered. Optionally lets the user drag around the ring to
-/// pick a duration in minutes (1–90, one revolution = 90 min).
-class PomodoroRing : public QWidget {
+/// Rotary knob ("Drehregler") for the focus tile: 60 tick marks (1-min thin,
+/// 5-min longer), 0/15/30/45 labels outside, accent value arc from 12 o'clock
+/// with a knob handle at the arc end, mm:ss + phase name centered. One full
+/// turn = 60 min; clamped 1–60 with no wrap at 12 o'clock. Adjustable only
+/// when idle — press the ring area and rotate, wheel ±1 (Shift ±5), arrow
+/// keys ±1, PageUp/PageDown ±5.
+class FocusDial : public QWidget {
   Q_OBJECT
 public:
-  explicit PomodoroRing(QWidget *parent = nullptr);
-  void setState(double fraction, const QString &text,
+  explicit FocusDial(QWidget *parent = nullptr);
+  /// valueMin = knob/arc position in minutes (duration when idle, remaining
+  /// while running; >60 shows a full arc). timeText/phaseText in the center.
+  void setState(double valueMin, const QString &timeText,
+                const QString &phaseText,
                 const QColor &arcColor = QColor());
-  /// While adjustable, dragging on the ring emits minutesPicked (live).
+  /// Idle only: rotating the dial emits minutesPicked (live).
   void setAdjustable(bool on);
+  /// Soft detent click on each minute change (service "Ton" setting).
+  void setTickEnabled(bool on) { m_tickEnabled = on; }
   QSize sizeHint() const override;
   QSize minimumSizeHint() const override;
 
@@ -346,15 +358,29 @@ protected:
   void paintEvent(QPaintEvent *event) override;
   void mousePressEvent(QMouseEvent *event) override;
   void mouseMoveEvent(QMouseEvent *event) override;
+  void mouseReleaseEvent(QMouseEvent *event) override;
+  void wheelEvent(QWheelEvent *event) override;
+  void keyPressEvent(QKeyEvent *event) override;
+  void enterEvent(QEnterEvent *event) override;
+  void leaveEvent(QEvent *event) override;
 
 private:
-  void pickMinutes(const QPoint &pos);
+  void pickAt(const QPoint &pos);
+  void emitMinutes(int minutes);
+  void playTick();
+  void ensureTickFile();
+  qreal arcRadius() const;
 
-  double m_fraction{0.0};
-  QString m_text{QStringLiteral("25:00")};
+  double m_valueMin{25.0};
+  QString m_time{QStringLiteral("25:00")};
+  QString m_phase;
   QColor m_arc;
   bool m_adjustable{false};
-  int m_previewMin{0}; // live drag preview, 0 = none
+  bool m_dragging{false};
+  qreal m_handleScale{1.0};
+  bool m_tickEnabled{true};
+  QSoundEffect *m_tick{nullptr};
+  qint64 m_lastTickMs{0};
 };
 
 /// Label + right-aligned value + thin progress bar, accent fill.

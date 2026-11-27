@@ -120,6 +120,8 @@ private:
   QPushButton *m_calPrev{nullptr};
   QPushButton *m_calNext{nullptr};
   QPushButton *m_calAdd{nullptr};
+  QPushButton *m_calToday{nullptr};
+  bool m_calTodayWanted{false};
   QPushButton *m_headerLink{nullptr};
   QWidget *m_calSeg{nullptr};
   QDate m_calSelected{QDate::currentDate()};

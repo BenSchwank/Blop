@@ -284,7 +284,7 @@ DashWidget::DashWidget(const QString &id, QWidget *parent)
       b->setObjectName(QStringLiteral("CalSeg%1").arg(keys[i]));
       b->setCursor(Qt::PointingHandCursor);
       b->setFlat(true);
-      b->setFixedHeight(UiScale::dp(20));
+      b->setFixedHeight(UiScale::dp(26));
       const QString key = keys[i];
       connect(b, &QPushButton::clicked, this, [this, key]() {
         if (m_calView == key)
@@ -302,6 +302,8 @@ DashWidget::DashWidget(const QString &id, QWidget *parent)
 
   m_calPrev = makeNavBtn(QStringLiteral("‹"), QStringLiteral("CalPrev"));
   m_calNext = makeNavBtn(QStringLiteral("›"), QStringLiteral("CalNext"));
+  m_calPrev->setFixedSize(UiScale::dp(24), UiScale::dp(24));
+  m_calNext->setFixedSize(UiScale::dp(24), UiScale::dp(24));
   connect(m_calPrev, &QPushButton::clicked, this, [this]() {
     m_calSelected = m_calView == QLatin1String("monat")
                         ? m_calSelected.addMonths(-1)
@@ -316,6 +318,20 @@ DashWidget::DashWidget(const QString &id, QWidget *parent)
   });
   hdrLay->addWidget(m_calPrev, 0, Qt::AlignVCenter);
   hdrLay->addWidget(m_calNext, 0, Qt::AlignVCenter);
+
+  // "Heute" quiet text button — lives on the calendar nav row, visible only
+  // when the shown period doesn't contain today.
+  m_calToday = new QPushButton(tr("Heute"), m_header);
+  m_calToday->setObjectName(QStringLiteral("CalToday2"));
+  m_calToday->setFlat(true);
+  m_calToday->setCursor(Qt::PointingHandCursor);
+  m_calToday->setVisible(false);
+  m_calToday->setStyleSheet(quietLinkQss());
+  connect(m_calToday, &QPushButton::clicked, this, [this]() {
+    m_calSelected = QDate::currentDate();
+    rebuildBody();
+  });
+  hdrLay->addWidget(m_calToday, 0, Qt::AlignVCenter);
 
   m_calAdd = new QPushButton(QStringLiteral("+ Termin"), m_header);
   m_calAdd->setObjectName(QStringLiteral("CalAdd"));
@@ -706,6 +722,9 @@ void DashWidget::updateEditAffordances() {
   }
   if (m_calRange)
     m_calRange->setVisible((calBlock || todayBlock) && !m_editMode && !m_phone);
+  if (m_calToday)
+    m_calToday->setVisible(calBlock && m_calTodayWanted && !m_editMode &&
+                           !m_phone);
   if (m_calSeg)
     m_calSeg->setVisible(calBlock && !m_editMode && !m_phone);
   if (m_headerLink) {
@@ -2042,10 +2061,13 @@ void DashWidget::syncFocus() {
   const bool work = svc.phase() == FocusTimerService::Phase::Work;
   const QColor arc =
       work ? BlopTheme::accentPrimary() : QColor(0x10, 0xB9, 0x81);
-  if (auto *ring =
-          findChild<PomodoroRing *>(QStringLiteral("DashFocusRing"))) {
-    ring->setState(svc.fraction(), timeText, arc);
-    ring->setAdjustable(!svc.running());
+  if (auto *dial =
+          findChild<FocusDial *>(QStringLiteral("DashFocusRing"))) {
+    const double v = svc.started() ? svc.remainingSecs() / 60.0
+                                   : svc.durationSecs() / 60.0;
+    dial->setState(v, timeText, svc.phaseLabel(), arc);
+    dial->setAdjustable(!svc.started());
+    dial->setTickEnabled(svc.sound());
   }
   if (auto *btn =
           findChild<QPushButton *>(QStringLiteral("DashFocusToggle"))) {
@@ -2076,7 +2098,7 @@ QWidget *DashWidget::buildFocusSettings() {
     std::function<void(int)> set;
   };
   const QVector<Row> rows{
-      {tr("Arbeit"), svc.workMin(), 1, 120,
+      {tr("Arbeit"), svc.workMin(), 1, 180,
        [](int v) { FocusTimerService::instance().setWorkMin(v); }},
       {tr("Kurze Pause"), svc.shortMin(), 1, 60,
        [](int v) { FocusTimerService::instance().setShortMin(v); }},
@@ -2171,57 +2193,31 @@ QWidget *DashWidget::buildFocus() {
       work ? BlopTheme::accentPrimary() : QColor(0x10, 0xB9, 0x81);
 
   const QString quietBtnQss = quietLinkQss();
-  auto stepBtn = [&](const QString &text, int delta) {
-    auto *b = new QPushButton(text, body);
-    b->setCursor(Qt::PointingHandCursor);
-    b->setFixedSize(UiScale::dp(20), UiScale::dp(20));
-    b->setStyleSheet(quietBtnQss);
-    connect(b, &QPushButton::clicked, this, [this, delta](bool) {
-      const int step =
-          (QGuiApplication::keyboardModifiers() & Qt::ShiftModifier)
-              ? delta * 5
-              : delta;
-      auto &svc = FocusTimerService::instance();
-      svc.setCurrentPhaseMin(svc.durationSecs() / 60 + step);
-    });
-    return b;
-  };
 
-  // --- top: ring + phase column -------------------------------------------
+  // --- top: rotary dial + phase column -------------------------------------
   auto *ringBox = new QWidget(body);
   auto *ringLay = new QHBoxLayout(ringBox);
   ringLay->setContentsMargins(0, 0, 0, 0);
   ringLay->setSpacing(UiScale::dp(4));
-  auto *ring = new PomodoroRing(ringBox);
-  ring->setObjectName(QStringLiteral("DashFocusRing"));
-  ring->setState(svc.fraction(), timeText, arc);
-  ring->setAdjustable(!svc.running());
-  ring->setToolTip(tr("Ziehen zum Einstellen (1–90 Min)"));
-  connect(ring, &PomodoroRing::minutesPicked, this, [](int m) {
+  auto *dial = new FocusDial(ringBox);
+  dial->setObjectName(QStringLiteral("DashFocusRing"));
+  dial->setFixedSize(UiScale::dp(narrow ? 96 : 140),
+                     UiScale::dp(narrow ? 96 : 140));
+  const double dialVal = svc.started() ? svc.remainingSecs() / 60.0
+                                       : svc.durationSecs() / 60.0;
+  dial->setState(dialVal, timeText, svc.phaseLabel(), arc);
+  dial->setAdjustable(!svc.started());
+  dial->setTickEnabled(svc.sound());
+  dial->setToolTip(tr("Drehen zum Einstellen (1–60 Min)"));
+  connect(dial, &FocusDial::minutesPicked, this, [](int m) {
     FocusTimerService::instance().setCurrentPhaseMin(m);
   });
-  if (!narrow) {
-    ringLay->addWidget(stepBtn(QStringLiteral("−"), -1), 0,
-                     Qt::AlignVCenter);
-    ringLay->addWidget(ring, 0, Qt::AlignCenter);
-    ringLay->addWidget(stepBtn(QStringLiteral("+"), +1), 0,
-                     Qt::AlignVCenter);
-  } else {
-    ringLay->addWidget(ring, 0, Qt::AlignCenter);
-  }
+  ringLay->addWidget(dial, 0, Qt::AlignCenter);
 
   auto *phaseCol = new QWidget(body);
   auto *phaseLay = new QVBoxLayout(phaseCol);
   phaseLay->setContentsMargins(0, 0, 0, 0);
   phaseLay->setSpacing(UiScale::dp(2));
-
-  auto *phaseLbl = new QLabel(svc.phaseLabel(), phaseCol);
-  phaseLbl->setObjectName(QStringLiteral("DashFocusPhase"));
-  phaseLbl->setStyleSheet(QStringLiteral(
-      "color: %1; font-size: 11px; font-weight: 600; background: transparent;")
-                              .arg(muted()));
-  phaseLay->addWidget(phaseLbl, 0,
-                      narrow ? Qt::AlignHCenter : Qt::AlignLeft);
 
   const int dotsOn = svc.round();
   QString dots;
@@ -2234,16 +2230,6 @@ QWidget *DashWidget::buildFocus() {
       "color: %1; font-size: 10px; background: transparent;").arg(muted()));
   phaseLay->addWidget(roundsLbl, 0,
                       narrow ? Qt::AlignHCenter : Qt::AlignLeft);
-
-  if (narrow) {
-    auto *steps = new QWidget(phaseCol);
-    auto *sl = new QHBoxLayout(steps);
-    sl->setContentsMargins(0, 0, 0, 0);
-    sl->setSpacing(UiScale::dp(4));
-    sl->addWidget(stepBtn(QStringLiteral("−"), -1));
-    sl->addWidget(stepBtn(QStringLiteral("+"), +1));
-    phaseLay->addWidget(steps, 0, Qt::AlignHCenter);
-  }
 
   // --- preset chips ---------------------------------------------------------
   auto *chips = new QWidget(body);
@@ -2503,25 +2489,36 @@ void DashWidget::syncCalSeg() {
                          QStringLiteral("woche"),
                          QStringLiteral("agenda")};
   const bool dark = BlopTheme::instance().isDark();
+  const bool tiny =
+      DashboardLayoutStore::colSpanFor(m_sizeClass) <= 3;
+  const QHash<QString, QString> shortNames{
+      {QStringLiteral("monat"), QStringLiteral("M")},
+      {QStringLiteral("woche"), QStringLiteral("W")},
+      {QStringLiteral("agenda"), QStringLiteral("A")}};
+  const QHash<QString, QString> longNames{
+      {QStringLiteral("monat"), tr("Monat")},
+      {QStringLiteral("woche"), tr("Woche")},
+      {QStringLiteral("agenda"), tr("Agenda")}};
   for (const QString &k : keys) {
     auto *b = m_calSeg->findChild<QPushButton *>(
         QStringLiteral("CalSeg%1").arg(k));
     if (!b)
       continue;
+    b->setText(tiny ? shortNames[k] : longNames[k]);
     const bool on = m_calView == k;
+    QColor onBg = BlopTheme::accentPrimary();
+    onBg.setAlphaF(0.18);
     b->setStyleSheet(QStringLiteral(
         "QPushButton {"
-        "  color: %1; background: %2; border: 1px solid %3;"
-        "  border-radius: %4px; padding: 0 8px; font-size: 11px;"
-        "  font-weight: %5;"
+        "  color: %1; background: %2; border: none;"
+        "  border-radius: %3px; padding: 0 12px; font-size: 12px;"
+        "  font-weight: 600;"
         "}"
-        "QPushButton:hover { background: %6; }")
+        "QPushButton:hover { background: %4; }")
         .arg(on ? accent() : muted(),
-             on ? BlopTheme::accentSubtle().name(QColor::HexArgb)
+             on ? onBg.name(QColor::HexArgb)
                 : QStringLiteral("transparent"),
-             on ? accent() : DashParts::cardBorderCss(),
-             QString::number(UiScale::dp(10)),
-             on ? QStringLiteral("600") : QStringLiteral("500"),
+             QString::number(UiScale::dp(8)),
              dark ? QStringLiteral("rgba(255,255,255,0.06)")
                   : QStringLiteral("rgba(15,23,42,0.05)")));
   }
@@ -2601,6 +2598,67 @@ QWidget *DashWidget::buildCalendar() {
   auto *lay = new QVBoxLayout(body);
   lay->setContentsMargins(0, 0, 0, 0);
   lay->setSpacing(UiScale::dp(8));
+
+  // Header row 2: ‹ period › + "Heute" | segmented Monat/Woche/Agenda.
+  auto *nav = new QWidget(body);
+  auto *navLay = new QHBoxLayout(nav);
+  navLay->setContentsMargins(0, 0, 0, 0);
+  navLay->setSpacing(UiScale::dp(4));
+  for (QWidget *w : {static_cast<QWidget *>(m_calPrev),
+                     static_cast<QWidget *>(m_calRange),
+                     static_cast<QWidget *>(m_calNext),
+                     static_cast<QWidget *>(m_calToday)}) {
+    if (w) {
+      w->setParent(nav);
+      navLay->addWidget(w, 0, Qt::AlignVCenter);
+    }
+  }
+  if (m_calRange) {
+    m_calRange->setStyleSheet(QStringLiteral(
+        "color: %1; font-size: 13px; font-weight: 600;"
+        " background: transparent;")
+                                .arg(ink()));
+  }
+  // "Heute" only when the shown period doesn't contain today.
+  const QDate today = QDate::currentDate();
+  bool onPeriod = true;
+  if (m_calView == QLatin1String("monat"))
+    onPeriod = m_calSelected.year() == today.year() &&
+               m_calSelected.month() == today.month();
+  else if (m_calView == QLatin1String("woche")) {
+    const QDate mon = m_calSelected.addDays(1 - m_calSelected.dayOfWeek());
+    onPeriod = today >= mon && today <= mon.addDays(6);
+  } else {
+    onPeriod = m_calSelected == today;
+  }
+  m_calTodayWanted = !onPeriod;
+  navLay->addStretch(1);
+  if (m_calSeg) {
+    m_calSeg->setParent(nav);
+    navLay->addWidget(m_calSeg, 0, Qt::AlignVCenter);
+  }
+  lay->addWidget(nav, 0);
+
+  // Row 1 "+" becomes a compact ghost icon button on the calendar block.
+  if (m_calAdd) {
+    m_calAdd->setText(QStringLiteral("+"));
+    m_calAdd->setToolTip(tr("Neuer Termin"));
+    m_calAdd->setFixedSize(UiScale::dp(26), UiScale::dp(26));
+    m_calAdd->setStyleSheet(QStringLiteral(
+        "QPushButton {"
+        "  color: %1; background: %2; border: none; border-radius: %3px;"
+        "  font-size: 15px; font-weight: 600; padding: 0;"
+        "}"
+        "QPushButton:hover { background: %4; }")
+        .arg(accent(), BlopTheme::accentSubtle().name(QColor::HexArgb),
+             QString::number(UiScale::dp(8)),
+             BlopTheme::instance().isDark()
+                 ? QStringLiteral("rgba(255,255,255,0.10)")
+                 : QStringLiteral("rgba(15,23,42,0.08)")));
+  }
+
+  // Refresh segment labels/styles for the current width (M|W|A when ≤3 cols).
+  syncCalSeg();
 
   if (m_calView == QLatin1String("monat")) {
     const int csWide = cs >= 9;

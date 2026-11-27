@@ -13,7 +13,13 @@
 
 #include <QCryptographicHash>
 #include <QDate>
+#include <QDateTime>
 #include <QDir>
+#include <QGuiApplication>
+#include <QKeyEvent>
+#include <QSoundEffect>
+#include <QWheelEvent>
+#include <cmath>
 #include <QEvent>
 #include <QFileInfo>
 #include <QFont>
@@ -1027,99 +1033,340 @@ void DayTimelineBar::paintEvent(QPaintEvent *) {
   }
 }
 
-// ------------------------------------------------------------ PomodoroRing ---
+// -------------------------------------------------------------- FocusDial ---
 
-PomodoroRing::PomodoroRing(QWidget *parent) : QWidget(parent) {
-  setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-  setFixedSize(UiScale::dp(84), UiScale::dp(84));
+namespace {
+// Short soft detent click (~12 ms sine burst with fast fade) written once to
+// the cache dir; played via QSoundEffect while the dial turns.
+QString focusTickWavPath() {
+  const QString dir = QStandardPaths::writableLocation(
+                          QStandardPaths::CacheLocation);
+  QDir().mkpath(dir);
+  return dir + QStringLiteral("/focus-tick.wav");
 }
 
-void PomodoroRing::setState(double fraction, const QString &text,
-                            const QColor &arcColor) {
-  m_fraction = qBound(0.0, fraction, 1.0);
-  if (!text.isEmpty())
-    m_text = text;
+void writeFocusTickWav(const QString &path) {
+  const int rate = 22050;
+  const int samples = int(rate * 0.012);
+  QByteArray data;
+  data.resize(samples * 2);
+  auto *pcm = reinterpret_cast<qint16 *>(data.data());
+  for (int i = 0; i < samples; ++i) {
+    const double t = double(i) / rate;
+    const double env = qExp(-t * 260.0); // quick decay
+    pcm[i] = qint16(20000.0 * env * qSin(2.0 * M_PI * 2400.0 * t));
+  }
+  QFile f(path);
+  if (!f.open(QIODevice::WriteOnly))
+    return;
+  auto writeStr = [&f](const char *s) { f.write(s, 4); };
+  auto writeU32 = [&f](quint32 v) { f.write(reinterpret_cast<const char *>(&v), 4); };
+  auto writeU16 = [&f](quint16 v) { f.write(reinterpret_cast<const char *>(&v), 2); };
+  writeStr("RIFF");
+  writeU32(quint32(36 + data.size()));
+  writeStr("WAVE");
+  writeStr("fmt ");
+  writeU32(16);
+  writeU16(1);             // PCM
+  writeU16(1);             // mono
+  writeU32(rate);
+  writeU32(rate * 2);      // byte rate
+  writeU16(2);             // block align
+  writeU16(16);            // bits
+  writeStr("data");
+  writeU32(quint32(data.size()));
+  f.write(data);
+}
+} // namespace
+
+FocusDial::FocusDial(QWidget *parent) : QWidget(parent) {
+  setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+  setFixedSize(UiScale::dp(140), UiScale::dp(140));
+  setFocusPolicy(Qt::StrongFocus);
+  connect(&BlopTheme::instance(), &BlopTheme::themeChanged, this,
+          [this]() { update(); });
+}
+
+void FocusDial::setState(double valueMin, const QString &timeText,
+                         const QString &phaseText, const QColor &arcColor) {
+  m_valueMin = qBound(0.0, valueMin, 90.0);
+  if (!timeText.isEmpty())
+    m_time = timeText;
+  m_phase = phaseText;
   m_arc = arcColor;
   update();
 }
 
-void PomodoroRing::setAdjustable(bool on) {
+void FocusDial::setAdjustable(bool on) {
   if (m_adjustable == on)
     return;
   m_adjustable = on;
-  setCursor(on ? Qt::PointingHandCursor : Qt::ArrowCursor);
+  setCursor(on ? Qt::OpenHandCursor : Qt::ArrowCursor);
   update();
 }
 
-void PomodoroRing::pickMinutes(const QPoint &pos) {
+qreal FocusDial::arcRadius() const {
+  // Outer → inner: label band (14dp), tick band (10dp), gap (4dp), arc.
+  return width() / 2.0 - UiScale::dp(14) - UiScale::dp(10) - UiScale::dp(4)
+         - UiScale::dp(3);
+}
+
+QSize FocusDial::sizeHint() const { return size(); }
+QSize FocusDial::minimumSizeHint() const {
+  return QSize(UiScale::dp(96), UiScale::dp(96));
+}
+
+void FocusDial::pickAt(const QPoint &pos) {
   const QPointF c = rect().center();
-  // 0° at top, clockwise; one revolution = 90 minutes.
-  const qreal ang =
-      qRadiansToDegrees(qAtan2(pos.x() - c.x(), -(pos.y() - c.y())));
-  double deg = ang;
+  double deg = qRadiansToDegrees(
+      qAtan2(pos.x() - c.x(), -(pos.y() - c.y())));
   if (deg < 0)
     deg += 360.0;
-  const int mins = qBound(1, qRound(deg / 360.0 * 90.0), 90);
-  m_previewMin = mins;
-  update();
-  emit minutesPicked(mins);
+  double mins = deg / 6.0; // 60 min per revolution
+  if (QGuiApplication::keyboardModifiers() & Qt::ShiftModifier)
+    mins = qRound(mins / 5.0) * 5.0;
+  // Kitchen-timer clamp: crossing 12 o'clock never wraps — a jump of more
+  // than half the scale means we hit the end stop.
+  if (qAbs(mins - m_valueMin) > 30.0)
+    mins = (m_valueMin > 30.0) ? 60.0 : 1.0;
+  emitMinutes(qBound(1, qRound(mins), 60));
 }
 
-void PomodoroRing::mousePressEvent(QMouseEvent *event) {
-  if (m_adjustable && event->button() == Qt::LeftButton) {
-    pickMinutes(event->pos());
-    event->accept();
+void FocusDial::emitMinutes(int minutes) {
+  minutes = qBound(1, minutes, 60);
+  if (minutes == qRound(m_valueMin)) {
+    m_valueMin = minutes;
+    update();
     return;
+  }
+  m_valueMin = minutes;
+  playTick();
+  update();
+  emit minutesPicked(minutes);
+}
+
+void FocusDial::ensureTickFile() {
+  const QString path = focusTickWavPath();
+  if (!QFileInfo::exists(path))
+    writeFocusTickWav(path);
+  if (!m_tick) {
+    m_tick = new QSoundEffect(this);
+    m_tick->setSource(QUrl::fromLocalFile(path));
+    m_tick->setVolume(0.25);
+  }
+}
+
+void FocusDial::playTick() {
+  if (!m_tickEnabled)
+    return;
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  if (now - m_lastTickMs < 25)
+    return;
+  m_lastTickMs = now;
+  ensureTickFile();
+  m_tick->play();
+}
+
+void FocusDial::mousePressEvent(QMouseEvent *event) {
+  if (m_adjustable && event->button() == Qt::LeftButton) {
+    const QPointF c = rect().center();
+    const QPointF d = event->pos() - c;
+    const qreal r = qSqrt(d.x() * d.x() + d.y() * d.y());
+    // Ring area: from just inside the arc out to the tick band.
+    if (r >= arcRadius() - UiScale::dp(12) && r <= width() / 2.0) {
+      m_dragging = true;
+      setCursor(Qt::ClosedHandCursor);
+      pickAt(event->pos());
+      event->accept();
+      return;
+    }
   }
   QWidget::mousePressEvent(event);
 }
 
-void PomodoroRing::mouseMoveEvent(QMouseEvent *event) {
-  if (m_adjustable && (event->buttons() & Qt::LeftButton)) {
-    pickMinutes(event->pos());
+void FocusDial::mouseMoveEvent(QMouseEvent *event) {
+  if (m_dragging) {
+    pickAt(event->pos());
     event->accept();
     return;
   }
   QWidget::mouseMoveEvent(event);
 }
 
-QSize PomodoroRing::sizeHint() const { return size(); }
-QSize PomodoroRing::minimumSizeHint() const { return size(); }
+void FocusDial::mouseReleaseEvent(QMouseEvent *event) {
+  if (m_dragging && event->button() == Qt::LeftButton) {
+    m_dragging = false;
+    setCursor(m_adjustable ? Qt::OpenHandCursor : Qt::ArrowCursor);
+    event->accept();
+    return;
+  }
+  QWidget::mouseReleaseEvent(event);
+}
 
-void PomodoroRing::paintEvent(QPaintEvent *) {
+void FocusDial::wheelEvent(QWheelEvent *event) {
+  if (!m_adjustable) {
+    QWidget::wheelEvent(event);
+    return;
+  }
+  const int step =
+      (event->modifiers() & Qt::ShiftModifier) ? 5 : 1;
+  emitMinutes(qRound(m_valueMin) +
+              (event->angleDelta().y() > 0 ? step : -step));
+  event->accept();
+}
+
+void FocusDial::keyPressEvent(QKeyEvent *event) {
+  if (!m_adjustable) {
+    QWidget::keyPressEvent(event);
+    return;
+  }
+  const int cur = qRound(m_valueMin);
+  switch (event->key()) {
+  case Qt::Key_Left:
+  case Qt::Key_Down:
+    emitMinutes(cur - 1);
+    break;
+  case Qt::Key_Right:
+  case Qt::Key_Up:
+    emitMinutes(cur + 1);
+    break;
+  case Qt::Key_PageUp:
+    emitMinutes(cur + 5);
+    break;
+  case Qt::Key_PageDown:
+    emitMinutes(cur - 5);
+    break;
+  default:
+    QWidget::keyPressEvent(event);
+    return;
+  }
+  event->accept();
+}
+
+void FocusDial::enterEvent(QEnterEvent *event) {
+  QWidget::enterEvent(event);
+  if (BlopMotion::reduceMotion()) {
+    m_handleScale = 1.125; // 16dp → 18dp
+    update();
+    return;
+  }
+  auto *a = new QVariantAnimation(this);
+  a->setStartValue(m_handleScale);
+  a->setEndValue(1.125);
+  a->setDuration(120);
+  connect(a, &QVariantAnimation::valueChanged, this,
+          [this](const QVariant &v) {
+            m_handleScale = v.toDouble();
+            update();
+          });
+  a->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+void FocusDial::leaveEvent(QEvent *event) {
+  QWidget::leaveEvent(event);
+  if (BlopMotion::reduceMotion()) {
+    m_handleScale = 1.0;
+    update();
+    return;
+  }
+  auto *a = new QVariantAnimation(this);
+  a->setStartValue(m_handleScale);
+  a->setEndValue(1.0);
+  a->setDuration(120);
+  connect(a, &QVariantAnimation::valueChanged, this,
+          [this](const QVariant &v) {
+            m_handleScale = v.toDouble();
+            update();
+          });
+  a->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+void FocusDial::paintEvent(QPaintEvent *) {
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing, true);
+  const QPointF c = rect().center();
+  const qreal rTick = width() / 2.0 - UiScale::dp(14); // outer tick edge
+  const qreal rArc = arcRadius();
+  const QColor acc = m_arc.isValid() ? m_arc : DashParts::accent();
+  QColor tickCol = DashParts::muted();
+  tickCol.setAlphaF(0.35);
+
+  // --- outer 0/15/30/45 labels -------------------------------------------
+  QFont lf = font();
+  lf.setPixelSize(10);
+  p.setFont(lf);
+  p.setPen(DashParts::muted());
+  const qreal rLabel = rTick + UiScale::dp(9);
+  const QPair<qreal, QString> labels[] = {
+      {0.0, QStringLiteral("0")}, {90.0, QStringLiteral("15")},
+      {180.0, QStringLiteral("30")}, {270.0, QStringLiteral("45")}};
+  for (const auto &[deg, txt] : labels) {
+    const qreal rad = qDegreesToRadians(deg);
+    const QPointF pt(c.x() + rLabel * qSin(rad),
+                     c.y() - rLabel * qCos(rad));
+    p.drawText(QRectF(pt.x() - 12, pt.y() - 7, 24, 14), Qt::AlignCenter, txt);
+  }
+
+  // --- tick marks: 1-min short/thin, 5-min longer --------------------------
+  for (int i = 0; i < 60; ++i) {
+    const bool major = (i % 5 == 0);
+    const qreal rad = qDegreesToRadians(i * 6.0);
+    const qreal len = major ? UiScale::dp(8) : UiScale::dp(4);
+    const QPointF outer(c.x() + rTick * qSin(rad), c.y() - rTick * qCos(rad));
+    const QPointF inner(c.x() + (rTick - len) * qSin(rad),
+                        c.y() - (rTick - len) * qCos(rad));
+    p.setPen(QPen(tickCol, major ? UiScale::dp(1.4) : UiScale::dp(1),
+                  Qt::SolidLine, Qt::RoundCap));
+    p.drawLine(outer, inner);
+  }
+
+  // --- track + value arc ---------------------------------------------------
   const int sw = UiScale::dp(6);
-  const QRectF r = QRectF(rect()).adjusted(sw / 2.0 + 1, sw / 2.0 + 1,
-                                          -sw / 2.0 - 1, -sw / 2.0 - 1);
+  const QRectF arcRect(c.x() - rArc, c.y() - rArc, 2 * rArc, 2 * rArc);
   QColor track = DashParts::trackFill();
   track.setAlpha(qMax(track.alpha(), 40));
   p.setPen(QPen(track, sw, Qt::SolidLine, Qt::FlatCap));
   p.setBrush(Qt::NoBrush);
-  p.drawEllipse(r);
-  const QColor arc = m_arc.isValid() ? m_arc : DashParts::accent();
-  double frac = m_fraction;
-  if (m_adjustable && m_previewMin > 0)
-    frac = m_previewMin / 90.0;
+  p.drawEllipse(arcRect);
+  const double frac = qBound(0.0, m_valueMin / 60.0, 1.0);
   if (frac > 0.001) {
-    p.setPen(QPen(arc, sw, Qt::SolidLine, Qt::RoundCap));
-    p.drawArc(r, 90 * 16, -qRound(frac * 360 * 16));
+    p.setPen(QPen(acc, sw, Qt::SolidLine, Qt::RoundCap));
+    p.drawArc(arcRect, 90 * 16, -qRound(frac * 360 * 16));
   }
-  // Adjustable hint: faint full-circle outline in the arc color.
-  if (m_adjustable) {
-    QColor hint = arc;
-    hint.setAlpha(60);
-    p.setPen(QPen(hint, 1, Qt::DashLine));
-    p.drawEllipse(r.adjusted(-UiScale::dp(4), -UiScale::dp(4),
-                             UiScale::dp(4), UiScale::dp(4)));
+
+  // --- knob handle at the arc end ------------------------------------------
+  const qreal ang = qDegreesToRadians(frac * 360.0);
+  const QPointF hp(c.x() + rArc * qSin(ang), c.y() - rArc * qCos(ang));
+  const qreal hr = UiScale::dp(8) * m_handleScale;
+  QColor hFill = BlopTheme::instance().isDark() ? QColor(0x26, 0x26, 0x26)
+                                              : QColor(Qt::white);
+  p.setPen(QPen(acc, UiScale::dp(2)));
+  p.setBrush(hFill);
+  p.drawEllipse(hp, hr, hr);
+  p.setPen(Qt::NoPen);
+  p.setBrush(acc);
+  p.drawEllipse(hp, UiScale::dp(2), UiScale::dp(2));
+
+  // --- center: time + phase -------------------------------------------------
+  QFont tf = font();
+  tf.setPixelSize(26);
+  tf.setWeight(QFont::Bold);
+  tf.setLetterSpacing(QFont::AbsoluteSpacing, -0.6);
+  p.setFont(tf);
+  p.setPen(DashParts::ink());
+  const QFontMetrics tm(tf);
+  const qreal cy = c.y() - (m_phase.isEmpty() ? tm.height() / 2.0 : tm.height() * 0.42);
+  p.drawText(QRectF(0, cy, width(), tm.height()), Qt::AlignHCenter, m_time);
+  if (!m_phase.isEmpty()) {
+    QFont pf = font();
+    pf.setPixelSize(11);
+    pf.setWeight(QFont::Medium);
+    p.setFont(pf);
+    p.setPen(DashParts::muted());
+    p.drawText(QRectF(0, cy + tm.height() + UiScale::dp(1), width(),
+                      QFontMetrics(pf).height()),
+               Qt::AlignHCenter, m_phase);
   }
-  QFont f = font();
-  f.setPixelSize(22);
-  f.setWeight(QFont::Bold);
-  f.setLetterSpacing(QFont::AbsoluteSpacing, -0.6);
-  p.setFont(f);
-  p.setPen(QPen(DashParts::ink(), 1));
-  p.drawText(rect(), Qt::AlignCenter, m_text);
 }
 
 // -------------------------------------------------------------- MonthGrid ---

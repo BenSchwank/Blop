@@ -389,7 +389,7 @@ void FocusTimerService::creditWorkMinutes() {
 // ---------------------------------------------------------------- setters
 
 void FocusTimerService::setWorkMin(int min) {
-  m_workMin = qBound(1, min, 120);
+  m_workMin = qBound(1, min, 180);
   if (!m_started && m_phase == Phase::Work)
     m_remainingSecs = durationSecs();
   save();
@@ -426,7 +426,7 @@ void FocusTimerService::setSound(bool on) {
 }
 
 void FocusTimerService::setCurrentPhaseMin(int min) {
-  min = qBound(1, min, 90);
+  min = qBound(1, min, 180);
   switch (m_phase) {
   case Phase::Work:
     m_workMin = min;
