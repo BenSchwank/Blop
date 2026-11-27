@@ -545,7 +545,7 @@ void CalendarDayView::applyOverlaySheet() {
                       "  color: %3; background: %4;"
                       "}")
                       .arg(fill,
-                           dark ? QStringLiteral("#12141A")
+                           dark ? QStringLiteral("#131313")
                                 : QStringLiteral("#E5E7EB"),
                            dark ? QStringLiteral("#F3F4F6")
                                 : QStringLiteral("#111827"),

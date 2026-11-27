@@ -119,7 +119,6 @@ private:
   bool m_phone{false};
   bool m_besideRail{false};
   bool m_editMode{false};
-  int m_rowUnitStretch{0}; // >0: rows stretched to fill the viewport height
 
   Gesture m_gesture{Gesture::None};
   DashWidget *m_dragWidget{nullptr};

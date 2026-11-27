@@ -298,9 +298,9 @@ QVector<DashboardWidgetSpec> DashboardLayoutStore::defaults() {
   return {
       make(QStringLiteral("intro"), 0, 0, 0, DashSizeClass::Title),
       make(QStringLiteral("today"), 1, 1, 0, DashSizeClass::M4),
-      make(QStringLiteral("recent"), 2, 1, 6, DashSizeClass::M),
-      make(QStringLiteral("focus"), 3, 3, 6, DashSizeClass::S),
-      make(QStringLiteral("study"), 4, 3, 9, DashSizeClass::S),
+      make(QStringLiteral("recent"), 2, 1, 6, DashSizeClass::Tall),
+      make(QStringLiteral("focus"), 3, 4, 6, DashSizeClass::S),
+      make(QStringLiteral("study"), 4, 4, 9, DashSizeClass::S),
       hidden(QStringLiteral("stats")),
       hidden(QStringLiteral("calendar")),
       hidden(QStringLiteral("todos")),

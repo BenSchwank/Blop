@@ -30,7 +30,7 @@
 namespace DashParts {
 
 QColor cardFill() {
-  return BlopTheme::instance().isDark() ? QColor(0x2B, 0x30, 0x3A)
+  return BlopTheme::instance().isDark() ? QColor(0x26, 0x26, 0x26)
                                         : QColor(0xFF, 0xFF, 0xFF);
 }
 QString cardFillCss() { return cardFill().name(QColor::HexRgb); }
@@ -357,8 +357,8 @@ void RecentCard::mouseReleaseEvent(QMouseEvent *event) {
 
 NoteHero::NoteHero(const QString &path, QWidget *parent)
     : QWidget(parent), m_path(path) {
-  setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-  setMinimumHeight(UiScale::dp(72));
+  setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  setFixedHeight(UiScale::dp(86));
 }
 
 void NoteHero::paintEvent(QPaintEvent *) {
@@ -387,9 +387,9 @@ NoteCard::NoteCard(const QString &path, QWidget *parent)
 
   const QFileInfo fi(path);
   auto *lay = new QVBoxLayout(this);
-  const int m = UiScale::dp(10);
+  const int m = UiScale::dp(8);
   lay->setContentsMargins(m, m, m, m);
-  lay->setSpacing(UiScale::dp(6));
+  lay->setSpacing(UiScale::dp(5));
 
   lay->addWidget(new NoteHero(path, this), 1);
 
@@ -417,6 +417,7 @@ NoteCard::NoteCard(const QString &path, QWidget *parent)
       QStringLiteral("color: %1; font-size: 11px; background: transparent;")
           .arg(DashParts::mutedCss()));
   lay->addWidget(meta, 0);
+  lay->addStretch(1);
 }
 
 void NoteCard::mouseReleaseEvent(QMouseEvent *event) {
@@ -468,7 +469,7 @@ void WeekStrip::paintEvent(QPaintEvent *) {
   const int circleD = UiScale::dp(34);
   const QColor accent = DashParts::accent();
   const QColor onAccent =
-      BlopTheme::instance().isDark() ? QColor(0x12, 0x14, 0x1A) : Qt::white;
+      BlopTheme::instance().isDark() ? QColor(0x13, 0x13, 0x13) : Qt::white;
 
   QFont dayFont = font();
   dayFont.setPixelSize(11);

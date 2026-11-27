@@ -76,17 +76,17 @@ QColor paperPrimaryLight() { return QColor(0xEF, 0xF6, 0xFF); }
 QColor paperHover() { return QColor(0xEB, 0xEB, 0xEB); }
 QColor lightModalBackdrop() { return QColor(15, 23, 42, 102); } // 0.4 alpha
 // Dark shell: black sidebar, quieter library desk, elevated note cards.
-QColor obsidianBg() { return QColor(0x23, 0x25, 0x2A); }
-QColor obsidianDesk() { return QColor(0x1A, 0x19, 0x16); }
-QColor obsidianNav() { return QColor(0x1A, 0x19, 0x16); }
+QColor obsidianBg() { return QColor(0x20, 0x20, 0x20); }
+QColor obsidianDesk() { return QColor(0x18, 0x18, 0x18); }
+QColor obsidianNav() { return QColor(0x18, 0x18, 0x18); }
 QColor obsidianText() { return QColor(0xF4, 0xF5, 0xF7); }
-QColor obsidianSheet() { return QColor(0x35, 0x38, 0x40); }
-QColor obsidianContent() { return QColor(0x23, 0x25, 0x2A); }
+QColor obsidianSheet() { return QColor(0x2E, 0x2E, 0x2E); }
+QColor obsidianContent() { return QColor(0x20, 0x20, 0x20); }
 
 QColor libraryTitleBar() {
   // Neutral charcoal chrome (no blue cast) — matches NoteChrome toolbar step.
-  return BlopTheme::instance().isDark() ? QColor(0x12, 0x14, 0x1A)
-                                        : QColor(0x1A, 0x1C, 0x1E);
+  return BlopTheme::instance().isDark() ? QColor(0x13, 0x13, 0x13)
+                                        : QColor(0x1B, 0x1B, 0x1B);
 }
 QColor libraryIconRail() {
   // Thin left rail: same paint as the title bar (one continuous chrome band).
@@ -94,12 +94,12 @@ QColor libraryIconRail() {
 }
 QColor librarySidebar() {
   // One step above the rail — same hue family, slightly lifted.
-  return BlopTheme::instance().isDark() ? QColor(0x1C, 0x1F, 0x28)
+  return BlopTheme::instance().isDark() ? QColor(0x1C, 0x1C, 0x1C)
                                         : QColor(0xF0, 0xF0, 0xF0);
 }
 QColor libraryMain() {
   // Desk / library grid — quieter step under note paper, still neutral.
-  return BlopTheme::instance().isDark() ? QColor(0x24, 0x28, 0x30)
+  return BlopTheme::instance().isDark() ? QColor(0x1F, 0x1F, 0x1F)
                                         : QColor(0xFF, 0xFF, 0xFF);
 }
 

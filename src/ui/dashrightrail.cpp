@@ -116,11 +116,11 @@ QString actionBtnQss() {
              "}"
              "QPushButton:hover { background: %5; }")
       .arg(railInk(),
-           dark ? QStringLiteral("#1C2028") : QStringLiteral("#FFFFFF"),
+           dark ? QStringLiteral("#1E1E1E") : QStringLiteral("#FFFFFF"),
            dark ? QStringLiteral("rgba(255,255,255,0.12)")
                 : QStringLiteral("#E5E7EB"),
            QString::number(UiScale::dp(30)),
-           dark ? QStringLiteral("#262B34") : QStringLiteral("#F9FAFB"));
+           dark ? QStringLiteral("#282828") : QStringLiteral("#F9FAFB"));
 }
 
 QString rowBtnQss() {
@@ -331,7 +331,7 @@ void DashRightRail::paintEvent(QPaintEvent *event) {
   const bool dark = BlopTheme::instance().isDark();
   p.setRenderHint(QPainter::Antialiasing, true);
   p.setPen(QPen(dark ? QColor(255, 255, 255, 15) : QColor(15, 23, 42, 20), 1));
-  p.setBrush(dark ? QColor(0x2B, 0x30, 0x3A) : QColor(0xFF, 0xFF, 0xFF));
+  p.setBrush(dark ? QColor(0x26, 0x26, 0x26) : QColor(0xFF, 0xFF, 0xFF));
   p.drawRoundedRect(rect().adjusted(i, i, -i, -i), UiScale::dp(16),
                     UiScale::dp(16));
 #endif
@@ -469,14 +469,18 @@ void DashRightRail::applyChrome() {
     if (m_editMode) {
       m_btnCustomize->setStyleSheet(QStringLiteral(
           "QPushButton {"
-          "  color: #FFFFFF; background: #2563EB; border: none;"
+          "  color: #FFFFFF; background: %3; border: none;"
           "  border-radius: 6px; padding: 0 12px;"
           "  font-size: 12px; font-weight: 600;"
           "  min-width: %1px; min-height: %2px; max-height: %2px;"
           "}"
-          "QPushButton:hover { background: #1D4ED8; }")
+          "QPushButton:hover { background: %4; }")
                                         .arg(UiScale::dp(72))
-                                        .arg(UiScale::dp(32)));
+                                        .arg(UiScale::dp(32))
+                                        .arg(BlopTheme::accentPrimary().name(
+                                            QColor::HexRgb))
+                                        .arg(BlopTheme::accentHover().name(
+                                            QColor::HexRgb)));
     } else {
       const bool dark = BlopTheme::instance().isDark();
       m_btnCustomize->setStyleSheet(QStringLiteral(
@@ -488,12 +492,12 @@ void DashRightRail::applyChrome() {
           "}"
           "QPushButton:hover { background: %4; }")
                                         .arg(railInk(),
-                                             dark ? QStringLiteral("#1C2028")
+                                             dark ? QStringLiteral("#1E1E1E")
                                                   : QStringLiteral("#FFFFFF"),
                                              dark ? QStringLiteral(
                                                         "rgba(255,255,255,0.12)")
                                                   : QStringLiteral("#E5E7EB"),
-                                             dark ? QStringLiteral("#262B34")
+                                             dark ? QStringLiteral("#282828")
                                                   : QStringLiteral("#F9FAFB"))
                                         .arg(UiScale::dp(72))
                                         .arg(UiScale::dp(32)));
@@ -519,7 +523,7 @@ void DashRightRail::applyChrome() {
                                            : QStringLiteral("#E5E7EB"))
                                  .arg(UiScale::dp(72))
                                  .arg(UiScale::dp(32))
-                                 .arg(dark ? QStringLiteral("#262B34")
+                                 .arg(dark ? QStringLiteral("#282828")
                                            : QStringLiteral("#F9FAFB"),
                                       dark ? QStringLiteral("#6B7280")
                                            : QStringLiteral("#9CA3AF")));
@@ -546,9 +550,13 @@ void DashRightRail::applyChrome() {
         "  min-height: %1px; max-height: %1px;"
         "}"
         "QPushButton:hover {"
-        "  border-color: #3B82F6; color: #2563EB; background: #EFF6FF;"
+        "  border-color: %2; color: %2; background: %3;"
         "}")
-                                .arg(UiScale::dp(40)));
+                                .arg(UiScale::dp(40))
+                                .arg(BlopTheme::accentPrimary().name(
+                                    QColor::HexRgb))
+                                .arg(BlopTheme::accentSubtle().name(
+                                    QColor::HexArgb)));
   } else {
     m_btnAdd->setStyleSheet(BlopTheme::tertiaryButtonQss());
   }

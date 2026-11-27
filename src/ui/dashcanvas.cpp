@@ -346,12 +346,10 @@ void DashCanvas::removeBanner(const QString &id) {
   emit specsChanged(m_specs);
 }
 
-int DashCanvas::rowUnit() const { return UiScale::dp(92); }
+int DashCanvas::rowUnit() const { return UiScale::dp(72); }
 
-int DashCanvas::effRowUnit() const {
-  return m_rowUnitStretch > 0 ? m_rowUnitStretch : rowUnit();
-}
-int DashCanvas::hGap() const { return UiScale::dp(m_phone ? 10 : 12); }
+int DashCanvas::effRowUnit() const { return rowUnit(); }
+int DashCanvas::hGap() const { return UiScale::dp(m_phone ? 10 : 10); }
 int DashCanvas::vGap() const { return UiScale::dp(m_phone ? 8 : 8); }
 
 QMargins DashCanvas::boardMargins() const {
@@ -447,27 +445,6 @@ void DashCanvas::layoutPhoneStack() {
 }
 
 void DashCanvas::layoutDesktopGrid() {
-  // Fill the viewport: when the whole board fits, stretch the row unit so the
-  // last row reaches the bottom edge instead of leaving dead desk space.
-  m_rowUnitStretch = 0;
-  if (!m_editMode) {
-    int maxEnd = 0;
-    for (const auto &s : m_specs) {
-      if (!s.visible)
-        continue;
-      maxEnd =
-          qMax(maxEnd, s.row + DashboardLayoutStore::rowSpanFor(s.sizeClass));
-    }
-    const int avail = parentWidget() ? parentWidget()->height() : height();
-    if (maxEnd > 0 && avail > 0) {
-      const QMargins mg = boardMargins();
-      const int fit =
-          (avail - mg.top() - mg.bottom() - (maxEnd - 1) * vGap()) / maxEnd;
-      if (fit > rowUnit())
-        m_rowUnitStretch = fit;
-    }
-  }
-
   // Intro sizes to content. Positive slack = reclaim empty Title space;
   // negative slack = grow past Title and push cards down (no clipped greeting).
   int introRow = -1;

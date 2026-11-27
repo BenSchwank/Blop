@@ -71,7 +71,7 @@ QColor withAlpha(QColor c, int a) {
 }
 
 QString checkBoxQss() {
-  const int s = UiScale::dp(16);
+  const int s = UiScale::dp(14);
   const int r = UiScale::dp(4);
   return QStringLiteral(
              "QCheckBox { spacing: %1px; background: transparent; }"
@@ -95,7 +95,7 @@ QLabel *makeMutedLine(const QString &text, QWidget *parent) {
   auto *l = new QLabel(text, parent);
   l->setWordWrap(true);
   l->setStyleSheet(QStringLiteral(
-                       "color: %1; font-size: 13px; font-weight: 400;"
+                       "color: %1; font-size: 12px; font-weight: 400;"
                        "background: transparent;")
                        .arg(muted()));
   return l;
@@ -134,7 +134,7 @@ void addHairline(QVBoxLayout *lay, QWidget *parent) {
 QString quietLinkQss() {
   return QStringLiteral(
              "QPushButton {"
-             "  color: %1; font-size: 13px; font-weight: 450;"
+             "  color: %1; font-size: 12px; font-weight: 450;"
              "  background: transparent; border: none;"
              "  text-align: left; padding: 2px 0;"
              "}"
@@ -165,7 +165,7 @@ class DashCornerGrip : public QWidget {
     const bool hot =
         underMouse() || (parentWidget() && parentWidget()->underMouse());
     const bool dark = BlopTheme::instance().isDark();
-    const QColor c = hot ? QColor(QStringLiteral("#3B82F6"))
+    const QColor c = hot ? BlopTheme::accentPrimary()
                          : (dark ? QColor(255, 255, 255, 90)
                                  : QColor(17, 24, 39, 70));
     p.setPen(QPen(c, 1.35, Qt::SolidLine, Qt::RoundCap));
@@ -186,8 +186,8 @@ DashWidget::DashWidget(const QString &id, QWidget *parent)
   setProperty("dashBlockId", id);
 
   m_root = new QVBoxLayout(this);
-  m_root->setContentsMargins(UiScale::dp(20), UiScale::dp(16), UiScale::dp(20),
-                             UiScale::dp(16));
+  m_root->setContentsMargins(UiScale::dp(14), UiScale::dp(12), UiScale::dp(14),
+                             UiScale::dp(12));
   m_root->setSpacing(UiScale::dp(8));
 
   m_header = new QWidget(this);
@@ -362,13 +362,13 @@ void DashWidget::applyChrome() {
 
   QString bg = QStringLiteral("transparent");
   if (m_lifted) {
-    bg = BlopTheme::instance().isDark() ? QStringLiteral("#303440")
+    bg = BlopTheme::instance().isDark() ? QStringLiteral("#2C2C2C")
                                         : QStringLiteral("#FFFFFF");
   } else if (!chromeless && m_bgEnabled) {
     if (!m_bgColor.isEmpty())
       bg = m_bgColor;
     else if (BlopTheme::instance().isDark())
-      bg = QStringLiteral("#1E222B");
+      bg = QStringLiteral("#262626");
     else
       bg = QStringLiteral("#FFFFFF");
   }
@@ -382,7 +382,7 @@ void DashWidget::applyChrome() {
                            m_bgColor.isEmpty();
   if (defaultCard) {
     const bool dark = BlopTheme::instance().isDark();
-    bg = dark ? QStringLiteral("#2B303A") : QStringLiteral("#FFFFFF");
+    bg = dark ? QStringLiteral("#262626") : QStringLiteral("#FFFFFF");
     if (!m_editMode)
       hoverBorder = dark ? QStringLiteral("rgba(255,255,255,0.12)")
                          : QStringLiteral("rgba(15,23,42,0.14)");
@@ -413,8 +413,8 @@ void DashWidget::applyChrome() {
                               .arg(m_editMode ? editInk : muted()));
   }
   if (m_title) {
-    // In-tile title: ink-colored, 14px/650 (Mosaik tiles read as cards).
-    const int titlePx = compact ? 13 : 14;
+    // In-tile title: ink-colored, 13px/650 (Mosaik tiles read as cards).
+    const int titlePx = 13;
     m_title->setStyleSheet(
         QStringLiteral("color: %1; font-size: %2px; font-weight: 650;"
                        "letter-spacing: 0.15px; background: transparent;")
@@ -428,16 +428,16 @@ void DashWidget::applyChrome() {
       m_root->setSpacing(0);
     } else if (intro && !m_editMode) {
       // Breathe under the cover — greeting descenders + CTA chips need room.
-      m_root->setContentsMargins(UiScale::dp(4), UiScale::dp(10),
-                                 UiScale::dp(4), UiScale::dp(12));
+      m_root->setContentsMargins(UiScale::dp(4), UiScale::dp(8),
+                                 UiScale::dp(4), UiScale::dp(10));
       m_root->setSpacing(UiScale::dp(4));
     } else if (compact) {
-      m_root->setContentsMargins(UiScale::dp(12), UiScale::dp(10),
-                                 UiScale::dp(12), UiScale::dp(10));
+      m_root->setContentsMargins(UiScale::dp(10), UiScale::dp(8),
+                                 UiScale::dp(10), UiScale::dp(8));
       m_root->setSpacing(UiScale::dp(6));
     } else {
-      m_root->setContentsMargins(UiScale::dp(16), UiScale::dp(14),
-                                 UiScale::dp(16), UiScale::dp(14));
+      m_root->setContentsMargins(UiScale::dp(14), UiScale::dp(12),
+                                 UiScale::dp(14), UiScale::dp(12));
       m_root->setSpacing(UiScale::dp(8));
     }
   }
@@ -566,7 +566,7 @@ void DashWidget::setSizeClass(DashSizeClass sizeClass) {
   applyChrome();
 }
 
-int DashWidget::cardRadiusDp() { return 20; }
+int DashWidget::cardRadiusDp() { return 14; }
 
 void DashWidget::layoutResizeHandle() {
   if (!m_resizeHandle)
@@ -886,7 +886,7 @@ QWidget *DashWidget::buildIntro() {
   auto *helloLbl = new QLabel(hello, top);
   helloLbl->setWordWrap(false);
   QFont helloFont = helloLbl->font();
-  helloFont.setPixelSize(24);
+  helloFont.setPixelSize(20);
   helloFont.setWeight(QFont::Bold);
   helloFont.setLetterSpacing(QFont::AbsoluteSpacing, -0.4);
   helloLbl->setFont(helloFont);
@@ -936,7 +936,7 @@ QWidget *DashWidget::buildIntro() {
   meta->setWordWrap(true);
   meta->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
   QFont metaFont = meta->font();
-  metaFont.setPixelSize(13);
+  metaFont.setPixelSize(12);
   metaFont.setWeight(QFont::Medium);
   meta->setFont(metaFont);
   meta->setStyleSheet(
@@ -959,7 +959,7 @@ QWidget *DashWidget::buildIntro() {
   capture->setStyleSheet(QStringLiteral(
       "QLineEdit {"
       "  color: %1; background: %2; border: 1px solid %3;"
-      "  border-radius: %4px; padding: 8px 12px; font-size: 13px;"
+      "  border-radius: %4px; padding: 4px 12px; font-size: 13px;"
       "}"
       "QLineEdit:focus { border: 1px solid %5; }")
                              .arg(ink(),
@@ -971,6 +971,7 @@ QWidget *DashWidget::buildIntro() {
                                       : QStringLiteral("rgba(15,23,42,0.12)"),
                                   QString::number(capRad),
                                   BlopTheme::accentPrimary().name(QColor::HexRgb)));
+  capture->setFixedHeight(UiScale::dp(32));
   connect(capture, &QLineEdit::returnPressed, this, [this, capture]() {
     const QString t = capture->text().trimmed();
     if (t.isEmpty())
@@ -984,15 +985,15 @@ QWidget *DashWidget::buildIntro() {
   const QColor accC = BlopTheme::accentPrimary();
   auto *newNote = new QPushButton(QStringLiteral("Neue Notiz"), row);
   newNote->setCursor(Qt::PointingHandCursor);
-  newNote->setMinimumHeight(UiScale::dp(36));
+  newNote->setFixedHeight(UiScale::dp(28));
   newNote->setStyleSheet(QStringLiteral(
       "QPushButton {"
       "  color: #FFFFFF; background: %1; border: none; border-radius: %2px;"
-      "  padding: 8px 16px; font-size: 13px; font-weight: 600;"
+      "  padding: 0 12px; font-size: 12px; font-weight: 600;"
       "}"
       "QPushButton:hover { background: %3; }")
                              .arg(accC.name(QColor::HexRgb))
-                             .arg(UiScale::dp(10))
+                             .arg(UiScale::dp(8))
                              .arg(BlopTheme::accentHover().name(QColor::HexRgb)));
   connect(newNote, &QPushButton::clicked, this,
           &DashWidget::newNoteRequested);
@@ -1350,7 +1351,7 @@ QWidget *DashWidget::buildToday() {
   for (const auto &ev : events) {
     auto *row = new QWidget(body);
     auto *rl = new QHBoxLayout(row);
-    rl->setContentsMargins(0, UiScale::dp(5), 0, UiScale::dp(5));
+    rl->setContentsMargins(0, UiScale::dp(6), 0, UiScale::dp(6));
     rl->setSpacing(UiScale::dp(12));
     QString timeStr;
     if (ev.allDay)
@@ -1428,7 +1429,7 @@ QWidget *DashWidget::buildToday() {
       break;
     auto *row = new QWidget(body);
     auto *rl = new QHBoxLayout(row);
-    rl->setContentsMargins(0, UiScale::dp(4), 0, UiScale::dp(4));
+    rl->setContentsMargins(0, UiScale::dp(6), 0, UiScale::dp(6));
     rl->setSpacing(UiScale::dp(8));
     auto *cb = new QCheckBox(row);
     cb->setStyleSheet(checkBoxQss());
@@ -1572,7 +1573,7 @@ QWidget *DashWidget::buildFocus() {
                          body);
   lbl->setObjectName(QStringLiteral("DashFocusLabel"));
   QFont tf = lbl->font();
-  tf.setPixelSize(30);
+  tf.setPixelSize(24);
   tf.setWeight(QFont::Bold);
   tf.setLetterSpacing(QFont::AbsoluteSpacing, -1.0);
   lbl->setFont(tf);
@@ -1595,10 +1596,11 @@ QWidget *DashWidget::buildFocus() {
   auto *toggle = new QPushButton(
       m_focusRunning ? QStringLiteral("Pause") : QStringLiteral("Start"), row);
   toggle->setCursor(Qt::PointingHandCursor);
+  toggle->setFixedHeight(UiScale::dp(28));
   toggle->setStyleSheet(QStringLiteral(
       "QPushButton {"
       "  color: #FFFFFF; background: %1; border: none; border-radius: 8px;"
-      "  padding: 7px 16px; font-size: 12px; font-weight: 650;"
+      "  padding: 0 12px; font-size: 12px; font-weight: 600;"
       "}"
       "QPushButton:hover { background: %2; }")
                             .arg(accC.name(QColor::HexRgb))
@@ -1655,7 +1657,7 @@ QWidget *DashWidget::buildStudy() {
 
   auto *title = new QLabel(QStringLiteral("Study öffnen"), body);
   title->setStyleSheet(QStringLiteral(
-      "color: %1; font-size: 14px; font-weight: 650; background: transparent;")
+      "color: %1; font-size: 13px; font-weight: 650; background: transparent;")
                            .arg(ink()));
   lay->addWidget(title);
 
@@ -1670,10 +1672,11 @@ QWidget *DashWidget::buildStudy() {
   const bool dark = BlopTheme::instance().isDark();
   auto *open = new QPushButton(QStringLiteral("Öffnen"), body);
   open->setCursor(Qt::PointingHandCursor);
+  open->setFixedHeight(UiScale::dp(28));
   open->setStyleSheet(QStringLiteral(
       "QPushButton {"
       "  color: %1; background: %2; border: 1px solid %3; border-radius: 8px;"
-      "  padding: 7px 16px; font-size: 12px; font-weight: 650;"
+      "  padding: 0 12px; font-size: 12px; font-weight: 600;"
       "}"
       "QPushButton:hover { background: %4; }")
                           .arg(ink(),

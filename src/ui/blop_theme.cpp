@@ -92,7 +92,7 @@ void applyTooltipStyle() {
     qApp->setStyleSheet(next);
   QPalette pal = qApp->palette();
   pal.setColor(QPalette::ToolTipBase,
-               dark ? QColor(0x1E, 0x29, 0x3B) : QColor(0xFF, 0xFF, 0xFF));
+               dark ? QColor(0x29, 0x29, 0x29) : QColor(0xFF, 0xFF, 0xFF));
   pal.setColor(QPalette::ToolTipText,
                dark ? QColor(0xF8, 0xFA, 0xFC) : QColor(0x11, 0x18, 0x27));
   qApp->setPalette(pal);
@@ -103,13 +103,13 @@ void BlopTheme::install() {
     return;
   m_installed = true;
   QSettings s(kSettingsOrg, kSettingsApp);
-  // First launch defaults to Dark + Blue. These are defaults only — an
+  // First launch defaults to Dark + Purple. These are defaults only — an
   // explicit user choice under the keys below must always win. Do not call
   // setMode() at startup; that would overwrite the saved choice.
   m_followSystem = s.value(kKeyFollowSystem, false).toBool();
   m_mode = modeFromKey(s.value(kKeyMode, QStringLiteral("dark")).toString());
   m_accent =
-      accentFromKey(s.value(kKeyAccent, QStringLiteral("blue")).toString());
+      accentFromKey(s.value(kKeyAccent, QStringLiteral("purple")).toString());
   if (m_followSystem)
     applySystemModeIfFollowing();
   // Push the initial palette into UIStyles so existing callers (~42 sites)
@@ -231,24 +231,24 @@ BlopTheme::Accent BlopTheme::accentFromKey(const QString &k) {
 
 QColor BlopTheme::surfaceBackground() {
   // Light: Obsidian-like #FAFAFA (no purple wash). Dark: never pure black.
-  return instance().isDark() ? QColor(0x1A, 0x19, 0x16) : QColor(0xFA, 0xFA, 0xFA);
+  return instance().isDark() ? QColor(0x18, 0x18, 0x18) : QColor(0xFA, 0xFA, 0xFA);
 }
 
 QColor BlopTheme::surfaceBase() {
-  return instance().isDark() ? QColor(0x23, 0x25, 0x2A) : QColor(0xFF, 0xFF, 0xFF);
+  return instance().isDark() ? QColor(0x20, 0x20, 0x20) : QColor(0xFF, 0xFF, 0xFF);
 }
 
 QColor BlopTheme::surfaceElevated() {
   // Note cards: float above the library desk.
-  return instance().isDark() ? QColor(0x35, 0x38, 0x40) : QColor(0xFF, 0xFF, 0xFF);
+  return instance().isDark() ? QColor(0x2E, 0x2E, 0x2E) : QColor(0xFF, 0xFF, 0xFF);
 }
 
 QColor BlopTheme::surfaceMuted() {
-  return instance().isDark() ? QColor(0x42, 0x46, 0x50) : QColor(0xEB, 0xEB, 0xEB);
+  return instance().isDark() ? QColor(0x44, 0x44, 0x44) : QColor(0xEB, 0xEB, 0xEB);
 }
 
 QColor BlopTheme::surfaceInverse() {
-  return instance().isDark() ? QColor(0xFA, 0xFA, 0xFA) : QColor(0x1A, 0x19, 0x16);
+  return instance().isDark() ? QColor(0xFA, 0xFA, 0xFA) : QColor(0x18, 0x18, 0x18);
 }
 
 QColor BlopTheme::textPrimary() {
@@ -256,11 +256,11 @@ QColor BlopTheme::textPrimary() {
 }
 
 QColor BlopTheme::textSecondary() {
-  return instance().isDark() ? QColor(0xA7, 0xAD, 0xB6) : QColor(0x6B, 0x6B, 0x6B);
+  return instance().isDark() ? QColor(0xAB, 0xAB, 0xAB) : QColor(0x6B, 0x6B, 0x6B);
 }
 
 QColor BlopTheme::textTertiary() {
-  return instance().isDark() ? QColor(0x7D, 0x83, 0x8C) : QColor(0x8A, 0x8A, 0x8A);
+  return instance().isDark() ? QColor(0x85, 0x85, 0x85) : QColor(0x8A, 0x8A, 0x8A);
 }
 
 QColor BlopTheme::textOnAccent() { return QColor(0xFF, 0xFF, 0xFF); }
@@ -307,30 +307,30 @@ QColor BlopTheme::accentBorder() {
 }
 
 QColor BlopTheme::borderDefault() {
-  // Dark: cool white ~16% — card hairline, same job as light #E4E7EE.
-  return instance().isDark() ? QColor(244, 245, 247, 41)
-                             : QColor(26, 23, 38, 31);
+  // Dark: neutral white ~16% — card hairline, same job as light #E4E7EE.
+  return instance().isDark() ? QColor(245, 245, 245, 41)
+                             : QColor(24, 24, 24, 31);
 }
 
 QColor BlopTheme::borderSubtle() {
-  // Dark: cool white ~14% — soft card hairline over desk.
-  return instance().isDark() ? QColor(244, 245, 247, 36)
-                             : QColor(26, 23, 38, 18);
+  // Dark: neutral white ~14% — soft card hairline over desk.
+  return instance().isDark() ? QColor(245, 245, 245, 36)
+                             : QColor(24, 24, 24, 18);
 }
 
 QColor BlopTheme::borderStrong() {
   return instance().isDark() ? QColor(255, 255, 255, 64)
-                             : QColor(26, 23, 38, 64);
+                             : QColor(24, 24, 24, 64);
 }
 
 QColor BlopTheme::shadowColor() {
-  return instance().isDark() ? QColor(0, 0, 0, 180) : QColor(26, 23, 38, 64);
+  return instance().isDark() ? QColor(0, 0, 0, 180) : QColor(24, 24, 24, 64);
 }
 
 QColor BlopTheme::scrimColor() {
-  // Light: --backdrop rgba(15,23,42,0.4). Dark: ~45% black veil.
+  // Light: --backdrop rgba(15,15,15,0.4). Dark: ~45% black veil.
   return instance().isDark() ? QColor(0, 0, 0, 115)
-                             : QColor(15, 23, 42, 102);
+                             : QColor(15, 15, 15, 102);
 }
 
 // =====================================================================
