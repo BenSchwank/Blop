@@ -2327,7 +2327,7 @@ Analysiere das Material und erstelle die Deep-Learning-Session:
             model_answer = (answer or "").strip()
             expl = (explanation or "").strip()
 
-            grade_prompt = f"""Du bewertest eine Schüler-Zeichnung / Skizze / Foto eines Diagramms (z. B. Programmablaufplan, Flussdiagramm, Struktur).
+            grade_prompt = f"""Du bewertest eine Schüler-Antwort als BILD: Handschrift, Skizze, Diagramm oder Foto einer handgeschriebenen/gezeichneten Lösung.
 
 AUFGABE:
 {q}
@@ -2340,8 +2340,16 @@ RUBRIK (jedes Kriterium prüfen):
 
 {("Zusatz-Erklärung für dich: " + expl) if expl else ""}
 
+STRIKTE REGELN — unbedingt einhalten:
+1. Das Bild MUSS eine erkennbare fachliche Antwort zur AUFGABE enthalten (lesbare Handschrift, Formeln, Code, Diagramm, Stichpunkte zur Frage).
+2. Zeigt das Bild etwas anderes (Tier, Hund, Katze, Person, Landschaft, Meme, Deko, leeres Blatt, unleserlicher Klecks, Screenshot ohne Antworttext) → contains_answer=false, score=0, correct=false.
+3. Rate NIEMALS den Inhalt und erfinde KEINE gelesene Antwort. Wenn du die Lösung nicht klar erkennst → score 0 (oder höchstens 1 bei teilweise lesbar).
+4. Vergleiche NUR das, was im Bild wirklich steht, mit Muster/Rubrik. Die Musterlösung im Prompt ist KEINE Schülerantwort.
+5. Sei streng: bei Zweifel immer den niedrigeren Score wählen. Volle Punktzahl nur bei klar erkennbarer, inhaltlich passender Antwort.
+
 Antworte NUR mit gültigem JSON (kein Markdown):
 {{
+  "contains_answer": false,
   "score": 0,
   "correct": false,
   "feedback": "kurze Begründung auf Deutsch (1–3 Sätze)",
@@ -2349,11 +2357,13 @@ Antworte NUR mit gültigem JSON (kein Markdown):
 }}
 
 Bewertung:
-- score 2 = ausreichend richtig für „bestanden“ (Kern der Rubrik erkennbar, auch wenn unsauber gezeichnet)
-- score 1 = teilweise (wichtige Teile fehlen oder falsch)
-- score 0 = falsch / unleserlich / nicht zur Aufgabe
-- correct = true nur wenn score == 2
-- matched_rubric: nur Kriterien, die klar erfüllt sind
+- contains_answer = true NUR wenn im Bild klar eine fachliche Antwort zur Aufgabe erkennbar ist
+- wenn contains_answer false → score MUSS 0 und correct false
+- score 2 = ausreichend richtig für „bestanden“ (Kern der Rubrik im Bild erkennbar, auch wenn unsauber)
+- score 1 = teilweise (wichtige Teile fehlen, falsch oder kaum lesbar)
+- score 0 = falsch / unleserlich / irrelevant / nicht zur Aufgabe
+- correct = true nur wenn score == 2 UND contains_answer == true
+- matched_rubric: nur Kriterien, die klar im Bild erfüllt sind (sonst [])
 """
 
             model = genai.GenerativeModel(
@@ -2384,22 +2394,51 @@ Bewertung:
             except Exception:
                 score = 0
             score = max(0, min(2, score))
-            correct = bool(parsed.get("correct")) if "correct" in parsed else score >= 2
-            if score >= 2:
-                correct = True
-            elif score <= 0:
-                correct = False
-            feedback = str(parsed.get("feedback") or "").strip() or (
-                "Gut erkennbar." if correct else "Noch nicht ausreichend."
-            )
+
+            contains_raw = parsed.get("contains_answer")
+            if isinstance(contains_raw, str):
+                low = contains_raw.strip().lower()
+                if low in ("false", "0", "no", "nein"):
+                    contains_answer = False
+                elif low in ("true", "1", "yes", "ja"):
+                    contains_answer = True
+                else:
+                    contains_answer = None
+            elif contains_raw is None:
+                contains_answer = None
+            else:
+                contains_answer = bool(contains_raw)
+
+            # Irrelevant / non-answer images → always fail.
+            if contains_answer is False:
+                score = 0
+            # Full credit requires an explicit contains_answer=true (blocks dog photos etc.).
+            elif score >= 2 and contains_answer is not True:
+                score = 0
+                contains_answer = False
+
+            correct = score >= 2 and contains_answer is True
+            feedback = str(parsed.get("feedback") or "").strip()
+            if contains_answer is False:
+                feedback = feedback or (
+                    "Das Bild enthält keine erkennbare Antwort zur Aufgabe "
+                    "(z. B. Handschrift, Skizze oder Notizen). Bitte die Lösung fotografieren."
+                )
+            elif not feedback:
+                feedback = "Gut erkennbar." if correct else "Noch nicht ausreichend."
             matched = parsed.get("matched_rubric") if isinstance(parsed.get("matched_rubric"), list) else []
-            matched_out = [str(x).strip() for x in matched if str(x).strip()][:8]
+            matched_out = (
+                []
+                if contains_answer is False
+                else [str(x).strip() for x in matched if str(x).strip()][:8]
+            )
 
             result = {
                 "correct": correct,
                 "score": score,
                 "feedback": feedback,
                 "matched_rubric": matched_out,
+                "contains_answer": bool(contains_answer) if contains_answer is not None else score > 0,
             }
             if not return_meta:
                 return result

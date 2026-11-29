@@ -1928,13 +1928,27 @@ export default function SmartLearningView({
             ) {
                 throw new Error(formatApiDetail(data.detail) || "Keine Bewertung erhalten.");
             }
-            const score = Math.max(0, Math.min(2, Number(gradeRaw.score) || 0));
+            let score = Math.max(0, Math.min(2, Number(gradeRaw.score) || 0));
+            const containsRaw = gradeRaw.contains_answer;
+            const containsKnown = containsRaw !== undefined && containsRaw !== null && containsRaw !== "";
+            const containsAnswer =
+                containsRaw === true ||
+                containsRaw === 1 ||
+                String(containsRaw || "").toLowerCase() === "true";
+            // Backend should already clamp; mirror here so a lone correct=true cannot pass a dog photo.
+            if (containsKnown && !containsAnswer) score = 0;
+            if (score >= 2 && containsKnown && !containsAnswer) score = 0;
+            const passed = score >= 2;
             const result: DrawingGradeResult = {
-                correct: score >= 2 || gradeRaw.correct === true,
+                correct: passed,
                 score,
                 feedback:
                     String(gradeRaw.feedback || "").trim() ||
-                    (score >= 2 ? "Passt." : "Noch nicht ausreichend."),
+                    (passed
+                        ? "Passt."
+                        : containsKnown && !containsAnswer
+                          ? "Das Bild enthält keine erkennbare Antwort zur Aufgabe."
+                          : "Noch nicht ausreichend."),
                 matched_rubric: Array.isArray(gradeRaw.matched_rubric)
                     ? gradeRaw.matched_rubric.map((x) => String(x))
                     : [],
