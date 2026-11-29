@@ -1236,10 +1236,18 @@ PROBEKLAUSUR — wie eine echte schriftliche Prüfung (KEIN Quiz-Drill):
 - Titel prüfungsnah (Fach + „Probeklausur“). Feld instructions: 1–3 Sätze (Hilfsmittel, Hinweise, Bestehen ca. 50%).
 - total_points: {tp}, pass_percent: 50.
 
+SELBSTSTÄNDIGE AUFGABEN (kritisch — Probeklausur ≠ Übungsblatt):
+- Jede Aufgabe muss ALLEINE lösbar sein. Der Schüler sieht in der Probeklausur KEIN Übungsblatt und KEINE anderen Materialien.
+- VERBOTEN in prompt: Verweise wie „wie in Aufgabe 2a“, „siehe Aufgabe …“, „wie zuvor beschrieben“, „laut Übungsblatt“, „aus dem Skript Seite …“, „wie in der Vorlesung“.
+- Wenn eine Teilaufgabe auf Wissen/Algorithmus/Definition aus einer Vorlage aufbaut: den nötigen Inhalt KURZ IN DIE AUFGABE selbst schreiben (z. B. Euklid-Schritte, Formel, Code-Snippet, Definition) — nicht nur darauf verweisen.
+- Teilaufgaben (2a/2b) dürfen aufeinander aufbauen, aber dann muss 2a in DIESER Klausur existieren und 2b den Zwischenstand mitliefern ODER die Annahme klar nennen („Angenommen …“). Nie auf Aufgaben außerhalb dieser Klausur verweisen.
+- drawing/PAP/Diagramm: Algorithmus, Ein-/Ausgabe und Randbedingungen vollständig in prompt + rubric; nichts „wie in Aufgabe X“ voraussetzen.
+
 HOCHGELADENE ÜBUNGEN / TESTS / ALTKLAUSUREN (falls im Material):
 - Wenn PDFs/Bilder/Texte Übungsblätter, Tests, Probeklausuren oder Altklausuren enthalten: ORIENTIERE die Probeklausur daran.
 - Übernehme Stil, Aufgabentypen, Nummerierung (1 / 1a / 1b), Punktelogik und Schwierigkeitsniveau der Vorlagen.
 - Baue PARALLEL-Varianten: gleiche Kompetenzziele und Struktur, aber andere Zahlen/Beispiele/Formulierungen — KEINE 1:1-Kopie.
+- Beim Umbau aus Übungsblättern: Querverweise auflösen und fehlenden Kontext in die neue Aufgabenstellung einbetten.
 - Reihenfolge wie in einer echten Klausur: Grundlagen → Anwendung → Transfer; decke die Themen der Vorlagen ab.
 - Wenn mehrere Übungen/Tests vorhanden sind: mische typische Muster daraus statt nur aus dem Lernpfad-Quiz zu ziehen.
 """.strip()
@@ -1856,7 +1864,7 @@ Kapitel (chapter_id verwenden):
 
 Schwierigkeit: {diff} — {diff_line}
 {AIService._exam_prompt_rules(preset)}
-Wenn im angehängten Material Übungsblätter, Tests oder Altklausuren vorkommen: baue die Probeklausur vorrangig nach deren Aufbau (Aufgabenfolge, Teilaufgaben, Punkte, Stil).
+Wenn im angehängten Material Übungsblätter, Tests oder Altklausuren vorkommen: baue die Probeklausur vorrangig nach deren Aufbau (Aufgabenfolge, Teilaufgaben, Punkte, Stil) — aber formuliere JEDE Aufgabe selbstständig lösbar (keine „siehe Aufgabe …“-Verweise aus den Vorlagen übernehmen).
 {"Zusatz vom Nutzer: " + custom_line if custom_line else ""}
 {MATH_ACCURACY_INSTRUCTIONS}
 

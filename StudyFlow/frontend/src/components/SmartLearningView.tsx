@@ -949,6 +949,21 @@ function shortAnswerIsCorrect(
     return gradeShortAnswer(check, given);
 }
 
+/** Detect prompts that lean on external exercise sheets (not self-contained). */
+function examPromptNeedsExternalMaterial(prompt: string): boolean {
+    const p = (prompt || "").toLowerCase();
+    return (
+        /wie in aufgabe\s*\d/i.test(p) ||
+        /siehe aufgabe\s*\d/i.test(p) ||
+        /laut aufgabe\s*\d/i.test(p) ||
+        /wie zuvor beschrieben/i.test(p) ||
+        /wie in der vorlesung/i.test(p) ||
+        /laut übungsblatt/i.test(p) ||
+        /laut uebungsblatt/i.test(p) ||
+        /aus dem skript/i.test(p)
+    );
+}
+
 function gradeMatching(check: SmartLearningCheck, assigned: string[]): boolean {
     const rights = check.blanks || [];
     if (rights.length === 0 || rights.length !== (check.options?.length || 0)) return false;
@@ -3396,7 +3411,9 @@ export default function SmartLearningView({
                         <ClipboardList size={18} className="text-[#5B9DFF]" /> Probeklausur starten
                     </h3>
                     <p className="text-sm text-gray-400">
-                        Wähle die Klausurlänge. Es werden echte Aufgaben mit Punkten generiert — kein Quiz-Drill.
+                        Wähle die Klausurlänge. Es werden echte Aufgaben mit Punkten generiert — jedes Prompt ist
+                        allein lösbar (ohne Übungsblatt). Neu generieren empfiehlt sich, wenn alte Aufgaben noch
+                        auf „Aufgabe 2a“ o.&nbsp;Ä. verweisen.
                     </p>
                     <div className="space-y-2">
                         {(Object.keys(EXAM_PRESETS) as SmartLearningExamPreset[]).map((key) => {
@@ -3711,6 +3728,13 @@ export default function SmartLearningView({
                         </p>
                         <span className="text-xs font-medium text-[#9EC5FF] tabular-nums">{qPoints} Pkt</span>
                     </div>
+
+                    {examPromptNeedsExternalMaterial(q.prompt) ? (
+                        <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+                            Diese Aufgabenstellung verweist auf anderes Material (z.&nbsp;B. „wie in Aufgabe …“).
+                            In der Probeklausur liegt das nicht vor — Klausur unter „Probeklausur“ neu generieren.
+                        </div>
+                    ) : null}
 
                     {isCloze ? (
                         <ClozeInputs
