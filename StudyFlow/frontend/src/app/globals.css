@@ -293,6 +293,42 @@ input:focus-visible {
   margin-bottom: 2rem;
 }
 
+/* Mermaid PAPs + SVG Schaltpläne */
+.blop-mermaid svg .nodeLabel,
+.blop-mermaid svg .edgeLabel,
+.blop-mermaid svg .cluster-label {
+  color: #F3F6FB !important;
+}
+
+.blop-mermaid svg .node rect,
+.blop-mermaid svg .node polygon,
+.blop-mermaid svg .node circle,
+.blop-mermaid svg .node path {
+  stroke-width: 1.6px !important;
+}
+
+.blop-mermaid svg .edgePath .path,
+.blop-mermaid svg .flowchart-link {
+  stroke-width: 1.8px !important;
+}
+
+.blop-mermaid svg .cluster rect {
+  rx: 10px;
+  ry: 10px;
+  stroke-width: 1.4px !important;
+  stroke-dasharray: 5 4;
+}
+
+.blop-svg-diagram .blop-svg-host svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.blop-svg-diagram .blop-svg-host text {
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
 /* KaTeX (markdown math) — Wiederholung / Ausarbeitung / Chat */
 .prose-blop .katex {
   font-size: 1.06em;
@@ -497,6 +533,23 @@ input:focus-visible {
     background: #ffffff !important;
     max-width: 100% !important;
     height: auto !important;
+  }
+
+  .blop-svg-diagram {
+    background: #ffffff !important;
+    border-color: #dddddd !important;
+  }
+
+  .blop-svg-diagram .blop-svg-host svg {
+    background: #ffffff !important;
+  }
+
+  .blop-svg-diagram .blop-svg-host text {
+    fill: #111111 !important;
+  }
+
+  .blop-svg-diagram .blop-svg-host [stroke] {
+    stroke: #222222 !important;
   }
 
   .prose-blop a {

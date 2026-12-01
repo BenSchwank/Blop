@@ -7,6 +7,7 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import { sanitizeDocumentMarkdown } from "@/lib/markdownHeadings";
+import { renderMarkdownFence } from "@/components/markdownFence";
 
 type Props = {
     children: string;
@@ -18,6 +19,7 @@ type Props = {
 /**
  * Shared Markdown + KaTeX renderer for StudyFlow learning surfaces.
  * Same stack as folder read mode / FloatingChat so $...$ powers render correctly.
+ * Also renders Mermaid PAPs and SVG Schaltpläne from fenced blocks.
  */
 export default function MathMarkdown({ children, className = "", compact = false }: Props) {
     const text = sanitizeDocumentMarkdown(typeof children === "string" ? children : String(children ?? ""));
@@ -32,6 +34,11 @@ export default function MathMarkdown({ children, className = "", compact = false
             <ReactMarkdown
                 remarkPlugins={[remarkGfm, remarkMath]}
                 rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false }]]}
+                components={{
+                    pre: ({ children: kids }) => <>{kids}</>,
+                    code: ({ className: codeClass, children: kids }) =>
+                        renderMarkdownFence(codeClass, kids),
+                }}
             >
                 {text}
             </ReactMarkdown>

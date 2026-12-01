@@ -170,7 +170,8 @@ MARKDOWN- UND LATEX-LAYOUT (verbindlich):
 - Display-Mathe IMMER auf eigenen Zeilen: Leerzeile, dann $$, Formel, $$, Leerzeile. Niemals $$ mitten in einem Fließtext-Satz und niemals #### oder --- INNEN in einer $$...$$-Umgebung.
 - Überschriften (##, ###, ####) und Trennlinien (---) stehen allein am Zeilenanfang.
 - Doppelbrüche, \\sum, \\oint, \\int IMMER als Blockformel $$...$$, nie inline $...$.
-- KEINE ASCII-Schaltpläne, ASCII-Kunst oder PlantUML. Diagramme/PAPs NUR als Mermaid:
+- KEINE ASCII-Kunst und kein PlantUML.
+- PAPs / Flussdiagramme / Algorithmen: NUR als Mermaid:
   ```mermaid
   flowchart TD
     Start((Start)) --> Eingabe[/Eingabe/]
@@ -180,6 +181,31 @@ MARKDOWN- UND LATEX-LAYOUT (verbindlich):
     Prozess --> Ende
   ```
 - PAP-/Flowchart-Regeln: Fence-Label `mermaid` (oder `pap`); Header `flowchart TD` (lieber kompakt vertikal) oder `flowchart LR`; Kanten NUR als `-->` (nie einzelnes `->`); JEDE Kante in eigener Zeile (`A --> B`, nie `A --> B --> C`); Formeln/Klammern/Schrägstriche in Labels IMMER in Anführungszeichen, z. B. `CalcA["a = (a + b) / 2"]`, `D{"x < 0?"}`; Formen: `Start((Start))`, `P["Prozess"]`, `E{"Entscheidung?"}`, `IO[/"Eingabe"/]`; kein HTML/`<br>` in Labels — kurze einzeilige Texte; max. 10 Knoten pro Diagramm (sonst aufteilen); keine leeren Dummy-Knoten.
+- Elektrische Schaltpläne / Netzwerke / Ersatzschaltbilder: NIEMALS als Mermaid-Flowchart-Kästchen (Uq/Ri als Boxen ist verboten). Stattdessen SVG-Fence mit echten Schaltsymbolen:
+  ```svg
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 240" role="img">
+    <!-- Beispiel: Realspannungsquelle Uq + Ri, Klemmen A/B, Last RL -->
+    <rect x="40" y="40" width="160" height="160" fill="none" stroke="#94A3B8" stroke-dasharray="4 3"/>
+    <text x="120" y="32" text-anchor="middle" fill="#CBD5E1" font-size="13">Realspannungsquelle</text>
+    <circle cx="90" cy="120" r="22" fill="none" stroke="#E8EEF8" stroke-width="2"/>
+    <text x="90" y="124" text-anchor="middle" fill="#E8EEF8" font-size="14">Uq</text>
+    <line x1="112" y1="120" x2="150" y2="120" stroke="#E8EEF8" stroke-width="2"/>
+    <rect x="150" y="108" width="40" height="24" fill="none" stroke="#E8EEF8" stroke-width="2"/>
+    <text x="170" y="100" text-anchor="middle" fill="#E8EEF8" font-size="13">Ri</text>
+    <line x1="190" y1="120" x2="260" y2="120" stroke="#E8EEF8" stroke-width="2"/>
+    <circle cx="260" cy="120" r="4" fill="#E8EEF8"/>
+    <text x="260" y="108" text-anchor="middle" fill="#9EC5FF" font-size="12">A</text>
+    <line x1="260" y1="120" x2="340" y2="120" stroke="#E8EEF8" stroke-width="2"/>
+    <rect x="340" y="70" width="28" height="100" fill="none" stroke="#E8EEF8" stroke-width="2"/>
+    <text x="392" y="124" fill="#E8EEF8" font-size="13">RL</text>
+    <line x1="354" y1="170" x2="354" y2="200" stroke="#E8EEF8" stroke-width="2"/>
+    <line x1="90" y1="200" x2="354" y2="200" stroke="#E8EEF8" stroke-width="2"/>
+    <line x1="90" y1="142" x2="90" y2="200" stroke="#E8EEF8" stroke-width="2"/>
+    <circle cx="260" cy="200" r="4" fill="#E8EEF8"/>
+    <text x="260" y="220" text-anchor="middle" fill="#9EC5FF" font-size="12">B</text>
+  </svg>
+  ```
+- SVG-Regeln: viewBox setzen; stroke/fill hell (#E8EEF8 / #9EC5FF) auf dunklem Hintergrund; Spannungsquelle = Kreis mit ± oder Uq; Widerstand = Rechteck oder Zickzack mit Label; Klemmen als Punkte A/B; gestrichelter Rahmen nur für „ideale/reale Quelle“-Gruppierung; keine Scripts, kein Fremd-HTML.
 """
 
 MATH_ACCURACY_INSTRUCTIONS = """

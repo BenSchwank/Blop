@@ -7,6 +7,8 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { OVERLAY_FLOATING_CHAT, OVERLAY_FLOATING_CHAT_DOCK } from '@/constants/overlayLayout';
+import { renderMarkdownFence } from '@/components/markdownFence';
+import { sanitizeDocumentMarkdown } from '@/lib/markdownHeadings';
 
 interface ChatAttachment {
     id: string;
@@ -483,8 +485,13 @@ export default function FloatingChat({ folderId, username, modelPreference, acti
                                                 <ReactMarkdown
                                                     remarkPlugins={[remarkGfm, remarkMath]}
                                                     rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false }]]}
+                                                    components={{
+                                                        pre: ({ children: kids }) => <>{kids}</>,
+                                                        code: ({ className, children: kids }) =>
+                                                            renderMarkdownFence(className, kids),
+                                                    }}
                                                 >
-                                                    {msg.content}
+                                                    {sanitizeDocumentMarkdown(msg.content)}
                                                 </ReactMarkdown>
                                             </div>
                                         ) : (
