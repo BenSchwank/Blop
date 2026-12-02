@@ -12,12 +12,12 @@ Quellen: [`ToolMode.h`](../src/core/ToolMode.h), [`MainWindow::setupTools`](../s
 | Radierer | Eraser | `EraserTool` | Voll | `contentModified` → `scheduleStrokeSync`; filled-Pfade (`fp`+OddEvenFill) | Pixel/Objekt, Breite, Tinte behalten | Livesmoke Reload: Pixel-Löcher bleiben (JSON `f=true` + UI) |
 | Auswahl | Lasso | `LassoTool` | Voll (Auswahl) | Duplizieren via harvest (`shape`/`fc`/`ps`) + Text/Sticky/Image/Graph; Move+TransformOverlay | Freihand/Rechteck; Ctrl+D/C/X | Multi: Delete/Dup expandiert Group; Page-Parent via `pageAt`; Livesmoke Mehrfach OK |
 | Lineal | Ruler | `RulerTool` | Voll | Ja (`note.ruler`: pos/rot/`compass`/w/h) | Lineal/Geodreieck-Chips + Einrasten | Größe bleibt bei Snap/ensureRulerExists; Modus-Wechsel setzt Default-Größe |
-| Bild | Image | `ImageTool` | Voll | Ja (`harvestImageItemsToNote`; Pose aus Matrix nach bakeTransform) | Opacity | TransformOverlay → normalize + harvest |
+| Bild | Image | `ImageTool` | Voll | Ja (`harvestImageItemsToNote`; Pose aus Matrix nach bakeTransform) | Opacity (Auswahl+Insert) | Zuschneiden clippt Pixmap; Opacity auf Selection |
 | Formen | Shape | `ShapeTool` | Voll | Ja (`shape`-Stroke: `fp`-Elemente + `ps`/`fc` in JSON) | Viele Shape-Kinds | Livesmoke: Kinds + Gestrichelt (`ps=2`) + Fill (`fc`) nach Reload |
 | Notiz | StickyNote | `StickyNoteTool` | Voll | Ja (`stickies`; w/h/rot aus Matrix nach bake) | Farbe, Größe | Transform → rect + `rot` JSON; Livesmoke `rot=35` Reload OK |
 | Text | Text | `TextTool` + WordText | Voll (Word-Frames) | Ja (html/freeMove; Tabellen in HTML) | Font, Größe, F/K/U, Align, Listen, Tabelle | Strip „Tabelle“ + Ctrl+Shift+T + Kontextmenü; Zeile/Spalte anhängen |
 | Hand | Hand | `HandTool` | Voll | N/A (Pan) | Hinweis | View pannt; Tool gibt false zurück |
-| Formel | Formula | `FormulaTool` | Voll | Graph via `syncGraphItemsToNote` | ehrlicher Hinweis | Sichtbar in Rail/Picker; Tablet-Shim |
+| Formel | Formula | `FormulaTool` | Voll | Graph via `syncGraphItemsToNote` (ohne Live-Preview) | ehrlicher Hinweis | Preview wird nicht persistiert; Abandon räumt Zone+Entry |
 | Molekül | Molecule | `MoleculeTool` | Stub | Nein | Stub-Hinweis | **Nicht in `setupTools` registriert**; Toolbar hidden (bewusst) |
 | Bemaßung | Dimension | `DimensionTool` | Voll | Ja (`shape`-Stroke, Label+Hatch im Pfad gebacken) | Kind-Chips + Maßstab; Fläche-Hinweis | Fläche = N-Eck + diagonale Hatch + `A=… u²`; Schließen am Start/Doppelklick |
 | Laser | Laser | `LaserTool` | Voll (ephemer) | Absichtlich nie | default | Overlay-Fade; kein Undo |
@@ -50,6 +50,11 @@ Zusätzlich: Graph-UI (`GraphCanvasItem`, Formelzonen) hängt an Formula/Shape; 
 11. ~~**Sticky-Rotation**~~ ✅ `StickyNoteObject.rotation` + JSON `rot`; `stickyPoseFromItem`/`normalizeStickyItemPose` behalten Rot; Create/Harvest/Duplicate; Tests `note_roundTripKeepsTextStickiesAndImages` + `sticky_matrixHoldsNonUniformScaleAndRotation`; Livesmoke: Sticky `rot-smoke` hydrate `rot=35` sichtbar ≈35°; Move+Deselect+Ctrl+S behält `rot:35` (x/y neu); Reload weiter gedreht
 12. ~~**Lasso Mehrfach-Nutzung**~~ ✅ `selectionContentItems` expandiert `m_transformGroup` vor Delete/Dup/Copy; `applyTransform` vor Mutation (kein UAF); Page-Parent via `pageAt`→`pageItems_`; `startTransformSession` bake statt barem `destroyItemGroup`; HUD Group/Image; Marquee nicht selektierbar; `lassoCleansUpTwiceAndMarqueeNotSelectable`; Livesmoke: Multi→Ctrl+D (3→6)→Delete→Re-Lasso→Ctrl+S+Reload OK
 13. ~~**Stift Hold-UI + Dash/Dot Wahrheit**~~ ✅ Dash/Dot Pipeline war schon da (`createPen`→harvest `ps`→JSON); Hold: `ToolPropertiesPanel`/`ModernToolbar` setzen jetzt auch `holdEnableLine`; PenStudio überschreibt Delay nicht mehr mit 350; Test `penDashedCompletedItemKeepsPenStyle`
+14. ~~**blop_tool_tests CMake**~~ ✅ `tests/CMakeLists.txt` baut `blop_tool_tests` (Widgets+Network+ToolManager/Graph/Theme); `ctest`/`blop_tool_tests.exe` führt Lasso/Dash/Hold/Ruler/Eraser/Shape/Dimension inkl. `lassoCleansUpTwiceAndMarqueeNotSelectable`
+15. ~~**Lasso An-/Abwählen Livesmoke**~~ ✅ `debugSnapshotTools` 07e: 5 Zyklen select↔deselect (Overlay/Group sauber); Multi→Dup→Delete→Re-Select; `tools.log` alle `→ OK`, 0 FAIL (`BLOP_UI_SNAPSHOT`)
+16. ~~**Graph Live-Preview Persistenz**~~ ✅ `GraphObject::stripLivePreviewFunction`; `syncGraphItemsToNote` filtert Preview; `abandonGraphEntrySession` räumt Formelzone+Entry+Model; Test `graph_stripLivePreviewBeforePersist`
+17. ~~**Tablet Ghost-Ink**~~ ✅ Legacy `tabletEvent`-Fallback entfernt (zeichnete bei Hand/Bild/Text/Sticky/Ruler echte Strokes); nur noch ToolEngine + Formelzonen-Radierer; Abbruch räumt `drawing_`/`currentPathItem_` ohne Persist
+18. ~~**Bild Crop + Opacity Selection**~~ ✅ `startCropSession` nimmt `image_item`; `cropImageItemToScenePath` + Harvest/Undo; Strip-Deckkraft ändert ausgewählte Bilder; Test `image_cropSourceRectIntersection`
 
 
 

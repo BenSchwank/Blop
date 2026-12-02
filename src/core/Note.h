@@ -7,6 +7,7 @@
 #include <QPainterPath>
 #include <QColor>
 #include <QImage>
+#include <QtGlobal>
 
 struct Stroke {
     QVector<QPointF> points;
@@ -58,6 +59,22 @@ struct GraphObject {
     QRectF rect{QRectF(0, 0, 280, 180)};
     QVector<GraphFunction> functions;
     int selectedFunction{-1};
+
+    /// Drop an uncommitted live-preview slot before persisting to .bnote.
+    /// No-op when index is out of range.
+    void stripLivePreviewFunction(int livePreviewIndex) {
+        if (livePreviewIndex < 0 || livePreviewIndex >= functions.size())
+            return;
+        functions.removeAt(livePreviewIndex);
+        if (functions.isEmpty()) {
+            selectedFunction = -1;
+        } else if (selectedFunction == livePreviewIndex) {
+            selectedFunction =
+                qBound(0, livePreviewIndex, functions.size() - 1);
+        } else if (selectedFunction > livePreviewIndex) {
+            --selectedFunction;
+        }
+    }
     double xMin{-10.0};
     double xMax{10.0};
     double yMin{-10.0};

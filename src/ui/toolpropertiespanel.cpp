@@ -543,7 +543,7 @@ void ToolPropertiesPanel::setVisibleForTool(ToolMode mode) {
     case ToolMode::Image:
       hint = QStringLiteral(
           "Tippe auf die Seite, um ein Bild einzufügen. Deckkraft gilt für "
-          "neue Einfügungen.");
+          "neue Einfügungen und die aktuelle Bild-Auswahl.");
       break;
     case ToolMode::StickyNote:
       hint = QStringLiteral(
