@@ -16,26 +16,30 @@ async function getMermaid() {
                 fontFamily: "ui-sans-serif, system-ui, sans-serif",
                 flowchart: {
                     htmlLabels: true,
-                    curve: "basis",
-                    padding: 8,
-                    nodeSpacing: 28,
-                    rankSpacing: 36,
-                    useMaxWidth: false,
+                    curve: "linear",
+                    padding: 16,
+                    nodeSpacing: 48,
+                    rankSpacing: 56,
+                    useMaxWidth: true,
+                    wrappingWidth: 220,
                 },
                 themeVariables: {
-                    fontSize: "15px",
-                    primaryColor: "#1E3A5F",
-                    primaryTextColor: "#F9FAFB",
-                    primaryBorderColor: "#9CA3AF",
-                    lineColor: "#E5E7EB",
-                    secondaryColor: "#111827",
-                    tertiaryColor: "#0F172A",
-                    background: "#181B22",
-                    mainBkg: "#1E3A5F",
-                    nodeBorder: "#9CA3AF",
-                    clusterBkg: "#111827",
-                    titleColor: "#F9FAFB",
-                    edgeLabelBackground: "#181B22",
+                    fontSize: "14px",
+                    fontFamily: "ui-sans-serif, system-ui, sans-serif",
+                    primaryColor: "#243B5C",
+                    primaryTextColor: "#F3F6FB",
+                    primaryBorderColor: "#7EB0FF",
+                    lineColor: "#C5D4E8",
+                    secondaryColor: "#161B24",
+                    tertiaryColor: "#0F141C",
+                    background: "#12161F",
+                    mainBkg: "#243B5C",
+                    nodeBorder: "#7EB0FF",
+                    clusterBkg: "rgba(30, 41, 59, 0.55)",
+                    clusterBorder: "#64748B",
+                    titleColor: "#E2E8F0",
+                    edgeLabelBackground: "#12161F",
+                    textColor: "#E8EEF8",
                 },
             });
             return mermaid;
@@ -57,7 +61,7 @@ function fitSvg(host: HTMLElement) {
     try {
         const bbox = svg.getBBox();
         if (bbox.width > 1 && bbox.height > 1) {
-            const pad = 10;
+            const pad = 18;
             svg.setAttribute(
                 "viewBox",
                 `${bbox.x - pad} ${bbox.y - pad} ${bbox.width + pad * 2} ${bbox.height + pad * 2}`
@@ -132,7 +136,7 @@ export default function MermaidBlock({ code }: { code: string }) {
     }, [code, reactId]);
 
     return (
-        <div className="blop-mermaid not-prose my-5 max-h-[min(75vh,820px)] overflow-auto rounded-[10px] border border-white/[0.08] bg-[#181B22] p-4 sm:p-5">
+        <div className="blop-mermaid not-prose my-5 max-h-[min(75vh,820px)] overflow-auto rounded-[12px] border border-white/[0.1] bg-[#12161F] p-4 sm:p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
             <div ref={hostRef} className="min-w-0 [&_svg]:max-w-full" />
         </div>
     );

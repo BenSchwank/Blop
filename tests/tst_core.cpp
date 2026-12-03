@@ -417,6 +417,62 @@ private slots:
     QCOMPARE(out.ruler.height, 520.0);
   }
 
+  // Image crop: local crop box → pixmap pixel rect (same as view helper).
+  void image_cropSourceRectIntersection() {
+    const QSize pm(200, 150);
+    const QRect full =
+        QRectF(0, 0, 200, 150).toAlignedRect().intersected(QRect(QPoint(0, 0), pm));
+    QCOMPARE(full, QRect(0, 0, 200, 150));
+    const QRect mid =
+        QRectF(40.2, 30.8, 80, 50).toAlignedRect().intersected(QRect(QPoint(0, 0), pm));
+    QVERIFY(mid.width() >= 80 && mid.height() >= 50);
+    QVERIFY(mid.left() >= 0 && mid.top() >= 0);
+    const QRect miss =
+        QRectF(300, 300, 20, 20).toAlignedRect().intersected(QRect(QPoint(0, 0), pm));
+    QVERIFY(miss.isEmpty());
+  }
+
+  // Live-preview slot must be stripped before .bnote persistence.
+  void graph_stripLivePreviewBeforePersist() {
+    GraphObject g;
+    GraphFunction committed;
+    committed.expression = QStringLiteral("x");
+    committed.color = QColor(94, 92, 230);
+    GraphFunction preview;
+    preview.expression = QStringLiteral("sin(x)");
+    preview.color = QColor(91, 157, 255, 120);
+    g.functions = {committed, preview};
+    g.selectedFunction = 1;
+
+    g.stripLivePreviewFunction(1);
+    QCOMPARE(g.functions.size(), 1);
+    QCOMPARE(g.functions[0].expression, QStringLiteral("x"));
+    QCOMPARE(g.selectedFunction, 0);
+
+    // Out-of-range is a no-op.
+    g.stripLivePreviewFunction(5);
+    QCOMPARE(g.functions.size(), 1);
+
+    // Round-trip note without preview survives; with strip, preview never saved.
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("graph-preview.bnote"));
+    Note n;
+    n.id = QStringLiteral("g1");
+    n.title = QStringLiteral("Graph");
+    n.pages.resize(1);
+    GraphObject persist = g;
+    persist.functions.push_back(preview); // simulate in-memory preview
+    persist.stripLivePreviewFunction(1);  // syncGraphItemsToNote contract
+    n.pages[0].graphs.push_back(persist);
+    QVERIFY(NoteManager::saveNote(n, path));
+    Note out;
+    QVERIFY(NoteManager::loadNote(path, out));
+    QCOMPARE(out.pages[0].graphs.size(), 1);
+    QCOMPARE(out.pages[0].graphs[0].functions.size(), 1);
+    QCOMPARE(out.pages[0].graphs[0].functions[0].expression,
+             QStringLiteral("x"));
+  }
+
   // Dimension Fläche uses shoelace × unitsPerPx² (see DimensionTool).
   void dimension_shoelaceAreaUnits() {
     const QVector<QPointF> square = {

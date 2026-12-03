@@ -4171,7 +4171,9 @@ def _get_folder_context(username: str, folder_id: str, included_file_ids: Option
                         hint = (
                             "\n[HINWEIS: Diese Datei ist eine Übungs-/Test-/Klausur-Vorlage. "
                             "Bei Probeklausuren Stil, Struktur und Schwierigkeit daran ausrichten — "
-                            "Parallelvarianten, keine 1:1-Kopie.]\n"
+                            "Parallelvarianten, keine 1:1-Kopie. "
+                            "Querverweise (z. B. „wie in Aufgabe 2a“) auflösen: nötigen Algorithmus/"
+                            "Kontext in die neue Aufgabenstellung einbetten, damit jede Aufgabe allein lösbar ist.]\n"
                             if looks_like_exercise
                             else ""
                         )

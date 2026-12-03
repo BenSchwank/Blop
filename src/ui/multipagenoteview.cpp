@@ -257,6 +257,47 @@ void normalizeMediaItemPoses(QGraphicsScene &scene) {
   }
 }
 
+/// Pixel rect inside a pixmap for a local crop box (item coords = pixmap px
+/// after normalizeImageItemPose). Empty if no overlap.
+QRect pixmapCropSourceRect(const QRectF &localCrop, const QSize &pixmapSize) {
+  if (pixmapSize.isEmpty() || localCrop.isEmpty())
+    return {};
+  return localCrop.toAlignedRect().intersected(
+      QRect(QPoint(0, 0), pixmapSize));
+}
+
+/// Crop an image_item to a scene-space clip path; keeps visual position.
+/// Returns false if the crop removes the whole image (caller may delete).
+bool cropImageItemToScenePath(QGraphicsPixmapItem *pix,
+                              const QPainterPath &sceneClip) {
+  if (!pix || pix->pixmap().isNull() || sceneClip.isEmpty())
+    return false;
+  normalizeImageItemPose(pix);
+  const QPainterPath localClip = pix->mapFromScene(sceneClip);
+  const QRectF cropLocal =
+      localClip.boundingRect().intersected(pix->boundingRect()).normalized();
+  const QRect src =
+      pixmapCropSourceRect(cropLocal, pix->pixmap().size());
+  if (src.isEmpty())
+    return false;
+
+  const QPointF sceneKeep = pix->mapToScene(QPointF(src.topLeft()));
+  const qreal keepScale = pix->scale();
+  const qreal keepRot = pix->rotation();
+  const QPixmap cropped = pix->pixmap().copy(src);
+  if (cropped.isNull())
+    return false;
+
+  pix->setPixmap(cropped);
+  pix->setScale(keepScale);
+  pix->setRotation(keepRot);
+  if (pix->parentItem())
+    pix->setPos(pix->parentItem()->mapFromScene(sceneKeep));
+  else
+    pix->setPos(sceneKeep);
+  return true;
+}
+
 bool isInkGraphicsItem(QGraphicsItem *item) {
   if (!item)
     return false;
@@ -1808,6 +1849,25 @@ MultiPageNoteView::MultiPageNoteView(QWidget *parent) : QGraphicsView(parent) {
               bindRulerSignals();
               scheduleStrokeSync();
             }
+            // Image opacity: apply to current selection, not only new inserts.
+            const qreal o = qBound(0.1, config.imageOpacity, 1.0);
+            bool touched = false;
+            for (QGraphicsItem *it : selectionContentItems(
+                     scene_.selectedItems(), m_transformGroup)) {
+              if (it->data(0).toString() != QLatin1String("image_item"))
+                continue;
+              if (auto *pix = qgraphicsitem_cast<QGraphicsPixmapItem *>(it)) {
+                if (!qFuzzyCompare(pix->opacity() + 1.0, o + 1.0)) {
+                  pix->setOpacity(o);
+                  touched = true;
+                }
+              }
+            }
+            if (touched) {
+              harvestImageItemsToNote();
+              if (onSaveRequested)
+                onSaveRequested(note_);
+            }
           });
 
   m_selectionMenu = new NoteSelectionMenu(this);
@@ -3097,6 +3157,70 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
           .arg(scene_.items().size() - itemsBeforeLasso)
           .arg(m_transformOverlay != nullptr));
   shot(QStringLiteral("t07_lasso_cleared.png"));
+
+  // 7e: Erneutes An-/Abwaehlen hintereinander (Leak/UAF-Regression).
+  {
+    auto expectSel = [&](const QString &label, bool wantSel) {
+      const int n = scene_.selectedItems().size();
+      const bool ov = m_transformOverlay != nullptr;
+      const bool grp = m_transformGroup != nullptr;
+      const bool ok = wantSel ? (n > 0 && ov) : (n == 0 && !ov && !grp);
+      log(QStringLiteral("   lasso toggle %1: selected=%2 overlay=%3 group=%4 "
+                         "→ %5")
+              .arg(label)
+              .arg(n)
+              .arg(ov)
+              .arg(grp)
+              .arg(ok ? QStringLiteral("OK") : QStringLiteral("FAIL")));
+    };
+    auto clearClick = [&]() {
+      send(QEvent::MouseButtonPress, vp({620, 700}));
+      send(QEvent::MouseButtonRelease, vp({620, 700}));
+      wait(200);
+    };
+    // Zyklus 1: Kreis an → ab
+    drag(line({525, 285}, {675, 435}, 10));
+    wait(200);
+    expectSel(QStringLiteral("1 select circle"), true);
+    clearClick();
+    expectSel(QStringLiteral("1 deselect"), false);
+    // Zyklus 2: Rechteck an → ab
+    drag(line({60, 285}, {265, 425}, 10));
+    wait(200);
+    expectSel(QStringLiteral("2 select rect"), true);
+    clearClick();
+    expectSel(QStringLiteral("2 deselect"), false);
+    // Zyklus 3: Multi an → Dup → ab → Multi an → Delete → Re-Select
+    drag(line({60, 285}, {460, 460}, 12));
+    wait(200);
+    expectSel(QStringLiteral("3 multi select"), true);
+    const int beforeDup = scene_.items().size();
+    duplicateSelection();
+    wait(200);
+    log(QStringLiteral("   lasso toggle 3 dup: items %1 → %2")
+            .arg(beforeDup)
+            .arg(scene_.items().size()));
+    clearClick();
+    expectSel(QStringLiteral("3 after dup deselect"), false);
+    drag(line({60, 285}, {460, 460}, 12));
+    wait(200);
+    expectSel(QStringLiteral("4 multi reselect"), true);
+    const int beforeDel = scene_.items().size();
+    deleteSelection();
+    wait(200);
+    expectSel(QStringLiteral("4 after delete"), false);
+    log(QStringLiteral("   lasso toggle 4 delete: items %1 → %2")
+            .arg(beforeDel)
+            .arg(scene_.items().size()));
+    // Restinhalt nochmal anwaehlbar (Session nicht tot).
+    drag(line({525, 285}, {675, 435}, 10));
+    wait(200);
+    expectSel(QStringLiteral("5 reselect after delete"), true);
+    clearClick();
+    expectSel(QStringLiteral("5 final deselect"), false);
+    shot(QStringLiteral("t07e_lasso_toggle.png"));
+    stats(QStringLiteral("07e lasso toggle select/deselect"));
+  }
 
   // 8 Lineal: erscheinen, drehen, Toolwechsel, Snap, Re-Aktivierung.
   noteActivateTool(ToolMode::Ruler);
@@ -4757,81 +4881,19 @@ void MultiPageNoteView::tabletEvent(QTabletEvent *e) {
     }
   }
 
-  if (!note_ || mode_ == ToolMode::Lasso) {
-    e->ignore();
-    return;
-  }
-
-  int p = pageAt(scenePos);
-  if (p < 0) {
-    if (e->type() == QEvent::TabletRelease && drawing_) {
-      drawing_ = false;
-      if (currentPathItem_) {
-        scene_.removeItem(currentPathItem_);
-        delete currentPathItem_;
-        currentPathItem_ = nullptr;
-      }
-      if (note_)
-        pushStrokeUndoCommand(currentPage_, std::move(currentStroke_));
-      e->accept();
-      return;
-    }
-    e->ignore();
-    return;
-  }
-  QPointF local = scenePos - pageRect(p).topLeft();
-
-  if (e->type() == QEvent::TabletPress) {
-    drawing_ = true;
-    currentPage_ = p;
-    currentStroke_ = Stroke{};
-    currentStroke_.pageIndex = p;
-    currentStroke_.isEraser = (mode_ == ToolMode::Eraser);
-    currentStroke_.isHighlighter = (mode_ == ToolMode::Highlighter);
-
-    if (currentStroke_.isEraser) {
-      currentStroke_.width = std::max<qreal>(8.0, penWidth_);
-      currentStroke_.color = UIStyles::PageBackground;
-    } else if (currentStroke_.isHighlighter) {
-      currentStroke_.width = 24.0;
-      QColor c = penColor_;
-      c.setAlpha(80);
-      currentStroke_.color = c;
-    } else {
-      currentStroke_.width = std::max<qreal>(2.0, e->pressure() * 4.0);
-      currentStroke_.color = penColor_;
-    }
-
-    currentStroke_.points.push_back(local);
-    currentStroke_.path = QPainterPath(local);
-    currentPathItem_ = new QGraphicsPathItem();
-    QPen pen(currentStroke_.color, currentStroke_.width, Qt::SolidLine,
-             Qt::RoundCap, Qt::RoundJoin);
-    currentPathItem_->setPen(pen);
-    currentPathItem_->setZValue(currentStroke_.isHighlighter ? 0.5 : 1.0);
-    currentPathItem_->setFlag(QGraphicsItem::ItemIsSelectable, true);
-    currentPathItem_->setFlag(QGraphicsItem::ItemIsMovable, true);
-    scene_.addItem(currentPathItem_);
-    currentPathItem_->setPos(pageRect(p).topLeft());
-    e->accept();
-  } else if (e->type() == QEvent::TabletMove && drawing_) {
-    currentStroke_.points.push_back(local);
-    currentStroke_.path.lineTo(local);
-    currentPathItem_->setPath(currentStroke_.path);
-    e->accept();
-  } else if (e->type() == QEvent::TabletRelease && drawing_) {
+  // No legacy tablet ink fallback: Hand/Image/Text/Sticky/Ruler return false
+  // from handleTabletEvent and used to leave ghost strokes via drawing_/
+  // currentPathItem_. Ink tools must go through ToolEngine above.
+  if (drawing_ || currentPathItem_) {
     drawing_ = false;
     if (currentPathItem_) {
       scene_.removeItem(currentPathItem_);
       delete currentPathItem_;
       currentPathItem_ = nullptr;
     }
-    if (note_)
-      pushStrokeUndoCommand(currentPage_, std::move(currentStroke_));
-    e->accept();
-  } else {
-    e->ignore();
+    currentStroke_ = Stroke{};
   }
+  e->ignore();
 }
 
 namespace {
@@ -5903,15 +5965,21 @@ void MultiPageNoteView::startCropSession() {
 
   // Crop-Ziele einsammeln, bevor eine evtl. aktive Transform-Session
   // aufgelöst wird (die Szene-Selektion kann dabei verloren gehen).
+  // Expand transform groups so multi-lasso + images work.
   m_cropTargets.clear();
   QRectF totalRect;
-  for (QGraphicsItem *item : scene_.selectedItems()) {
-    if (item->type() == GraphCanvasItem::Type)
+  for (QGraphicsItem *item :
+       selectionContentItems(scene_.selectedItems(), m_transformGroup)) {
+    if (!item || item->type() == GraphCanvasItem::Type)
       continue;
     if (item->parentItem() &&
         item->parentItem()->type() == GraphCanvasItem::Type)
       continue;
-    if (!dynamic_cast<QGraphicsPathItem *>(item))
+    const QString kind = item->data(0).toString();
+    const bool isImage = kind == QLatin1String("image_item");
+    const bool isStrokePath =
+        !isImage && dynamic_cast<QGraphicsPathItem *>(item) != nullptr;
+    if (!isImage && !isStrokePath)
       continue;
     m_cropTargets.append(item);
     totalRect = totalRect.united(item->sceneBoundingRect());
@@ -5961,18 +6029,47 @@ void MultiPageNoteView::applyCrop() {
     m_cropTargets.clear();
     return;
   }
+  const QVector<NotePage> before = note_ ? note_->pages : QVector<NotePage>{};
+  bool touchedImage = false;
+  bool touchedStroke = false;
+  QList<QGraphicsItem *> doomed;
   for (QGraphicsItem *item : std::as_const(m_cropTargets)) {
+    if (!item || !item->scene())
+      continue;
+    if (item->data(0).toString() == QLatin1String("image_item")) {
+      auto *pix = qgraphicsitem_cast<QGraphicsPixmapItem *>(item);
+      if (!pix)
+        continue;
+      if (!cropImageItemToScenePath(pix, clipPath))
+        doomed.append(pix);
+      else
+        touchedImage = true;
+      continue;
+    }
     if (auto *pathItem = dynamic_cast<QGraphicsPathItem *>(item)) {
       QPainterPath localClip = pathItem->mapFromScene(clipPath);
       localClip.setFillRule(Qt::WindingFill);
       pathItem->setPath(pathItem->path().intersected(localClip));
+      touchedStroke = true;
     }
+  }
+  for (QGraphicsItem *dead : doomed) {
+    scene_.removeItem(dead);
+    delete dead;
+    touchedImage = true;
   }
   m_cropTargets.clear();
   scene_.update();
   if (m_selectionMenu)
     m_selectionMenu->hide();
-  syncStrokesToNote();
+  if (touchedStroke)
+    syncStrokesToNote();
+  if (touchedImage)
+    harvestImageItemsToNote();
+  if (note_ && (touchedStroke || touchedImage))
+    pushPageSnapshotCommand(before, tr("Zuschneiden"));
+  if (onSaveRequested && note_)
+    onSaveRequested(note_);
 }
 
 void MultiPageNoteView::cancelCrop() {
@@ -6190,19 +6287,27 @@ void MultiPageNoteView::closeGraphEntryBar() {
 }
 
 void MultiPageNoteView::abandonGraphEntrySession() {
-  GraphCanvasItem *gi = m_graphEntryTargetGraph;
-  if (m_graphEntryBarOpen && gi) {
+  // Preview can come from the entry bar OR an active Formelzone — clear both.
+  GraphCanvasItem *gi = nullptr;
+  if (m_activeFormulaZone)
+    gi = qgraphicsitem_cast<GraphCanvasItem *>(m_activeFormulaZone->parentItem());
+  if (!gi)
+    gi = m_graphEntryTargetGraph;
+
+  if (gi && m_livePreviewIndex >= 0) {
     auto d = gi->data();
-    if (m_livePreviewIndex >= 0 && m_livePreviewIndex < d.functions.size()) {
-      d.functions.removeAt(m_livePreviewIndex);
-      m_livePreviewIndex = -1;
-      if (d.functions.isEmpty())
-        d.selectedFunction = -1;
-      else
-        d.selectedFunction = qBound(0, d.selectedFunction, d.functions.size() - 1);
-      gi->fromData(d);
-    }
+    d.stripLivePreviewFunction(m_livePreviewIndex);
+    m_livePreviewIndex = -1;
+    gi->fromData(d);
     syncGraphPlusLayout(gi);
+    syncGraphItemsToNote(); // drop any previously leaked preview from the model
+  } else {
+    m_livePreviewIndex = -1;
+  }
+
+  if (m_activeFormulaZone) {
+    m_activeFormulaZone->deleteLater();
+    m_activeFormulaZone = nullptr;
   }
   closeGraphEntryBar();
 }
@@ -6650,6 +6755,19 @@ void MultiPageNoteView::syncGraphItemsToNote() {
     }
     GraphObject d = gi->toData();
     d.rect.moveTopLeft(gi->pos());
+    // Never persist the live-preview curve (entry bar / Formelzone).
+    if (m_livePreviewIndex >= 0) {
+      GraphCanvasItem *owner = nullptr;
+      if (m_activeFormulaZone)
+        owner = qgraphicsitem_cast<GraphCanvasItem *>(
+            m_activeFormulaZone->parentItem());
+      if (!owner)
+        owner = m_graphEntryTargetGraph;
+      if (!owner)
+        owner = m_selectedGraphItem;
+      if (gi == owner)
+        d.stripLivePreviewFunction(m_livePreviewIndex);
+    }
     note_->pages[pIdx].graphs.push_back(std::move(d));
   }
   updateGraphChromeIfVisible();

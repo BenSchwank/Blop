@@ -10,8 +10,7 @@ import type { Root } from "mdast";
 import type { Plugin } from "unified";
 import "katex/dist/katex.min.css";
 import "highlight.js/styles/github-dark.css";
-import MermaidBlock from "@/components/MermaidBlock";
-import CodeBlock from "@/components/CodeBlock";
+import { plainReactChildren, renderMarkdownFence } from "@/components/markdownFence";
 import {
     extractMarkdownHeadings,
     sanitizeDocumentMarkdown,
@@ -24,17 +23,6 @@ type Props = {
     children: string;
     className?: string;
 };
-
-function plainChildren(node: React.ReactNode): string {
-    if (node == null || typeof node === "boolean") return "";
-    if (typeof node === "string" || typeof node === "number") return String(node);
-    if (Array.isArray(node)) return node.map(plainChildren).join("");
-    if (React.isValidElement(node)) {
-        const kids = (node.props as { children?: React.ReactNode }).children;
-        return plainChildren(kids);
-    }
-    return "";
-}
 
 /** Prevent 4-space / tab indented blocks from becoming <pre> (breaks #### c) headings). */
 const remarkDisableIndentedCode: Plugin<[], Root> = function remarkDisableIndentedCode() {
@@ -57,7 +45,7 @@ export default function DocumentMarkdown({ children, className = "" }: Props) {
 
     const heading = (Tag: "h1" | "h2" | "h3") =>
         function Heading({ children: kids }: { children?: React.ReactNode }) {
-            const fallback = slugifyHeading(plainChildren(kids));
+            const fallback = slugifyHeading(plainReactChildren(kids));
             const id = headings[cursor.i]?.id || fallback;
             cursor.i += 1;
             return (
@@ -80,31 +68,7 @@ export default function DocumentMarkdown({ children, className = "" }: Props) {
                     h2: heading("h2"),
                     h3: heading("h3"),
                     pre: ({ children: kids }) => <>{kids}</>,
-                    code: ({ className, children: kids }) => {
-                        const lang = /language-(\w+)/.exec(className || "")?.[1];
-                        const plain = String(kids ?? "").replace(/\n$/, "");
-                        if (
-                            lang === "mermaid" ||
-                            lang === "pap" ||
-                            lang === "flowchart" ||
-                            lang === "flow"
-                        ) {
-                            // Prefer raw text; highlighted children may already be nodes
-                            const raw =
-                                typeof kids === "string" || typeof kids === "number"
-                                    ? String(kids).replace(/\n$/, "")
-                                    : plainChildren(kids).replace(/\n$/, "") || plain;
-                            return <MermaidBlock code={raw} />;
-                        }
-                        if (lang) {
-                            return (
-                                <CodeBlock language={lang} className={className}>
-                                    {kids}
-                                </CodeBlock>
-                            );
-                        }
-                        return <code className={className}>{kids}</code>;
-                    },
+                    code: ({ className, children: kids }) => renderMarkdownFence(className, kids),
                     a: ({ href, children: kids, ...rest }) => {
                         const isHash = typeof href === "string" && href.startsWith("#");
                         return (

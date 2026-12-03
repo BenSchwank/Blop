@@ -949,6 +949,21 @@ function shortAnswerIsCorrect(
     return gradeShortAnswer(check, given);
 }
 
+/** Detect prompts that lean on external exercise sheets (not self-contained). */
+function examPromptNeedsExternalMaterial(prompt: string): boolean {
+    const p = (prompt || "").toLowerCase();
+    return (
+        /wie in aufgabe\s*\d/i.test(p) ||
+        /siehe aufgabe\s*\d/i.test(p) ||
+        /laut aufgabe\s*\d/i.test(p) ||
+        /wie zuvor beschrieben/i.test(p) ||
+        /wie in der vorlesung/i.test(p) ||
+        /laut übungsblatt/i.test(p) ||
+        /laut uebungsblatt/i.test(p) ||
+        /aus dem skript/i.test(p)
+    );
+}
+
 function gradeMatching(check: SmartLearningCheck, assigned: string[]): boolean {
     const rights = check.blanks || [];
     if (rights.length === 0 || rights.length !== (check.options?.length || 0)) return false;
@@ -1928,13 +1943,27 @@ export default function SmartLearningView({
             ) {
                 throw new Error(formatApiDetail(data.detail) || "Keine Bewertung erhalten.");
             }
-            const score = Math.max(0, Math.min(2, Number(gradeRaw.score) || 0));
+            let score = Math.max(0, Math.min(2, Number(gradeRaw.score) || 0));
+            const containsRaw = gradeRaw.contains_answer;
+            const containsKnown = containsRaw !== undefined && containsRaw !== null && containsRaw !== "";
+            const containsAnswer =
+                containsRaw === true ||
+                containsRaw === 1 ||
+                String(containsRaw || "").toLowerCase() === "true";
+            // Backend should already clamp; mirror here so a lone correct=true cannot pass a dog photo.
+            if (containsKnown && !containsAnswer) score = 0;
+            if (score >= 2 && containsKnown && !containsAnswer) score = 0;
+            const passed = score >= 2;
             const result: DrawingGradeResult = {
-                correct: score >= 2 || gradeRaw.correct === true,
+                correct: passed,
                 score,
                 feedback:
                     String(gradeRaw.feedback || "").trim() ||
-                    (score >= 2 ? "Passt." : "Noch nicht ausreichend."),
+                    (passed
+                        ? "Passt."
+                        : containsKnown && !containsAnswer
+                          ? "Das Bild enthält keine erkennbare Antwort zur Aufgabe."
+                          : "Noch nicht ausreichend."),
                 matched_rubric: Array.isArray(gradeRaw.matched_rubric)
                     ? gradeRaw.matched_rubric.map((x) => String(x))
                     : [],
@@ -3094,10 +3123,9 @@ export default function SmartLearningView({
                                 <DrawingAnswerPad
                                     key={`assess-hand-${current.lesson.id}-${assessIdx}-${fails}`}
                                     allowUpload
-                                    uploadOnly
-                                    disabled={drawingBusy || textGradeBusy}
+                                    disabled={false}
                                     busy={drawingBusy}
-                                    submitLabel="Handschrift prüfen"
+                                    submitLabel="Zeichnung / Foto prüfen"
                                     uploadLabel="Foto der Handschrift"
                                     onSubmit={(payload) => {
                                         void (async () => {
@@ -3383,7 +3411,9 @@ export default function SmartLearningView({
                         <ClipboardList size={18} className="text-[#5B9DFF]" /> Probeklausur starten
                     </h3>
                     <p className="text-sm text-gray-400">
-                        Wähle die Klausurlänge. Es werden echte Aufgaben mit Punkten generiert — kein Quiz-Drill.
+                        Wähle die Klausurlänge. Es werden echte Aufgaben mit Punkten generiert — jedes Prompt ist
+                        allein lösbar (ohne Übungsblatt). Neu generieren empfiehlt sich, wenn alte Aufgaben noch
+                        auf „Aufgabe 2a“ o.&nbsp;Ä. verweisen.
                     </p>
                     <div className="space-y-2">
                         {(Object.keys(EXAM_PRESETS) as SmartLearningExamPreset[]).map((key) => {
@@ -3699,6 +3729,13 @@ export default function SmartLearningView({
                         <span className="text-xs font-medium text-[#9EC5FF] tabular-nums">{qPoints} Pkt</span>
                     </div>
 
+                    {examPromptNeedsExternalMaterial(q.prompt) ? (
+                        <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+                            Diese Aufgabenstellung verweist auf anderes Material (z.&nbsp;B. „wie in Aufgabe …“).
+                            In der Probeklausur liegt das nicht vor — Klausur unter „Probeklausur“ neu generieren.
+                        </div>
+                    ) : null}
+
                     {isCloze ? (
                         <ClozeInputs
                             prompt={q.prompt}
@@ -3733,10 +3770,9 @@ export default function SmartLearningView({
                                 <DrawingAnswerPad
                                     key={`exam-hand-${qRealIdx}-${examIndex}`}
                                     allowUpload
-                                    uploadOnly
-                                    disabled={drawingBusy || textGradeBusy}
+                                    disabled={false}
                                     busy={drawingBusy}
-                                    submitLabel="Handschrift prüfen"
+                                    submitLabel="Zeichnung / Foto prüfen"
                                     uploadLabel="Foto der Handschrift"
                                     onSubmit={(payload) => {
                                         void (async () => {
@@ -4133,10 +4169,9 @@ export default function SmartLearningView({
                                         <DrawingAnswerPad
                                             key={`deep-hand-${step.id}`}
                                             allowUpload
-                                            uploadOnly
-                                            disabled={drawingBusy}
+                                            disabled={false}
                                             busy={drawingBusy}
-                                            submitLabel="Handschrift prüfen"
+                                            submitLabel="Zeichnung / Foto prüfen"
                                             uploadLabel="Foto der Handschrift"
                                             onSubmit={(payload) => {
                                                 void (async () => {

@@ -170,7 +170,8 @@ MARKDOWN- UND LATEX-LAYOUT (verbindlich):
 - Display-Mathe IMMER auf eigenen Zeilen: Leerzeile, dann $$, Formel, $$, Leerzeile. Niemals $$ mitten in einem Fließtext-Satz und niemals #### oder --- INNEN in einer $$...$$-Umgebung.
 - Überschriften (##, ###, ####) und Trennlinien (---) stehen allein am Zeilenanfang.
 - Doppelbrüche, \\sum, \\oint, \\int IMMER als Blockformel $$...$$, nie inline $...$.
-- KEINE ASCII-Schaltpläne, ASCII-Kunst oder PlantUML. Diagramme/PAPs NUR als Mermaid:
+- KEINE ASCII-Kunst und kein PlantUML.
+- PAPs / Flussdiagramme / Algorithmen: NUR als Mermaid:
   ```mermaid
   flowchart TD
     Start((Start)) --> Eingabe[/Eingabe/]
@@ -180,6 +181,31 @@ MARKDOWN- UND LATEX-LAYOUT (verbindlich):
     Prozess --> Ende
   ```
 - PAP-/Flowchart-Regeln: Fence-Label `mermaid` (oder `pap`); Header `flowchart TD` (lieber kompakt vertikal) oder `flowchart LR`; Kanten NUR als `-->` (nie einzelnes `->`); JEDE Kante in eigener Zeile (`A --> B`, nie `A --> B --> C`); Formeln/Klammern/Schrägstriche in Labels IMMER in Anführungszeichen, z. B. `CalcA["a = (a + b) / 2"]`, `D{"x < 0?"}`; Formen: `Start((Start))`, `P["Prozess"]`, `E{"Entscheidung?"}`, `IO[/"Eingabe"/]`; kein HTML/`<br>` in Labels — kurze einzeilige Texte; max. 10 Knoten pro Diagramm (sonst aufteilen); keine leeren Dummy-Knoten.
+- Elektrische Schaltpläne / Netzwerke / Ersatzschaltbilder: NIEMALS als Mermaid-Flowchart-Kästchen (Uq/Ri als Boxen ist verboten). Stattdessen SVG-Fence mit echten Schaltsymbolen:
+  ```svg
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 240" role="img">
+    <!-- Beispiel: Realspannungsquelle Uq + Ri, Klemmen A/B, Last RL -->
+    <rect x="40" y="40" width="160" height="160" fill="none" stroke="#94A3B8" stroke-dasharray="4 3"/>
+    <text x="120" y="32" text-anchor="middle" fill="#CBD5E1" font-size="13">Realspannungsquelle</text>
+    <circle cx="90" cy="120" r="22" fill="none" stroke="#E8EEF8" stroke-width="2"/>
+    <text x="90" y="124" text-anchor="middle" fill="#E8EEF8" font-size="14">Uq</text>
+    <line x1="112" y1="120" x2="150" y2="120" stroke="#E8EEF8" stroke-width="2"/>
+    <rect x="150" y="108" width="40" height="24" fill="none" stroke="#E8EEF8" stroke-width="2"/>
+    <text x="170" y="100" text-anchor="middle" fill="#E8EEF8" font-size="13">Ri</text>
+    <line x1="190" y1="120" x2="260" y2="120" stroke="#E8EEF8" stroke-width="2"/>
+    <circle cx="260" cy="120" r="4" fill="#E8EEF8"/>
+    <text x="260" y="108" text-anchor="middle" fill="#9EC5FF" font-size="12">A</text>
+    <line x1="260" y1="120" x2="340" y2="120" stroke="#E8EEF8" stroke-width="2"/>
+    <rect x="340" y="70" width="28" height="100" fill="none" stroke="#E8EEF8" stroke-width="2"/>
+    <text x="392" y="124" fill="#E8EEF8" font-size="13">RL</text>
+    <line x1="354" y1="170" x2="354" y2="200" stroke="#E8EEF8" stroke-width="2"/>
+    <line x1="90" y1="200" x2="354" y2="200" stroke="#E8EEF8" stroke-width="2"/>
+    <line x1="90" y1="142" x2="90" y2="200" stroke="#E8EEF8" stroke-width="2"/>
+    <circle cx="260" cy="200" r="4" fill="#E8EEF8"/>
+    <text x="260" y="220" text-anchor="middle" fill="#9EC5FF" font-size="12">B</text>
+  </svg>
+  ```
+- SVG-Regeln: viewBox setzen; stroke/fill hell (#E8EEF8 / #9EC5FF) auf dunklem Hintergrund; Spannungsquelle = Kreis mit ± oder Uq; Widerstand = Rechteck oder Zickzack mit Label; Klemmen als Punkte A/B; gestrichelter Rahmen nur für „ideale/reale Quelle“-Gruppierung; keine Scripts, kein Fremd-HTML.
 """
 
 MATH_ACCURACY_INSTRUCTIONS = """
@@ -1236,10 +1262,18 @@ PROBEKLAUSUR — wie eine echte schriftliche Prüfung (KEIN Quiz-Drill):
 - Titel prüfungsnah (Fach + „Probeklausur“). Feld instructions: 1–3 Sätze (Hilfsmittel, Hinweise, Bestehen ca. 50%).
 - total_points: {tp}, pass_percent: 50.
 
+SELBSTSTÄNDIGE AUFGABEN (kritisch — Probeklausur ≠ Übungsblatt):
+- Jede Aufgabe muss ALLEINE lösbar sein. Der Schüler sieht in der Probeklausur KEIN Übungsblatt und KEINE anderen Materialien.
+- VERBOTEN in prompt: Verweise wie „wie in Aufgabe 2a“, „siehe Aufgabe …“, „wie zuvor beschrieben“, „laut Übungsblatt“, „aus dem Skript Seite …“, „wie in der Vorlesung“.
+- Wenn eine Teilaufgabe auf Wissen/Algorithmus/Definition aus einer Vorlage aufbaut: den nötigen Inhalt KURZ IN DIE AUFGABE selbst schreiben (z. B. Euklid-Schritte, Formel, Code-Snippet, Definition) — nicht nur darauf verweisen.
+- Teilaufgaben (2a/2b) dürfen aufeinander aufbauen, aber dann muss 2a in DIESER Klausur existieren und 2b den Zwischenstand mitliefern ODER die Annahme klar nennen („Angenommen …“). Nie auf Aufgaben außerhalb dieser Klausur verweisen.
+- drawing/PAP/Diagramm: Algorithmus, Ein-/Ausgabe und Randbedingungen vollständig in prompt + rubric; nichts „wie in Aufgabe X“ voraussetzen.
+
 HOCHGELADENE ÜBUNGEN / TESTS / ALTKLAUSUREN (falls im Material):
 - Wenn PDFs/Bilder/Texte Übungsblätter, Tests, Probeklausuren oder Altklausuren enthalten: ORIENTIERE die Probeklausur daran.
 - Übernehme Stil, Aufgabentypen, Nummerierung (1 / 1a / 1b), Punktelogik und Schwierigkeitsniveau der Vorlagen.
 - Baue PARALLEL-Varianten: gleiche Kompetenzziele und Struktur, aber andere Zahlen/Beispiele/Formulierungen — KEINE 1:1-Kopie.
+- Beim Umbau aus Übungsblättern: Querverweise auflösen und fehlenden Kontext in die neue Aufgabenstellung einbetten.
 - Reihenfolge wie in einer echten Klausur: Grundlagen → Anwendung → Transfer; decke die Themen der Vorlagen ab.
 - Wenn mehrere Übungen/Tests vorhanden sind: mische typische Muster daraus statt nur aus dem Lernpfad-Quiz zu ziehen.
 """.strip()
@@ -1856,7 +1890,7 @@ Kapitel (chapter_id verwenden):
 
 Schwierigkeit: {diff} — {diff_line}
 {AIService._exam_prompt_rules(preset)}
-Wenn im angehängten Material Übungsblätter, Tests oder Altklausuren vorkommen: baue die Probeklausur vorrangig nach deren Aufbau (Aufgabenfolge, Teilaufgaben, Punkte, Stil).
+Wenn im angehängten Material Übungsblätter, Tests oder Altklausuren vorkommen: baue die Probeklausur vorrangig nach deren Aufbau (Aufgabenfolge, Teilaufgaben, Punkte, Stil) — aber formuliere JEDE Aufgabe selbstständig lösbar (keine „siehe Aufgabe …“-Verweise aus den Vorlagen übernehmen).
 {"Zusatz vom Nutzer: " + custom_line if custom_line else ""}
 {MATH_ACCURACY_INSTRUCTIONS}
 
@@ -2327,7 +2361,7 @@ Analysiere das Material und erstelle die Deep-Learning-Session:
             model_answer = (answer or "").strip()
             expl = (explanation or "").strip()
 
-            grade_prompt = f"""Du bewertest eine Schüler-Zeichnung / Skizze / Foto eines Diagramms (z. B. Programmablaufplan, Flussdiagramm, Struktur).
+            grade_prompt = f"""Du bewertest eine Schüler-Antwort als BILD: Handschrift, Skizze, Diagramm oder Foto einer handgeschriebenen/gezeichneten Lösung.
 
 AUFGABE:
 {q}
@@ -2340,8 +2374,16 @@ RUBRIK (jedes Kriterium prüfen):
 
 {("Zusatz-Erklärung für dich: " + expl) if expl else ""}
 
+STRIKTE REGELN — unbedingt einhalten:
+1. Das Bild MUSS eine erkennbare fachliche Antwort zur AUFGABE enthalten (lesbare Handschrift, Formeln, Code, Diagramm, Stichpunkte zur Frage).
+2. Zeigt das Bild etwas anderes (Tier, Hund, Katze, Person, Landschaft, Meme, Deko, leeres Blatt, unleserlicher Klecks, Screenshot ohne Antworttext) → contains_answer=false, score=0, correct=false.
+3. Rate NIEMALS den Inhalt und erfinde KEINE gelesene Antwort. Wenn du die Lösung nicht klar erkennst → score 0 (oder höchstens 1 bei teilweise lesbar).
+4. Vergleiche NUR das, was im Bild wirklich steht, mit Muster/Rubrik. Die Musterlösung im Prompt ist KEINE Schülerantwort.
+5. Sei streng: bei Zweifel immer den niedrigeren Score wählen. Volle Punktzahl nur bei klar erkennbarer, inhaltlich passender Antwort.
+
 Antworte NUR mit gültigem JSON (kein Markdown):
 {{
+  "contains_answer": false,
   "score": 0,
   "correct": false,
   "feedback": "kurze Begründung auf Deutsch (1–3 Sätze)",
@@ -2349,11 +2391,13 @@ Antworte NUR mit gültigem JSON (kein Markdown):
 }}
 
 Bewertung:
-- score 2 = ausreichend richtig für „bestanden“ (Kern der Rubrik erkennbar, auch wenn unsauber gezeichnet)
-- score 1 = teilweise (wichtige Teile fehlen oder falsch)
-- score 0 = falsch / unleserlich / nicht zur Aufgabe
-- correct = true nur wenn score == 2
-- matched_rubric: nur Kriterien, die klar erfüllt sind
+- contains_answer = true NUR wenn im Bild klar eine fachliche Antwort zur Aufgabe erkennbar ist
+- wenn contains_answer false → score MUSS 0 und correct false
+- score 2 = ausreichend richtig für „bestanden“ (Kern der Rubrik im Bild erkennbar, auch wenn unsauber)
+- score 1 = teilweise (wichtige Teile fehlen, falsch oder kaum lesbar)
+- score 0 = falsch / unleserlich / irrelevant / nicht zur Aufgabe
+- correct = true nur wenn score == 2 UND contains_answer == true
+- matched_rubric: nur Kriterien, die klar im Bild erfüllt sind (sonst [])
 """
 
             model = genai.GenerativeModel(
@@ -2384,22 +2428,51 @@ Bewertung:
             except Exception:
                 score = 0
             score = max(0, min(2, score))
-            correct = bool(parsed.get("correct")) if "correct" in parsed else score >= 2
-            if score >= 2:
-                correct = True
-            elif score <= 0:
-                correct = False
-            feedback = str(parsed.get("feedback") or "").strip() or (
-                "Gut erkennbar." if correct else "Noch nicht ausreichend."
-            )
+
+            contains_raw = parsed.get("contains_answer")
+            if isinstance(contains_raw, str):
+                low = contains_raw.strip().lower()
+                if low in ("false", "0", "no", "nein"):
+                    contains_answer = False
+                elif low in ("true", "1", "yes", "ja"):
+                    contains_answer = True
+                else:
+                    contains_answer = None
+            elif contains_raw is None:
+                contains_answer = None
+            else:
+                contains_answer = bool(contains_raw)
+
+            # Irrelevant / non-answer images → always fail.
+            if contains_answer is False:
+                score = 0
+            # Full credit requires an explicit contains_answer=true (blocks dog photos etc.).
+            elif score >= 2 and contains_answer is not True:
+                score = 0
+                contains_answer = False
+
+            correct = score >= 2 and contains_answer is True
+            feedback = str(parsed.get("feedback") or "").strip()
+            if contains_answer is False:
+                feedback = feedback or (
+                    "Das Bild enthält keine erkennbare Antwort zur Aufgabe "
+                    "(z. B. Handschrift, Skizze oder Notizen). Bitte die Lösung fotografieren."
+                )
+            elif not feedback:
+                feedback = "Gut erkennbar." if correct else "Noch nicht ausreichend."
             matched = parsed.get("matched_rubric") if isinstance(parsed.get("matched_rubric"), list) else []
-            matched_out = [str(x).strip() for x in matched if str(x).strip()][:8]
+            matched_out = (
+                []
+                if contains_answer is False
+                else [str(x).strip() for x in matched if str(x).strip()][:8]
+            )
 
             result = {
                 "correct": correct,
                 "score": score,
                 "feedback": feedback,
                 "matched_rubric": matched_out,
+                "contains_answer": bool(contains_answer) if contains_answer is not None else score > 0,
             }
             if not return_meta:
                 return result
