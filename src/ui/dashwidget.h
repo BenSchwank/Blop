@@ -124,10 +124,10 @@ private:
   QPushButton *m_calToday{nullptr};
   bool m_calTodayWanted{false};
   QPushButton *m_headerLink{nullptr};
-  QWidget *m_calSeg{nullptr};
+  QPushButton *m_calViewBtn{nullptr};
   QDate m_calSelected{QDate::currentDate()};
   QString m_calView{QStringLiteral("monat")};
-  void syncCalSeg();
+  void syncCalViewBtn();
   QPushButton *m_btnGear{nullptr};
   // "focus" board block: in-tile settings flip + last-rendered signature.
   bool m_focusSettings{false};

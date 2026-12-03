@@ -222,6 +222,8 @@ qt_add_executable(Blop
     src/ui/dashwidget.h
     src/ui/todostore.cpp
     src/ui/todostore.h
+    src/ui/donetodosoverlay.cpp
+    src/ui/donetodosoverlay.h
     src/ui/calendarservice.cpp
     src/ui/calendarservice.h
     src/ui/calendareventeditor.cpp

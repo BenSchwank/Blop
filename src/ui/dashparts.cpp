@@ -17,6 +17,7 @@
 #include <QDir>
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QLocale>
 #include <QSoundEffect>
 #include <QWheelEvent>
 #include <cmath>
@@ -163,6 +164,19 @@ QPixmap blockBadgePixmap(const QString &id, int px) {
   blopDrawToolbarGlyph64(&p, glyph, c);
   p.restore();
   return pm;
+}
+
+QColor eventColor(const CalendarEvent &event) {
+  if (!event.color.isEmpty())
+    return QColor(event.color);
+  static const QColor kPalette[] = {
+      QColor(0x8B, 0x5C, 0xF6), QColor(0x3B, 0x82, 0xF6),
+      QColor(0x14, 0xB8, 0xA6), QColor(0xF5, 0x9E, 0x0B),
+      QColor(0xF4, 0x3F, 0x5E), QColor(0x22, 0xC5, 0x5E)};
+  const QString key = event.source + QLatin1Char('/') +
+                      (event.id.isEmpty() ? event.title : event.id);
+  const uint h = qHash(key);
+  return kPalette[h % 6];
 }
 
 namespace {
@@ -697,59 +711,83 @@ void WeekStrip::mouseReleaseEvent(QMouseEvent *event) {
 // ---------------------------------------------------------- TimelineList ---
 
 namespace {
+/// Event card: rounded tinted bg, 3px left color bar, colored time, ink
+/// title, muted location; optional accent chip ("JETZT"/"in N Min").
 class TimelineRow : public QFrame {
 public:
-  TimelineRow(const CalendarEvent &ev, QWidget *parent) : QFrame(parent) {
+  TimelineRow(const CalendarEvent &ev, const QString &badge,
+              QWidget *parent)
+      : QFrame(parent) {
     setCursor(Qt::PointingHandCursor);
+    const QColor c = DashParts::eventColor(ev);
+    QColor bg = c;
+    bg.setAlphaF(0.14);
+    setStyleSheet(QStringLiteral(
+        "QFrame { background: %1; border: none; border-radius: %2px; }")
+                      .arg(bg.name(QColor::HexArgb))
+                      .arg(UiScale::dp(10)));
     auto *lay = new QHBoxLayout(this);
-    lay->setContentsMargins(0, UiScale::dp(5), 0, UiScale::dp(5));
-    lay->setSpacing(UiScale::dp(10));
-
-    auto *time = new QLabel(
-        ev.allDay ? QStringLiteral("Ganztägig")
-                  : ev.start.time().toString(QStringLiteral("HH:mm")),
-        this);
-    time->setFixedWidth(UiScale::dp(56));
-    time->setStyleSheet(
-        QStringLiteral("color: %1; font-size: 11px; font-weight: 550;"
-                       "background: transparent;")
-            .arg(DashParts::mutedCss()));
-    lay->addWidget(time, 0, Qt::AlignTop);
+    lay->setContentsMargins(UiScale::dp(4), UiScale::dp(5), UiScale::dp(8),
+                            UiScale::dp(5));
+    lay->setSpacing(UiScale::dp(8));
 
     auto *bar = new QFrame(this);
     bar->setFixedWidth(UiScale::dp(3));
-    bar->setMinimumHeight(UiScale::dp(30));
-    const QColor c =
-        ev.color.isEmpty() ? DashParts::accent() : QColor(ev.color);
+    bar->setMinimumHeight(UiScale::dp(28));
     bar->setStyleSheet(
         QStringLiteral("background: %1; border: none; border-radius: 2px;")
             .arg(c.name(QColor::HexRgb)));
     lay->addWidget(bar, 0);
 
     auto *col = new QWidget(this);
+    col->setStyleSheet(QStringLiteral("background: transparent;"));
     auto *colLay = new QVBoxLayout(col);
     colLay->setContentsMargins(0, 0, 0, 0);
     colLay->setSpacing(UiScale::dp(1));
+    const QString timeText =
+        ev.allDay ? QStringLiteral("Ganztägig")
+                  : ev.end.isValid() && ev.end != ev.start
+                        ? QStringLiteral("%1–%2")
+                              .arg(ev.start.time().toString(
+                                       QStringLiteral("HH:mm")),
+                                   ev.end.time().toString(
+                                       QStringLiteral("HH:mm")))
+                        : ev.start.time().toString(QStringLiteral("HH:mm"));
+    auto *time = new QLabel(timeText, col);
+    time->setStyleSheet(
+        QStringLiteral("color: %1; font-size: 11px; font-weight: 600;"
+                       "background: transparent;")
+            .arg(c.name(QColor::HexRgb)));
+    colLay->addWidget(time);
     auto *title = new QLabel(
         ev.title.isEmpty() ? QStringLiteral("Termin") : ev.title, col);
     title->setWordWrap(false);
     title->setStyleSheet(
-        QStringLiteral("color: %1; font-size: 13px; font-weight: 550;"
+        QStringLiteral("color: %1; font-size: 12px; font-weight: 550;"
                        "background: transparent;")
             .arg(DashParts::inkCss()));
     colLay->addWidget(title);
-    if (!ev.allDay && ev.end.isValid()) {
-      auto *range = new QLabel(
-          QStringLiteral("%1 – %2")
-              .arg(ev.start.time().toString(QStringLiteral("HH:mm")),
-                   ev.end.time().toString(QStringLiteral("HH:mm"))),
-          col);
-      range->setStyleSheet(
+    if (!ev.location.isEmpty()) {
+      auto *loc = new QLabel(ev.location, col);
+      loc->setStyleSheet(
           QStringLiteral("color: %1; font-size: 11px; background: transparent;")
               .arg(DashParts::mutedCss()));
-      colLay->addWidget(range);
+      colLay->addWidget(loc);
     }
     lay->addWidget(col, 1);
+
+    if (!badge.isEmpty()) {
+      auto *chip = new QLabel(badge, this);
+      QColor cbg = DashParts::accent();
+      cbg.setAlphaF(0.18);
+      chip->setStyleSheet(QStringLiteral(
+          "color: %1; background: %2; border: none; border-radius: %3px;"
+          "padding: 1px 6px; font-size: 9px; font-weight: 700;")
+                              .arg(DashParts::accent().name(QColor::HexRgb),
+                                   cbg.name(QColor::HexArgb))
+                              .arg(UiScale::dp(7)));
+      lay->addWidget(chip, 0, Qt::AlignTop);
+    }
   }
 };
 } // namespace
@@ -760,7 +798,8 @@ TimelineList::TimelineList(QWidget *parent) : QWidget(parent) {
   lay->setSpacing(0);
 }
 
-void TimelineList::setEvents(const QVector<CalendarEvent> &events) {
+void TimelineList::setEvents(const QVector<CalendarEvent> &events,
+                             bool isToday) {
   auto *lay = qobject_cast<QVBoxLayout *>(layout());
   while (QLayoutItem *it = lay->takeAt(0)) {
     if (it->widget())
@@ -768,12 +807,30 @@ void TimelineList::setEvents(const QVector<CalendarEvent> &events) {
     delete it;
   }
   if (events.isEmpty()) {
-    auto *empty =
-        new QLabel(QStringLiteral("Keine Termine an diesem Tag."), this);
-    empty->setStyleSheet(
-        QStringLiteral("color: %1; font-size: 13px; background: transparent;")
+    auto *empty = new QWidget(this);
+    auto *el = new QVBoxLayout(empty);
+    el->setContentsMargins(0, UiScale::dp(8), 0, 0);
+    el->setSpacing(UiScale::dp(6));
+    auto *lbl = new QLabel(QStringLiteral("Keine Termine"), empty);
+    lbl->setAlignment(Qt::AlignCenter);
+    lbl->setStyleSheet(
+        QStringLiteral("color: %1; font-size: 12px; background: transparent;")
             .arg(DashParts::mutedCss()));
+    el->addWidget(lbl);
+    auto *add = new QPushButton(QStringLiteral("+ Termin anlegen"), empty);
+    add->setObjectName(QStringLiteral("dashTimelineAdd"));
+    add->setFlat(true);
+    add->setCursor(Qt::PointingHandCursor);
+    add->setStyleSheet(QStringLiteral(
+        "QPushButton { color: %1; font-size: 12px; font-weight: 600;"
+        "background: transparent; border: none; padding: 2px 6px; }"
+        "QPushButton:hover { color: %2; }")
+        .arg(DashParts::accent().name(QColor::HexRgb),
+             DashParts::inkCss()));
+    add->installEventFilter(this);
+    el->addWidget(add, 0, Qt::AlignHCenter);
     lay->addWidget(empty);
+    lay->addStretch(1);
     return;
   }
   QVector<CalendarEvent> allDay, timed;
@@ -783,12 +840,28 @@ void TimelineList::setEvents(const QVector<CalendarEvent> &events) {
             [](const CalendarEvent &a, const CalendarEvent &b) {
               return a.start < b.start;
             });
+  // Badge the first current/upcoming event when the shown day is today.
+  bool badgeUsed = false;
+  const QDateTime now = QDateTime::currentDateTime();
   for (const auto &e : allDay + timed) {
-    const QString id = e.id;
-    auto *row = new TimelineRow(e, this);
+    QString badge;
+    if (isToday && !badgeUsed && !e.allDay && e.start.isValid()) {
+      if (e.start <= now && (!e.end.isValid() || e.end >= now)) {
+        badge = QStringLiteral("JETZT");
+        badgeUsed = true;
+      } else if (e.start > now) {
+        const qint64 mins = now.secsTo(e.start) / 60;
+        if (mins < 24 * 60) {
+          badge = QStringLiteral("in %1 Min").arg(mins + 1);
+          badgeUsed = true;
+        }
+      }
+    }
+    auto *row = new TimelineRow(e, badge, this);
     row->installEventFilter(this);
-    row->setProperty("dashEventId", id);
+    row->setProperty("dashEventId", e.id);
     lay->addWidget(row);
+    lay->addSpacing(UiScale::dp(4));
   }
   lay->addStretch(1);
 }
@@ -797,6 +870,10 @@ bool TimelineList::eventFilter(QObject *watched, QEvent *event) {
   if (event->type() == QEvent::MouseButtonRelease) {
     const auto *me = static_cast<QMouseEvent *>(event);
     if (me->button() == Qt::LeftButton) {
+      if (watched->objectName() == QLatin1String("dashTimelineAdd")) {
+        emit addRequested();
+        return true;
+      }
       const QString id = watched->property("dashEventId").toString();
       if (!id.isEmpty()) {
         emit eventPicked(id);
@@ -909,6 +986,17 @@ void ProgressBarRow::changeEvent(QEvent *event) { QWidget::changeEvent(event); }
 
 CountUpLabel::CountUpLabel(std::function<QString(double)> fmt, QWidget *parent)
     : QLabel(parent), m_fmt(std::move(fmt)) {}
+
+void CountUpLabel::setLinkMode(bool on) {
+  m_link = on;
+  setCursor(on ? Qt::PointingHandCursor : Qt::ArrowCursor);
+}
+
+void CountUpLabel::mouseReleaseEvent(QMouseEvent *event) {
+  QLabel::mouseReleaseEvent(event);
+  if (m_link && rect().contains(event->pos()))
+    emit clicked();
+}
 
 void CountUpLabel::showEvent(QShowEvent *event) {
   QLabel::showEvent(event);
@@ -1083,13 +1171,36 @@ FocusDial::FocusDial(QWidget *parent) : QWidget(parent) {
   setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
   setFixedSize(UiScale::dp(150), UiScale::dp(150));
   setFocusPolicy(Qt::StrongFocus);
+  setMouseTracking(true);
+  m_valueAnim = new QVariantAnimation(this);
+  m_valueAnim->setDuration(90);
+  m_valueAnim->setEasingCurve(QEasingCurve::OutCubic);
+  connect(m_valueAnim, &QVariantAnimation::valueChanged, this,
+          [this](const QVariant &v) {
+            m_displayMin = v.toDouble();
+            update();
+          });
   connect(&BlopTheme::instance(), &BlopTheme::themeChanged, this,
           [this]() { update(); });
 }
 
+void FocusDial::setTargetMin(double v, bool animate) {
+  m_valueMin = qBound(0.0, v, 90.0);
+  m_valueAnim->stop();
+  if (animate && !BlopMotion::reduceMotion() &&
+      qAbs(m_displayMin - m_valueMin) > 0.005) {
+    m_valueAnim->setStartValue(m_displayMin);
+    m_valueAnim->setEndValue(m_valueMin);
+    m_valueAnim->start();
+  } else {
+    m_displayMin = m_valueMin;
+    update();
+  }
+}
+
 void FocusDial::setState(double valueMin, const QString &timeText,
                          const QString &phaseText, const QColor &arcColor) {
-  m_valueMin = qBound(0.0, valueMin, 90.0);
+  setTargetMin(valueMin, true);
   if (!timeText.isEmpty())
     m_time = timeText;
   m_phase = phaseText;
@@ -1132,32 +1243,27 @@ QSize FocusDial::minimumSizeHint() const {
   return QSize(UiScale::dp(96), UiScale::dp(96));
 }
 
-void FocusDial::pickAt(const QPoint &pos) {
+double FocusDial::angleDeg(const QPoint &pos) const {
   const QPointF c = rect().center();
-  double deg = qRadiansToDegrees(
-      qAtan2(pos.x() - c.x(), -(pos.y() - c.y())));
+  double deg =
+      qRadiansToDegrees(qAtan2(pos.x() - c.x(), -(pos.y() - c.y())));
   if (deg < 0)
     deg += 360.0;
-  double mins = deg / 6.0; // 60 min per revolution
-  if (QGuiApplication::keyboardModifiers() & Qt::ShiftModifier)
-    mins = qRound(mins / 5.0) * 5.0;
-  // Kitchen-timer clamp: crossing 12 o'clock never wraps — a jump of more
-  // than half the scale means we hit the end stop.
-  if (qAbs(mins - m_valueMin) > 30.0)
-    mins = (m_valueMin > 30.0) ? 60.0 : 1.0;
-  emitMinutes(qBound(1, qRound(mins), 60));
+  return deg;
+}
+
+qreal FocusDial::ringInnerRadius() const {
+  return arcRadius() - UiScale::dp(16);
 }
 
 void FocusDial::emitMinutes(int minutes) {
   minutes = qBound(1, minutes, 60);
   if (minutes == qRound(m_valueMin)) {
-    m_valueMin = minutes;
     update();
     return;
   }
-  m_valueMin = minutes;
+  setTargetMin(minutes, true);
   playTick();
-  update();
   emit minutesPicked(minutes);
 }
 
@@ -1184,15 +1290,24 @@ void FocusDial::playTick() {
 }
 
 void FocusDial::mousePressEvent(QMouseEvent *event) {
-  if (m_adjustable && event->button() == Qt::LeftButton) {
+  if (event->button() == Qt::LeftButton) {
     const QPointF c = rect().center();
     const QPointF d = event->pos() - c;
     const qreal r = qSqrt(d.x() * d.x() + d.y() * d.y());
-    // Ring area: from just inside the arc out to the tick band.
-    if (r >= arcRadius() - UiScale::dp(12) && r <= width() / 2.0) {
+    if (m_adjustable && r >= ringInnerRadius() && r <= width() / 2.0) {
+      // Relative drag: remember start angle + value, accumulate deltas so
+      // grabbing anywhere never jumps the value.
+      setFocus(Qt::MouseFocusReason);
       m_dragging = true;
+      m_dragStartDeg = angleDeg(event->pos());
+      m_dragStartValue = m_valueMin;
       setCursor(Qt::ClosedHandCursor);
-      pickAt(event->pos());
+      event->accept();
+      return;
+    }
+    if (r < ringInnerRadius()) {
+      setFocus(Qt::MouseFocusReason);
+      m_pressCenter = true;
       event->accept();
       return;
     }
@@ -1202,26 +1317,62 @@ void FocusDial::mousePressEvent(QMouseEvent *event) {
 
 void FocusDial::mouseMoveEvent(QMouseEvent *event) {
   if (m_dragging) {
-    pickAt(event->pos());
+    double delta = angleDeg(event->pos()) - m_dragStartDeg;
+    // Unwrap across ±180° so crossing 12/6 o'clock doesn't flip the delta.
+    while (delta > 180.0)
+      delta -= 360.0;
+    while (delta < -180.0)
+      delta += 360.0;
+    double mins = m_dragStartValue + delta / 6.0; // 60 min per revolution
+    if (event->modifiers() & Qt::ShiftModifier)
+      mins = qRound(mins / 5.0) * 5.0;
+    // End stops like a kitchen timer — clamped, no wrap.
+    emitMinutes(qBound(1, qRound(mins), 60));
     event->accept();
     return;
+  }
+  if (m_adjustable) {
+    const QPointF c = rect().center();
+    const QPointF d = event->pos() - c;
+    const qreal r = qSqrt(d.x() * d.x() + d.y() * d.y());
+    if (r < ringInnerRadius())
+      setCursor(Qt::PointingHandCursor);
+    else if (r <= width() / 2.0)
+      setCursor(Qt::OpenHandCursor);
+    else
+      unsetCursor();
   }
   QWidget::mouseMoveEvent(event);
 }
 
 void FocusDial::mouseReleaseEvent(QMouseEvent *event) {
-  if (m_dragging && event->button() == Qt::LeftButton) {
-    m_dragging = false;
-    setCursor(m_adjustable ? Qt::OpenHandCursor : Qt::ArrowCursor);
-    event->accept();
-    return;
+  if (event->button() == Qt::LeftButton) {
+    if (m_dragging) {
+      m_dragging = false;
+      setCursor(m_adjustable ? Qt::OpenHandCursor : Qt::ArrowCursor);
+      event->accept();
+      return;
+    }
+    if (m_pressCenter) {
+      m_pressCenter = false;
+      const QPointF c = rect().center();
+      const QPointF d = event->pos() - c;
+      if (qSqrt(d.x() * d.x() + d.y() * d.y()) < ringInnerRadius()) {
+        emit centerActivated();
+        event->accept();
+        return;
+      }
+    }
   }
   QWidget::mouseReleaseEvent(event);
 }
 
 void FocusDial::wheelEvent(QWheelEvent *event) {
-  if (!m_adjustable) {
-    QWidget::wheelEvent(event);
+  // Only adjust on explicit intent: keyboard focus or Ctrl held — plain
+  // scrolls must keep scrolling the dashboard.
+  if (!m_adjustable ||
+      !(hasFocus() || (event->modifiers() & Qt::ControlModifier))) {
+    event->ignore();
     return;
   }
   const int step =
@@ -1350,7 +1501,7 @@ void FocusDial::paintEvent(QPaintEvent *) {
   p.setPen(QPen(track, sw, Qt::SolidLine, Qt::FlatCap));
   p.setBrush(Qt::NoBrush);
   p.drawEllipse(arcRect);
-  const double frac = qBound(0.0, m_valueMin / 60.0, 1.0);
+  const double frac = qBound(0.0, m_displayMin / 60.0, 1.0);
   if (frac > 0.001) {
     p.setPen(QPen(acc, sw, Qt::SolidLine, Qt::RoundCap));
     p.drawArc(arcRect, 90 * 16, -qRound(frac * 360 * 16));
@@ -1370,11 +1521,20 @@ void FocusDial::paintEvent(QPaintEvent *) {
   p.drawEllipse(hp, UiScale::dp(2), UiScale::dp(2));
 
   // --- center: phase label above, time centered -----------------------------
+  // The time text must stay inside the inner ring: its width may not
+  // exceed 1.5 × (arcRadius − arc width); shrink the font until it fits.
   QFont tf = font();
-  tf.setPixelSize(26);
   tf.setWeight(QFont::Bold);
   tf.setLetterSpacing(QFont::AbsoluteSpacing, -0.6);
-  const QFontMetrics tm(tf);
+  const qreal maxTimeW = 1.5 * (rArc - UiScale::dp(6));
+  int px = 26;
+  QFontMetrics tm(tf);
+  for (; px > 10; --px) {
+    tf.setPixelSize(px);
+    tm = QFontMetrics(tf);
+    if (tm.horizontalAdvance(m_time) <= maxTimeW)
+      break;
+  }
   const qreal tTop = c.y() - tm.height() / 2.0;
   if (!m_phase.isEmpty()) {
     QFont pf = font();
@@ -1382,15 +1542,290 @@ void FocusDial::paintEvent(QPaintEvent *) {
     pf.setWeight(QFont::Medium);
     pf.setLetterSpacing(QFont::AbsoluteSpacing, 0.5);
     const QFontMetrics pm(pf);
-    p.setFont(pf);
-    p.setPen(DashParts::muted());
-    p.drawText(QRectF(0, tTop - pm.height() - UiScale::dp(2), width(),
-                      pm.height()),
-               Qt::AlignHCenter, m_phase.toUpper());
+    const qreal phaseTop = tTop - pm.height() - UiScale::dp(2);
+    // The "0" label box sits at the top of the label band — only draw the
+    // phase name if it clears that box.
+    const qreal labelBottom =
+        c.y() - rLabel + pm.height() / 2.0 + UiScale::dp(2);
+    if (phaseTop >= labelBottom) {
+      p.setFont(pf);
+      p.setPen(DashParts::muted());
+      p.drawText(QRectF(0, phaseTop, width(), pm.height()),
+                 Qt::AlignHCenter, m_phase.toUpper());
+    }
   }
   p.setFont(tf);
   p.setPen(DashParts::ink());
   p.drawText(QRectF(0, tTop, width(), tm.height()), Qt::AlignHCenter, m_time);
+}
+
+// ------------------------------------------------------- RoundIconButton ---
+
+RoundIconButton::RoundIconButton(Glyph glyph, bool primary, QWidget *parent)
+    : QWidget(parent), m_glyph(glyph), m_primary(primary) {
+  setCursor(Qt::PointingHandCursor);
+  setFixedSize(UiScale::dp(primary ? 40 : 30),
+               UiScale::dp(primary ? 40 : 30));
+  connect(&BlopTheme::instance(), &BlopTheme::themeChanged, this,
+          [this]() { update(); });
+}
+
+void RoundIconButton::setGlyph(Glyph g) {
+  if (m_glyph == g)
+    return;
+  m_glyph = g;
+  update();
+}
+
+void RoundIconButton::paintEvent(QPaintEvent *) {
+  QPainter p(this);
+  p.setRenderHint(QPainter::Antialiasing, true);
+  const QRectF r = rect().adjusted(0.5, 0.5, -0.5, -0.5);
+  const QColor acc = DashParts::accent();
+  const QColor glyphCol =
+      m_primary ? QColor(0xFF, 0xFF, 0xFF) : DashParts::muted();
+  if (m_primary) {
+    p.setPen(Qt::NoPen);
+    p.setBrush(m_hover ? BlopTheme::accentHover() : acc);
+    p.drawEllipse(r);
+  } else {
+    QColor bg = DashParts::ink();
+    bg.setAlphaF(m_hover ? (BlopTheme::instance().isDark() ? 0.10 : 0.07)
+                         : 0.0);
+    p.setPen(QPen(QColor(DashParts::cardBorderCss()), 1));
+    p.setBrush(bg);
+    p.drawEllipse(r.adjusted(0.5, 0.5, -0.5, -0.5));
+  }
+  // Glyph, centered. Geometry in a 24x24 box scaled to the widget.
+  const QPointF c = rect().center();
+  const qreal k = width() / 36.0; // designed at 36dp
+  p.setPen(Qt::NoPen);
+  p.setBrush(glyphCol);
+  switch (m_glyph) {
+  case Play: {
+    QPainterPath tri;
+    const qreal w = 10 * k, h = 12 * k;
+    tri.moveTo(c.x() - w / 2 + 1.2 * k, c.y() - h / 2);
+    tri.lineTo(c.x() + w / 2 + 1.2 * k, c.y());
+    tri.lineTo(c.x() - w / 2 + 1.2 * k, c.y() + h / 2);
+    tri.closeSubpath();
+    p.drawPath(tri);
+    break;
+  }
+  case Pause: {
+    const qreal w = 3.4 * k, h = 12 * k, g = 3.4 * k;
+    p.drawRoundedRect(QRectF(c.x() - g - w / 2, c.y() - h / 2, w, h),
+                      1.2 * k, 1.2 * k);
+    p.drawRoundedRect(QRectF(c.x() + g - w / 2 + w * 0, c.y() - h / 2, w, h),
+                      1.2 * k, 1.2 * k);
+    break;
+  }
+  case Reset: {
+    // Circular arrow: arc + arrowhead.
+    QPen pen(glyphCol, 1.8 * k, Qt::SolidLine, Qt::RoundCap);
+    p.setPen(pen);
+    p.setBrush(Qt::NoBrush);
+    const qreal rr = 6.5 * k;
+    p.drawArc(QRectF(c.x() - rr, c.y() - rr, 2 * rr, 2 * rr), 40 * 16,
+              285 * 16);
+    const qreal a = qDegreesToRadians(40.0);
+    const QPointF tip(c.x() + rr * qCos(a), c.y() - rr * qSin(a));
+    p.setPen(Qt::NoPen);
+    p.setBrush(glyphCol);
+    QPainterPath ah;
+    ah.moveTo(tip + QPointF(4.4 * k, 0.4 * k));
+    ah.lineTo(tip + QPointF(-1.6 * k, -2.6 * k));
+    ah.lineTo(tip + QPointF(-0.6 * k, 3.4 * k));
+    ah.closeSubpath();
+    p.drawPath(ah);
+    break;
+  }
+  case Skip: {
+    QPainterPath tri;
+    const qreal w = 7.5 * k, h = 10 * k;
+    tri.moveTo(c.x() - w / 2 - 1 * k, c.y() - h / 2);
+    tri.lineTo(c.x() + w / 2 - 1 * k, c.y());
+    tri.lineTo(c.x() - w / 2 - 1 * k, c.y() + h / 2);
+    tri.closeSubpath();
+    p.drawPath(tri);
+    p.drawRoundedRect(QRectF(c.x() + w / 2, c.y() - h / 2, 2.4 * k, h),
+                      1 * k, 1 * k);
+    break;
+  }
+  }
+}
+
+void RoundIconButton::mouseReleaseEvent(QMouseEvent *event) {
+  if (event->button() == Qt::LeftButton && rect().contains(event->pos())) {
+    emit clicked();
+    event->accept();
+    return;
+  }
+  QWidget::mouseReleaseEvent(event);
+}
+
+void RoundIconButton::enterEvent(QEnterEvent *event) {
+  QWidget::enterEvent(event);
+  m_hover = true;
+  update();
+}
+
+void RoundIconButton::leaveEvent(QEvent *event) {
+  QWidget::leaveEvent(event);
+  m_hover = false;
+  update();
+}
+
+// ------------------------------------------------------ FocusRoundSegments ---
+
+FocusRoundSegments::FocusRoundSegments(QWidget *parent) : QWidget(parent) {
+  setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  connect(&BlopTheme::instance(), &BlopTheme::themeChanged, this,
+          [this]() { update(); });
+}
+
+void FocusRoundSegments::setState(int round, int total, double fraction,
+                                  const QColor &color) {
+  m_round = round;
+  m_total = qMax(1, total);
+  m_fraction = qBound(0.0, fraction, 1.0);
+  m_color = color;
+  update();
+}
+
+QSize FocusRoundSegments::sizeHint() const {
+  return QSize(UiScale::dp(120), UiScale::dp(8));
+}
+QSize FocusRoundSegments::minimumSizeHint() const {
+  return QSize(UiScale::dp(48), UiScale::dp(8));
+}
+
+void FocusRoundSegments::paintEvent(QPaintEvent *) {
+  QPainter p(this);
+  p.setRenderHint(QPainter::Antialiasing);
+  const int count = qMin(m_total, 12);
+  const qreal gap = UiScale::dp(4);
+  const qreal h = qMin<qreal>(UiScale::dp(6), height());
+  const qreal y = (height() - h) / 2.0;
+  const qreal w = qMax<qreal>(4.0, (width() - gap * (count - 1)) / count);
+  const qreal rad = h / 2.0;
+  const QColor track = BlopTheme::instance().isDark()
+                           ? QColor(255, 255, 255, 28)
+                           : QColor(15, 23, 42, 24);
+  const QColor fill = m_color.isValid() ? m_color : BlopTheme::accentPrimary();
+  for (int i = 0; i < count; ++i) {
+    const QRectF seg(i * (w + gap), y, w, h);
+    p.setPen(Qt::NoPen);
+    p.setBrush(track);
+    p.drawRoundedRect(seg, rad, rad);
+    double frac = 0.0;
+    if (i < m_round - 1)
+      frac = 1.0;
+    else if (i == m_round - 1)
+      frac = m_fraction;
+    if (frac <= 0.0)
+      continue;
+    p.setBrush(fill);
+    const qreal fw = qMax<qreal>(h, seg.width() * frac);
+    p.drawRoundedRect(QRectF(seg.x(), seg.y(), qMin(fw, seg.width()), seg.height()),
+                      rad, rad);
+  }
+}
+
+// ------------------------------------------------------------ FocusWeekChart ---
+
+FocusWeekChart::FocusWeekChart(QWidget *parent) : QWidget(parent) {
+  setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  setFixedHeight(UiScale::dp(28));
+  refresh();
+  connect(&BlopTheme::instance(), &BlopTheme::themeChanged, this,
+          [this]() { update(); });
+}
+
+void FocusWeekChart::refresh() {
+  const QDate monday = QDate::currentDate().addDays(
+      -(QDate::currentDate().dayOfWeek() - 1));
+  QVector<int> mins;
+  for (int i = 0; i < 7; ++i)
+    mins.append(DashParts::focusMinutes(monday.addDays(i)));
+  if (mins == m_mins)
+    return; // called every second by syncFocus — only animate real changes
+  m_mins = mins;
+  m_grow = 1.0;
+  update();
+  if (!BlopMotion::reduceMotion() && isVisible()) {
+    m_grow = 0.0;
+    auto *anim = new QVariantAnimation(this);
+    m_anim = anim;
+    anim->setStartValue(0.0);
+    anim->setEndValue(1.0);
+    anim->setDuration(BlopMotion::duration(450));
+    anim->setEasingCurve(QEasingCurve::OutCubic);
+    connect(anim, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant &v) {
+              m_grow = v.toDouble();
+              update();
+            });
+    connect(anim, &QVariantAnimation::finished, this,
+            [this]() { m_anim.clear(); });
+    anim->start(QAbstractAnimation::DeleteWhenStopped);
+  }
+  update();
+}
+
+QSize FocusWeekChart::sizeHint() const {
+  return QSize(UiScale::dp(140), UiScale::dp(28));
+}
+QSize FocusWeekChart::minimumSizeHint() const {
+  return QSize(UiScale::dp(80), UiScale::dp(28));
+}
+
+void FocusWeekChart::paintEvent(QPaintEvent *) {
+  if (m_mins.size() != 7)
+    return;
+  QPainter p(this);
+  p.setRenderHint(QPainter::Antialiasing);
+  const bool dark = BlopTheme::instance().isDark();
+  const QColor track = dark ? QColor(255, 255, 255, 28)
+                            : QColor(15, 23, 42, 22);
+  const QColor accent = BlopTheme::accentPrimary();
+  const QColor other = dark ? QColor(255, 255, 255, 110)
+                            : QColor(15, 23, 42, 90);
+  const QColor text = BlopTheme::instance().isDark()
+                          ? QColor(255, 255, 255, 120)
+                          : QColor(15, 23, 42, 110);
+
+  const int todayIdx = QDate::currentDate().dayOfWeek() - 1;
+  const int maxMin = qMax(25, *std::max_element(m_mins.begin(), m_mins.end()));
+  const qreal top = 0;
+  const qreal labelH = UiScale::dp(10);
+  const qreal barArea = height() - top - labelH;
+  const qreal gap = UiScale::dp(6);
+  const qreal bw = qMin<qreal>(UiScale::dp(14),
+                               (width() - gap * 6) / 7.0);
+  const qreal span = bw * 7 + gap * 6;
+  const qreal x0 = (width() - span) / 2.0;
+  QFont dayFont = font();
+  dayFont.setPixelSize(UiScale::dp(8));
+  const QLocale loc;
+  for (int i = 0; i < 7; ++i) {
+    const qreal x = x0 + i * (bw + gap);
+    const bool today = i == todayIdx;
+    const double frac = m_mins.at(i) / double(maxMin);
+    const qreal bh = qMax<qreal>(UiScale::dp(3), barArea * frac * m_grow);
+    const qreal rad = qMin<qreal>(bw / 2.0, UiScale::dp(4));
+    // Faint full-height track so empty days still read as a column.
+    p.setPen(Qt::NoPen);
+    p.setBrush(track);
+    p.drawRoundedRect(QRectF(x, top, bw, barArea), rad, rad);
+    p.setBrush(today ? accent : other);
+    p.drawRoundedRect(QRectF(x, top + barArea - bh, bw, bh), rad, rad);
+    p.setPen(today ? accent : text);
+    p.setFont(dayFont);
+    p.drawText(QRectF(x - gap / 2.0, top + barArea, bw + gap, labelH),
+               Qt::AlignHCenter | Qt::AlignVCenter,
+               loc.standaloneDayName(i + 1, QLocale::NarrowFormat).left(1));
+  }
 }
 
 // -------------------------------------------------------------- MonthGrid ---
@@ -1421,8 +1856,9 @@ void MonthGrid::setSelected(const QDate &d) {
   update();
 }
 
-void MonthGrid::setEventDots(const QHash<QDate, QVector<QColor>> &dots) {
-  m_dots = dots;
+void MonthGrid::setEvents(
+    const QHash<QDate, QVector<CalendarEvent>> &events) {
+  m_events = events;
   update();
 }
 
@@ -1450,6 +1886,7 @@ void MonthGrid::paintEvent(QPaintEvent *) {
   // First grid day = Monday of the week containing the 1st.
   const QDate first = m_month.addDays(1 - m_month.dayOfWeek());
   const QColor acc = DashParts::accent();
+  const bool pills = cellH >= UiScale::dp(34);
   QFont nf = font();
   nf.setPixelSize(11);
   for (int row = 0; row < 6; ++row) {
@@ -1470,27 +1907,72 @@ void MonthGrid::paintEvent(QPaintEvent *) {
         p.setPen(Qt::NoPen);
         p.setBrush(acc);
         p.drawEllipse(circ);
-        p.setPen(QColor(0x13, 0x13, 0x13));
+        p.setPen(QColor(0xFF, 0xFF, 0xFF));
       } else {
         if (isSel) {
           p.setPen(QPen(acc, UiScale::dp(2)));
           p.setBrush(Qt::NoBrush);
           p.drawEllipse(circ);
         }
-        p.setPen(inMonth ? QPen(DashParts::ink()) : QPen(DashParts::muted()));
+        QColor ink = DashParts::ink();
+        if (!inMonth)
+          ink.setAlphaF(0.35);
+        else if (col >= 5) // weekend: slightly muted
+          ink.setAlphaF(0.6);
+        p.setPen(ink);
       }
       p.drawText(circ, Qt::AlignCenter, QString::number(d.day()));
-      // Dots under the number.
-      const auto dots = m_dots.value(d);
-      if (!dots.isEmpty()) {
+
+      const auto evs = m_events.value(d);
+      if (evs.isEmpty())
+        continue;
+      if (pills) {
+        // Up to 2 tiny pills: tinted bg + 3px left bar + elided 9px title.
+        QFont pf = font();
+        pf.setPixelSize(9);
+        p.setFont(pf);
+        const QFontMetrics pfm(pf);
+        qreal y = circ.bottom() + UiScale::dp(3);
+        const qreal ph = UiScale::dp(11);
+        const int shown = qMin(2, evs.size());
+        for (int i = 0; i < shown && y + ph <= cell.bottom(); ++i) {
+          const CalendarEvent &e = evs[i];
+          const QColor c = DashParts::eventColor(e);
+          const QRectF pr(cell.left() + 1, y, cellW - 2, ph);
+          QColor bg = c;
+          bg.setAlphaF(0.18);
+          p.setPen(Qt::NoPen);
+          p.setBrush(bg);
+          p.drawRoundedRect(pr, UiScale::dp(3), UiScale::dp(3));
+          p.setBrush(c);
+          p.drawRoundedRect(QRectF(pr.left(), y, UiScale::dp(3), ph), 1, 1);
+          p.setPen(DashParts::ink());
+          p.drawText(pr.adjusted(UiScale::dp(5), 0, -UiScale::dp(2), 0),
+                     Qt::AlignVCenter | Qt::AlignLeft,
+                     pfm.elidedText(
+                         e.title.isEmpty() ? QStringLiteral("Termin")
+                                           : e.title,
+                         Qt::ElideRight,
+                         int(pr.width() - UiScale::dp(7))));
+          y += ph + UiScale::dp(2);
+        }
+        if (evs.size() > shown && y <= cell.bottom()) {
+          p.setPen(DashParts::muted());
+          p.drawText(QRectF(cell.left() + 1, y - UiScale::dp(1), cellW - 2,
+                            UiScale::dp(11)),
+                     Qt::AlignVCenter | Qt::AlignLeft,
+                     QStringLiteral("+%1").arg(evs.size() - shown));
+        }
+      } else {
+        // Compact cells: up to 3 colored dots under the number.
         const qreal dd = UiScale::dp(4);
-        const int n = qMin(3, dots.size());
+        const int n = qMin(3, evs.size());
         const qreal total = n * dd + (n - 1) * UiScale::dp(2);
         qreal x = cell.center().x() - total / 2;
         const qreal y = circ.bottom() + UiScale::dp(3);
         for (int i = 0; i < n; ++i) {
           p.setPen(Qt::NoPen);
-          p.setBrush(dots[i]);
+          p.setBrush(DashParts::eventColor(evs[i]));
           p.drawEllipse(QRectF(x, y, dd, dd));
           x += dd + UiScale::dp(2);
         }
@@ -1522,7 +2004,63 @@ void MonthGrid::mouseReleaseEvent(QMouseEvent *event) {
 namespace {
 constexpr int kWeekStartHour = 7;
 constexpr int kWeekEndHour = 22;
+constexpr int kWeekHeaderDp = 24;
 }
+
+// ------------------------------------------------------------- WeekHeader ---
+
+WeekHeader::WeekHeader(QWidget *parent) : QWidget(parent) {
+  setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  setFixedHeight(UiScale::dp(kWeekHeaderDp));
+  connect(&BlopTheme::instance(), &BlopTheme::themeChanged, this,
+          [this]() { update(); });
+}
+
+void WeekHeader::setWeek(const QDate &monday) {
+  m_monday = monday;
+  update();
+}
+
+QSize WeekHeader::sizeHint() const {
+  return QSize(UiScale::dp(300), UiScale::dp(kWeekHeaderDp));
+}
+QSize WeekHeader::minimumSizeHint() const { return sizeHint(); }
+
+void WeekHeader::paintEvent(QPaintEvent *) {
+  QPainter p(this);
+  p.setRenderHint(QPainter::Antialiasing, true);
+  const int axisW = UiScale::dp(40);
+  const qreal colW = (width() - axisW) / 7.0;
+  if (colW <= 0)
+    return;
+  const QDate today = QDate::currentDate();
+  const QColor acc = DashParts::accent();
+  QFont hf = font();
+  hf.setPixelSize(10);
+  hf.setWeight(QFont::DemiBold);
+  for (int i = 0; i < 7; ++i) {
+    const QDate d = m_monday.addDays(i);
+    const QRectF hd(axisW + i * colW, 0, colW, height());
+    const QString txt = QLocale().toString(d, QStringLiteral("ddd d."));
+    p.setFont(hf);
+    if (d == today) {
+      const QFontMetrics fm(hf);
+      const qreal pw = fm.horizontalAdvance(txt) + UiScale::dp(12);
+      const QRectF pill(hd.center().x() - pw / 2,
+                        hd.center().y() - UiScale::dp(9), pw,
+                        UiScale::dp(18));
+      p.setPen(Qt::NoPen);
+      p.setBrush(acc);
+      p.drawRoundedRect(pill, UiScale::dp(9), UiScale::dp(9));
+      p.setPen(QColor(0xFF, 0xFF, 0xFF));
+    } else {
+      p.setPen(DashParts::muted());
+    }
+    p.drawText(hd, Qt::AlignCenter, txt);
+  }
+}
+
+// --------------------------------------------------------------- WeekGrid ---
 
 WeekGrid::WeekGrid(QWidget *parent) : QWidget(parent) {
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -1536,7 +2074,9 @@ WeekGrid::WeekGrid(QWidget *parent) : QWidget(parent) {
           [this]() { update(); });
 }
 
-int WeekGrid::headerH() const { return UiScale::dp(24); }
+int WeekGrid::headerH() const {
+  return m_externalHeader ? 0 : UiScale::dp(kWeekHeaderDp);
+}
 int WeekGrid::allDayH() const {
   int n = 0;
   for (const auto &e : m_events)
@@ -1588,22 +2128,33 @@ void WeekGrid::paintEvent(QPaintEvent *) {
   const QDate today = QDate::currentDate();
   const QColor acc = DashParts::accent();
 
-  // Day headers (weekday letter + date, today highlighted).
-  QFont hf = font();
-  hf.setPixelSize(10);
-  hf.setWeight(QFont::DemiBold);
-  for (int i = 0; i < 7; ++i) {
-    const QDate d = m_monday.addDays(i);
-    const QRectF hd(axisW + i * colW, 0, colW, hh);
-    const bool isToday = d == today;
-    p.setFont(hf);
-    p.setPen(isToday ? acc : DashParts::muted());
-    p.drawText(hd, Qt::AlignCenter,
-               QLocale().toString(d, QStringLiteral("ddd d.")));
-    if (isToday) {
-      p.setPen(QPen(acc, 1));
-      p.drawLine(QPointF(hd.left() + UiScale::dp(6), hd.bottom() - 1),
-                 QPointF(hd.right() - UiScale::dp(6), hd.bottom() - 1));
+  // Day headers (weekday + date; today = accent pill) — skipped when an
+  // external WeekHeader paints them outside the scroll area.
+  if (!m_externalHeader) {
+    QFont hf = font();
+    hf.setPixelSize(10);
+    hf.setWeight(QFont::DemiBold);
+    for (int i = 0; i < 7; ++i) {
+      const QDate d = m_monday.addDays(i);
+      const QRectF hd(axisW + i * colW, 0, colW, hh);
+      const bool isToday = d == today;
+      p.setFont(hf);
+      const QString txt =
+          QLocale().toString(d, QStringLiteral("ddd d."));
+      if (isToday) {
+        const QFontMetrics fm(hf);
+        const qreal pw = fm.horizontalAdvance(txt) + UiScale::dp(12);
+        const QRectF pill(hd.center().x() - pw / 2, hd.center().y() -
+                              UiScale::dp(9),
+                          pw, UiScale::dp(18));
+        p.setPen(Qt::NoPen);
+        p.setBrush(acc);
+        p.drawRoundedRect(pill, UiScale::dp(9), UiScale::dp(9));
+        p.setPen(QColor(0xFF, 0xFF, 0xFF));
+      } else {
+        p.setPen(DashParts::muted());
+      }
+      p.drawText(hd, Qt::AlignCenter, txt);
     }
   }
 
@@ -1617,22 +2168,26 @@ void WeekGrid::paintEvent(QPaintEvent *) {
       const int c = int(m_monday.daysTo(e.start.date()));
       if (c < 0 || c > 6)
         continue;
-      QColor c2 = e.color.isEmpty() ? acc : QColor(e.color);
-      c2.setAlphaF(0.85);
+      const QColor c2 = DashParts::eventColor(e);
       const QRectF r(axisW + c * colW + 1, adY + row * UiScale::dp(20),
                      colW - 2, UiScale::dp(18));
+      QColor bg = c2;
+      bg.setAlphaF(0.22);
       p.setPen(Qt::NoPen);
-      p.setBrush(c2);
+      p.setBrush(bg);
       p.drawRoundedRect(r, UiScale::dp(4), UiScale::dp(4));
+      p.setBrush(c2);
+      p.drawRoundedRect(QRectF(r.left(), r.top(), UiScale::dp(3), r.height()),
+                        1, 1);
       QFont ef = font();
       ef.setPixelSize(10);
       p.setFont(ef);
-      p.setPen(Qt::white);
-      p.drawText(r.adjusted(UiScale::dp(5), 0, -UiScale::dp(2), 0),
+      p.setPen(DashParts::ink());
+      p.drawText(r.adjusted(UiScale::dp(6), 0, -UiScale::dp(2), 0),
                  Qt::AlignVCenter | Qt::AlignLeft,
                  fontMetrics().elidedText(
                      e.title.isEmpty() ? QStringLiteral("Termin") : e.title,
-                     Qt::ElideRight, int(r.width()) - UiScale::dp(7)));
+                     Qt::ElideRight, int(r.width()) - UiScale::dp(8)));
       m_hit.append({r.toRect(), e.id});
       ++row;
     }
@@ -1681,24 +2236,27 @@ void WeekGrid::paintEvent(QPaintEvent *) {
     const qreal y1 =
         qMax(y0 + UiScale::dp(16),
              adY + qreal(eMin - kWeekStartHour * 60) * hourH / 60.0);
-    QColor c2 = e.color.isEmpty() ? acc : QColor(e.color);
-    c2.setAlphaF(0.85);
+    const QColor c2 = DashParts::eventColor(e);
     const QRectF r(axisW + c * colW + 1, y0, colW - 2, y1 - y0);
+    QColor bg = c2;
+    bg.setAlphaF(0.22);
     p.setPen(Qt::NoPen);
-    p.setBrush(c2);
+    p.setBrush(bg);
     p.drawRoundedRect(r, UiScale::dp(4), UiScale::dp(4));
-    const QRectF textR = r.adjusted(UiScale::dp(4), UiScale::dp(2),
+    p.setBrush(c2);
+    p.drawRoundedRect(QRectF(r.left(), r.top(), UiScale::dp(3), r.height()),
+                      1, 1);
+    const QRectF textR = r.adjusted(UiScale::dp(6), UiScale::dp(2),
                                   -UiScale::dp(3), -UiScale::dp(2));
     p.setFont(ef);
-    p.setPen(Qt::white);
+    p.setPen(DashParts::ink());
     p.drawText(textR, Qt::AlignTop | Qt::AlignLeft,
                fontMetrics().elidedText(
                    e.title.isEmpty() ? QStringLiteral("Termin") : e.title,
                    Qt::ElideRight, int(textR.width())));
     if (r.height() > UiScale::dp(26)) {
       p.setFont(tf);
-      QColor wt(255, 255, 255, 210);
-      p.setPen(wt);
+      p.setPen(DashParts::muted());
       p.drawText(
           textR.adjusted(0, UiScale::dp(13), 0, 0),
           Qt::AlignTop | Qt::AlignLeft,
@@ -1753,73 +2311,6 @@ void WeekGrid::hideEvent(QHideEvent *event) {
 
 // -------------------------------------------------------------- AgendaList ---
 
-namespace {
-
-/// One agenda row: time · colored bar · title · muted location.
-class AgendaRow : public QWidget {
-public:
-  explicit AgendaRow(const CalendarEvent &ev, QWidget *parent = nullptr)
-      : QWidget(parent) {
-    auto *lay = new QHBoxLayout(this);
-    lay->setContentsMargins(0, UiScale::dp(5), 0, UiScale::dp(5));
-    lay->setSpacing(UiScale::dp(8));
-    setCursor(Qt::PointingHandCursor);
-
-    auto *time = new QLabel(
-        ev.allDay ? QStringLiteral("Ganztägig")
-                  : ev.start.time().toString(QStringLiteral("HH:mm")),
-        this);
-    time->setFixedWidth(UiScale::dp(56));
-    time->setStyleSheet(
-        QStringLiteral("color: %1; font-size: 11px; font-weight: 550;"
-                       "background: transparent;")
-            .arg(DashParts::mutedCss()));
-    lay->addWidget(time, 0, Qt::AlignTop);
-
-    auto *bar = new QFrame(this);
-    bar->setFixedWidth(UiScale::dp(3));
-    bar->setMinimumHeight(UiScale::dp(26));
-    const QColor c =
-        ev.color.isEmpty() ? DashParts::accent() : QColor(ev.color);
-    bar->setStyleSheet(
-        QStringLiteral("background: %1; border: none; border-radius: 2px;")
-            .arg(c.name(QColor::HexRgb)));
-    lay->addWidget(bar, 0);
-
-    auto *col = new QWidget(this);
-    auto *colLay = new QVBoxLayout(col);
-    colLay->setContentsMargins(0, 0, 0, 0);
-    colLay->setSpacing(UiScale::dp(1));
-    auto *title = new QLabel(
-        ev.title.isEmpty() ? QStringLiteral("Termin") : ev.title, col);
-    title->setStyleSheet(
-        QStringLiteral("color: %1; font-size: 12px; font-weight: 550;"
-                       "background: transparent;")
-            .arg(DashParts::inkCss()));
-    colLay->addWidget(title);
-    if (!ev.location.isEmpty()) {
-      auto *loc = new QLabel(ev.location, col);
-      loc->setStyleSheet(
-          QStringLiteral("color: %1; font-size: 11px; background: transparent;")
-              .arg(DashParts::mutedCss()));
-      colLay->addWidget(loc);
-    } else if (!ev.allDay && ev.end.isValid()) {
-      auto *range = new QLabel(
-          QStringLiteral("%1 – %2")
-              .arg(ev.start.time().toString(QStringLiteral("HH:mm")),
-                   ev.end.time().toString(QStringLiteral("HH:mm"))),
-          col);
-      range->setStyleSheet(
-          QStringLiteral("color: %1; font-size: 11px; background: transparent;")
-              .arg(DashParts::mutedCss()));
-      colLay->addWidget(range);
-    }
-    lay->addWidget(col, 1);
-  }
-};
-
-} // namespace
-
 AgendaList::AgendaList(QWidget *parent) : QWidget(parent) {
   auto *lay = new QVBoxLayout(this);
   lay->setContentsMargins(0, 0, 0, 0);
@@ -1841,19 +2332,32 @@ void AgendaList::setStart(const QDate &start, int days) {
     if (events.isEmpty())
       continue;
     ++shownDays;
-    QString head;
+    // Group header: big day number (accent today) + weekday/month muted.
+    auto *hdr = new QWidget(this);
+    auto *hl = new QHBoxLayout(hdr);
+    hl->setContentsMargins(0, UiScale::dp(shownDays > 1 ? 10 : 4), 0,
+                           UiScale::dp(3));
+    hl->setSpacing(UiScale::dp(8));
+    auto *num = new QLabel(QString::number(d.day()), hdr);
+    num->setStyleSheet(QStringLiteral(
+        "color: %1; font-size: 18px; font-weight: 700;"
+        "background: transparent;")
+                           .arg(d == today
+                                    ? DashParts::accent().name(QColor::HexRgb)
+                                    : DashParts::inkCss()));
+    hl->addWidget(num, 0, Qt::AlignBottom);
+    QString sub = QLocale().toString(d, QStringLiteral("dddd, MMMM"));
     if (d == today)
-      head = QStringLiteral("Heute");
+      sub = QStringLiteral("Heute · ") + sub;
     else if (d == today.addDays(1))
-      head = QStringLiteral("Morgen");
-    else
-      head = QLocale().toString(d, QStringLiteral("ddd, d. MMM"));
-    auto *hdr = new QLabel(head, this);
-    hdr->setStyleSheet(QStringLiteral(
-        "color: %1; font-size: 11px; font-weight: 700; letter-spacing: 0.5px;"
-        "background: transparent; padding-top: %2px;")
-                           .arg(DashParts::mutedCss())
-                           .arg(UiScale::dp(shownDays > 1 ? 8 : 2)));
+      sub = QStringLiteral("Morgen · ") + sub;
+    auto *subL = new QLabel(sub, hdr);
+    subL->setStyleSheet(QStringLiteral(
+        "color: %1; font-size: 11px; font-weight: 550;"
+        "background: transparent; padding-bottom: 2px;")
+                            .arg(DashParts::mutedCss()));
+    hl->addWidget(subL, 0, Qt::AlignBottom);
+    hl->addStretch(1);
     lay->addWidget(hdr);
     QVector<CalendarEvent> allDay, timed;
     for (const auto &e : events)
@@ -1863,10 +2367,11 @@ void AgendaList::setStart(const QDate &start, int days) {
                 return a.start < b.start;
               });
     for (const auto &e : allDay + timed) {
-      auto *row = new AgendaRow(e, this);
+      auto *row = new TimelineRow(e, QString(), this);
       row->installEventFilter(this);
       row->setProperty("dashEventId", e.id);
       lay->addWidget(row);
+      lay->addSpacing(UiScale::dp(4));
     }
   }
   if (shownDays == 0) {

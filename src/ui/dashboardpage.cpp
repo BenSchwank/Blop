@@ -10,6 +10,7 @@
 #include "calendarservice.h"
 #include "dashcanvas.h"
 #include "dashparts.h"
+#include "donetodosoverlay.h"
 #include "blop_dialogs.h"
 #include "focustimer.h"
 #include "dashpagescroll.h"
@@ -409,6 +410,13 @@ void DashboardPage::showEvent(QShowEvent *event) {
   FocusTimerService::instance().setDashboardVisible(true);
   if (qEnvironmentVariableIsSet("BLOP_DASH_DEBUG_EDIT") && !m_editMode)
     setEditMode(true);
+  if (qEnvironmentVariableIsSet("BLOP_DASH_DEBUG_DONE")) {
+    QTimer::singleShot(1500, this, [this]() {
+      if (auto *link = findChild<CountUpLabel *>(
+              QStringLiteral("DashDoneLink")))
+        DoneTodosOverlay::open(link);
+    });
+  }
   if (!usePhone() && m_canvas && !m_editMode) {
     // Defer one turn so the tiles have their final geometry first.
     QTimer::singleShot(0, m_canvas, [this]() { m_canvas->playEntrance(); });
