@@ -78,6 +78,46 @@ QPainterPath ringSegment(const QPointF &c, qreal r0, qreal r1, qreal a0,
   return path;
 }
 
+// Annulus sector with all four corners rounded (radius rho). Falls back to a
+// sharp segment when the radius does not fit.
+QPainterPath roundedRingSegment(const QPointF &c, qreal r0, qreal r1, qreal a0,
+                                qreal a1, qreal rho) {
+  const qreal span = a1 - a0;
+  rho = qMin(rho, (r1 - r0) * 0.45);
+  if (span <= 0.5 || rho < 0.5)
+    return ringSegment(c, r0, r1, a0, a1);
+  // Angular room each corner circle consumes on the outer (dO) and inner (dI)
+  // arc; shrink rho until both arcs keep enough span between the corners.
+  qreal dO = 0, dI = 0;
+  for (;;) {
+    dO = qRadiansToDegrees(std::asin(qBound(0.0, rho / (r1 - rho), 0.95)));
+    dI = qRadiansToDegrees(std::asin(qBound(0.0, rho / (r0 + rho), 0.95)));
+    if ((2 * dO <= span * 0.7 && 2 * dI <= span * 0.7) || rho < 1.0)
+      break;
+    rho *= 0.7;
+  }
+  const auto circ = [](const QPointF &ctr, qreal r) {
+    return QRectF(ctr.x() - r, ctr.y() - r, 2 * r, 2 * r);
+  };
+  const QRectF outer(c.x() - r1, c.y() - r1, 2 * r1, 2 * r1);
+  const QRectF inner(c.x() - r0, c.y() - r0, 2 * r0, 2 * r0);
+  const QPointF ocL = polar(c, r1 - rho, a0 + dO);
+  const QPointF ocR = polar(c, r1 - rho, a1 - dO);
+  const QPointF icL = polar(c, r0 + rho, a0 + dI);
+  const QPointF icR = polar(c, r0 + rho, a1 - dI);
+
+  QPainterPath path;
+  path.arcMoveTo(outer, a0 + dO);
+  path.arcTo(outer, a0 + dO, span - 2 * dO);
+  path.arcTo(circ(ocR, rho), a1 - dO, 90.0 + dO);
+  path.arcTo(circ(icR, rho), a1 + 90.0, 90.0 - dI);
+  path.arcTo(inner, a1 - dI, -(span - 2 * dI));
+  path.arcTo(circ(icL, rho), a0 + dI + 180.0, 90.0 - dI);
+  path.arcTo(circ(ocL, rho), a0 - 90.0, 90.0 + dO);
+  path.closeSubpath();
+  return path;
+}
+
 void drawDotsH(QPainter &p, const QPointF &c, qreal size, const QColor &col) {
   p.setPen(Qt::NoPen);
   p.setBrush(col);
@@ -1427,14 +1467,15 @@ void NoteRadiantToolbar::rebuildTiles() {
       t.shapeKind = specs[i].shape;
       t.action = specs[i].action;
       t.tint = specs[i].tint;
-      t.path = ringSegment(m_center, r0 * s, r1 * s, a0, a1);
+      t.path = roundedRingSegment(m_center, r0 * s, r1 * s, a0, a1,
+                                  UiScale::dp(7));
       t.iconCenter = polar(m_center, (r0 + r1) / 2.0 * s, (a0 + a1) / 2.0);
       t.iconSize = UiScale::dp(r1 - r0 > 45 ? 20 : 18);
       m_tiles.append(t);
     }
   };
-  ring(inner, 6, kInnerR0, kInnerR1, 2.6);
-  ring(outer, 6, kOuterR0, kOuterR1, 2.0);
+  ring(inner, 6, kInnerR0, kInnerR1, 3.0);
+  ring(outer, 6, kOuterR0, kOuterR1, 2.4);
 
   // Mask to the painted quarter-plate so empty square pixels don't eat clicks.
   QPainterPath plate;
@@ -1482,14 +1523,24 @@ void NoteRadiantToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index
   }
   p.setPen(Qt::NoPen);
   if (t.action == NoteToolTile::Center) {
-    QRadialGradient g(m_center, kDiscR * UiScale::dp(1));
-    g.setColorAt(0.0, QColor(56, 56, 56));
-    g.setColorAt(1.0, QColor(38, 38, 38));
-    p.setBrush(hover ? QBrush(QColor(64, 64, 64)) : QBrush(g));
+    const qreal s = UiScale::dp(1);
+    // Ambient shadow so the disc lifts off the plate.
+    p.save();
+    p.translate(0, UiScale::dp(2));
+    p.setBrush(QColor(0, 0, 0, 80));
     p.drawPath(t.path);
-    p.setPen(QPen(QColor(255, 255, 255, 28), 1.2));
+    p.restore();
+    // Light hub like the reference radials: pale disc, dark glyph, accent rim.
+    QRadialGradient g(QPointF(m_center.x(), m_center.y() - kDiscR * s * 0.3),
+                      kDiscR * s);
+    g.setColorAt(0.0, QColor(0xFA, 0xFB, 0xFC));
+    g.setColorAt(1.0, QColor(0xDD, 0xDE, 0xE2));
+    p.setBrush(hover ? QBrush(QColor(0xFF, 0xFF, 0xFF)) : QBrush(g));
+    p.drawPath(t.path);
+    p.setPen(QPen(kAccent(), UiScale::dp(1.8)));
     p.setBrush(Qt::NoBrush);
-    p.drawPath(t.path);
+    p.drawEllipse(m_center, kDiscR * s - UiScale::dp(1.4),
+                  kDiscR * s - UiScale::dp(1.4));
     // Show the active tool in the disc.
     QString icon = QStringLiteral("pen");
     auto &mgr = ToolManager::instance();
@@ -1507,10 +1558,22 @@ void NoteRadiantToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index
     case ToolMode::Shape: icon = QStringLiteral("line"); break;
     default: break;
     }
-    paintGlyphAt(p, icon, m_center, t.iconSize, kGlyph);
+    paintGlyphAt(p, icon, m_center - QPointF(0, UiScale::dp(5)),
+                 UiScale::dp(24), QColor(0x2B, 0x2B, 0x2B));
+    // Current pen color as a small dot under the glyph.
+    const qreal dr = UiScale::dp(5);
+    p.setPen(QPen(QColor(0, 0, 0, 90), 1));
+    p.setBrush(currentPenColor());
+    p.drawEllipse(m_center + QPointF(0, UiScale::dp(17)), dr, dr);
     p.restore();
     return;
   }
+  // Small ambient shadow lifts each segment off the plate.
+  p.save();
+  p.translate(0, UiScale::dp(1.5));
+  p.setBrush(QColor(0, 0, 0, 45));
+  p.drawPath(t.path);
+  p.restore();
   QColor fill = kBgSoft;
   if (active)
     fill = kAccent();
