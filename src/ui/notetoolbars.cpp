@@ -46,9 +46,9 @@
 
 namespace {
 
-const QColor kBg(31, 34, 41);          // #1F2229
-const QColor kBgSoft(43, 47, 56);      // ring tiles / separators
-const QColor kActiveGray(58, 63, 75);  // #3A3F4B
+const QColor kBg(34, 34, 34);          // neutral graphite plate
+const QColor kBgSoft(48, 48, 48);      // ring tiles / separators
+const QColor kActiveGray(62, 62, 62);  // pressed / active neutral
 const QColor kGlyph(242, 244, 248);    // #F2F4F8
 const QColor kLabel(201, 205, 214);    // #C9CDD6
 QColor kAccent() { return NoteChrome::accent(); }
@@ -101,7 +101,7 @@ void drawWheel(QPainter &p, const QRectF &r) {
   white.setColorAt(1.0, QColor(255, 255, 255, 0));
   p.setBrush(white);
   p.drawEllipse(r);
-  p.setPen(QPen(QColor(15, 17, 22), 2.0));
+  p.setPen(QPen(QColor(18, 18, 18), 2.0));
   p.setBrush(Qt::NoBrush);
   p.drawEllipse(r.adjusted(1, 1, -1, -1));
 }
@@ -1433,8 +1433,8 @@ void NoteRadiantToolbar::rebuildTiles() {
       m_tiles.append(t);
     }
   };
-  ring(inner, 6, kInnerR0, kInnerR1, 1.8);
-  ring(outer, 6, kOuterR0, kOuterR1, 1.4);
+  ring(inner, 6, kInnerR0, kInnerR1, 2.6);
+  ring(outer, 6, kOuterR0, kOuterR1, 2.0);
 
   // Mask to the painted quarter-plate so empty square pixels don't eat clicks.
   QPainterPath plate;
@@ -1456,7 +1456,15 @@ void NoteRadiantToolbar::paintSkin(QPainter &p) {
   plate.arcTo(QRectF(m_center.x() - R, m_center.y() - R, 2 * R, 2 * R), 88, 94);
   plate.closeSubpath();
   p.setPen(Qt::NoPen);
-  p.setBrush(QColor(24, 26, 32, 235));
+  p.setBrush(QColor(0, 0, 0, 70));
+  p.save();
+  p.translate(0, UiScale::dp(2));
+  p.drawPath(plate);
+  p.restore();
+  p.setBrush(QColor(32, 32, 32, 240));
+  p.drawPath(plate);
+  p.setPen(QPen(QColor(255, 255, 255, 14), 1));
+  p.setBrush(Qt::NoBrush);
   p.drawPath(plate);
 }
 
@@ -1475,9 +1483,9 @@ void NoteRadiantToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index
   p.setPen(Qt::NoPen);
   if (t.action == NoteToolTile::Center) {
     QRadialGradient g(m_center, kDiscR * UiScale::dp(1));
-    g.setColorAt(0.0, QColor(52, 57, 68));
-    g.setColorAt(1.0, QColor(34, 37, 45));
-    p.setBrush(hover ? QBrush(QColor(58, 63, 75)) : QBrush(g));
+    g.setColorAt(0.0, QColor(56, 56, 56));
+    g.setColorAt(1.0, QColor(38, 38, 38));
+    p.setBrush(hover ? QBrush(QColor(64, 64, 64)) : QBrush(g));
     p.drawPath(t.path);
     p.setPen(QPen(QColor(255, 255, 255, 28), 1.2));
     p.setBrush(Qt::NoBrush);
@@ -1507,9 +1515,15 @@ void NoteRadiantToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index
   if (active)
     fill = kAccent();
   else if (hover)
-    fill = QColor(60, 65, 78);
+    fill = QColor(64, 64, 64);
   p.setBrush(fill);
   p.drawPath(t.path);
+  if (!active) {
+    // Faint card edge so the segment reads as a soft chip, not a seam.
+    p.setPen(QPen(QColor(255, 255, 255, hover ? 26 : 12), 1));
+    p.setBrush(Qt::NoBrush);
+    p.drawPath(t.path);
+  }
   paintTileContent(p, t, active ? QColor(255, 255, 255) : kGlyph);
   p.restore();
 }
@@ -1664,7 +1678,7 @@ void NotePenWidthChip::paintEvent(QPaintEvent *) {
   const qreal size = UiScale::dp(18);
   p.translate(UiScale::dp(10), (height() - size) / 2.0);
   p.scale(size / 64.0, size / 64.0);
-  blopDrawToolbarGlyph64(&p, QStringLiteral("pen"), QColor(31, 34, 41));
+  blopDrawToolbarGlyph64(&p, QStringLiteral("pen"), QColor(34, 34, 34));
   p.restore();
 }
 

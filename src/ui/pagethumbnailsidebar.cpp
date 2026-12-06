@@ -554,7 +554,7 @@ void PageThumbnailSidebar::refreshListStyle() {
   const QColor accent = NoteChrome::accent();
   const bool studioDrawer = m_floatingMode && !m_horizontalStrip;
   const QString bg =
-      studioDrawer ? QStringLiteral("rgba(24, 27, 34, 0.96)")
+      studioDrawer ? QStringLiteral("rgba(38, 38, 38, 0.96)")
                    : NoteChrome::toolbarFill().name();
   const QString edge =
       m_horizontalStrip

@@ -1085,9 +1085,9 @@ protected:
     path.closeSubpath();
     // v3.16.1: match BlopStyle::surfaceBg / surfaceBorder so MorphTray looks
     // identical to all other overlays.
-    QColor fill(28, 30, 46, qRound(240 * m_alpha));
+    QColor fill(38, 38, 38, qRound(240 * m_alpha));
     p.fillPath(path, fill);
-    QColor borderC(124, 92, 252, qRound(56 * m_alpha));
+    QColor borderC(255, 255, 255, qRound(26 * m_alpha));
     QPen border(borderC, 1.0);
     p.setPen(border);
     p.drawPath(path);
@@ -3338,12 +3338,10 @@ void ModernToolbar::paintEvent(QPaintEvent *) {
       p.drawPie(QRect(box.x(), box.y() + 4, box.width(), box.height()), (m_isDockedLeft ? -90 : 90) * 16, 180 * 16);
       
       QRadialGradient bgGrad(paintCx, cy, rMain * 0.8);
-      bgGrad.setColorAt(0.0, QColor(35, 33, 58, 245));
-      bgGrad.setColorAt(1.0, QColor(20, 18, 40, 245));
+      bgGrad.setColorAt(0.0, QColor(46, 46, 46, 245));
+      bgGrad.setColorAt(1.0, QColor(30, 30, 30, 245));
       p.setBrush(bgGrad);
-      QColor radialBorder = m_accentColor;
-      radialBorder.setAlpha(90);
-      p.setPen(QPen(radialBorder, 1));
+      p.setPen(QPen(NoteChrome::borderSoft(), 1));
       p.drawPie(box, (m_isDockedLeft ? -90 : 90) * 16, 180 * 16);
     } else {
       p.setPen(Qt::NoPen);
@@ -3351,16 +3349,14 @@ void ModernToolbar::paintEvent(QPaintEvent *) {
       p.drawEllipse(QPoint(cx, cy + 4), rMain, rMain);
       
       QRadialGradient bgGrad(cx, cy, rMain * 0.8);
-      bgGrad.setColorAt(0.0, QColor(35, 33, 58, 245));
-      bgGrad.setColorAt(1.0, QColor(20, 18, 40, 245));
+      bgGrad.setColorAt(0.0, QColor(46, 46, 46, 245));
+      bgGrad.setColorAt(1.0, QColor(30, 30, 30, 245));
       p.setBrush(bgGrad);
-      QColor radialBorder = m_accentColor;
-      radialBorder.setAlpha(90);
-      p.setPen(QPen(radialBorder, 1));
+      p.setPen(QPen(NoteChrome::borderSoft(), 1));
       p.drawEllipse(QPoint(cx, cy), rMain, rMain);
 
       int hole = static_cast<int>(55 * m_scale);
-      p.setBrush(QColor(15, 14, 25, 255));
+      p.setBrush(QColor(22, 22, 22, 255));
       p.setPen(QPen(QColor(0, 0, 0, 150), 2));
       p.drawEllipse(QPoint(cx, cy), hole, hole);
     }

@@ -20736,12 +20736,12 @@ void MainWindow::refreshNoteChromeStyle() {
 #ifndef Q_OS_ANDROID
   // PageHud + ZoomHud share one chrome family (same height/radius/tokens).
   const bool darkHud = NoteChrome::isDark();
-  const int hudRad = UiScale::dp(10);
+  const int hudRad = UiScale::dp(14);
   const auto hudQss = [&](const QString &name) {
     if (darkHud) {
       return QStringLiteral(
                  "QWidget#%1 {"
-                 "  background: rgba(24, 27, 34, 0.92);"
+                 "  background: rgba(38, 38, 38, 0.94);"
                  "  border: 1px solid rgba(255,255,255,0.12);"
                  "  border-radius: %2px;"
                  "}"
