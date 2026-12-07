@@ -40,10 +40,26 @@ public:
   }
 
   void setMenuFrame(QWidget *f) { m_frame = f; }
+  void setOriginPoint(const QPoint &p) { m_origin = p; m_hasOrigin = true; }
   void setOnDismiss(std::function<void()> cb) { m_onDismiss = std::move(cb); }
 
-  // v3.18.2: backdrop fade-in (kFast) + frame slide-in (kStandard), exit
-  // mirrored -- same vocabulary as BlopModal.
+  // Scale a rect about a pivot point (used to grow the frame out of the
+  // anchor position).
+  static QRectF scaledAbout(const QPointF &pivot, const QRectF &r, qreal k) {
+    return QRectF(pivot + (r.topLeft() - pivot) * k, r.size() * k);
+  }
+
+  QPointF framePivot() const {
+    const QRectF t = m_frame->geometry();
+    if (m_hasOrigin) {
+      return QPointF(qBound(t.left(), qreal(m_origin.x()), t.right()),
+                     qBound(t.top(), qreal(m_origin.y()), t.bottom()));
+    }
+    return t.topLeft();
+  }
+
+  // v3.18.2: backdrop fade-in (kFast) + frame blooms out of the anchor point
+  // (kStandard), exit mirrored -- same vocabulary as BlopModal.
   void startEnterAnim() {
     auto *fade = new QVariantAnimation(this);
     fade->setDuration(BlopMotion::kFast);
@@ -58,15 +74,16 @@ public:
     fade->start(QAbstractAnimation::DeleteWhenStopped);
 
     if (m_frame) {
-      const QPoint target = m_frame->pos();
-      const QPoint start = target + QPoint(0, UiScale::dp(8));
-      m_frame->move(start);
-      auto *slide = new QPropertyAnimation(m_frame, "pos", this);
-      slide->setDuration(BlopMotion::kStandard);
-      slide->setStartValue(start);
-      slide->setEndValue(target);
-      slide->setEasingCurve(BlopMotion::kEaseStandard);
-      slide->start(QAbstractAnimation::DeleteWhenStopped);
+      const QRectF target = m_frame->geometry();
+      const QPointF pivot = framePivot();
+      const QRectF start = scaledAbout(pivot, target, 0.62);
+      m_frame->setGeometry(start.toRect());
+      auto *grow = new QPropertyAnimation(m_frame, "geometry", this);
+      grow->setDuration(BlopMotion::kStandard);
+      grow->setStartValue(start);
+      grow->setEndValue(target);
+      grow->setEasingCurve(BlopMotion::kEaseStandard);
+      grow->start(QAbstractAnimation::DeleteWhenStopped);
     }
   }
 
@@ -78,12 +95,13 @@ public:
     setAttribute(Qt::WA_TransparentForMouseEvents, true);
 
     if (m_frame) {
-      auto *slide = new QPropertyAnimation(m_frame, "pos", this);
-      slide->setDuration(BlopMotion::kFast);
-      slide->setStartValue(m_frame->pos());
-      slide->setEndValue(m_frame->pos() + QPoint(0, UiScale::dp(6)));
-      slide->setEasingCurve(QEasingCurve::InCubic);
-      slide->start(QAbstractAnimation::DeleteWhenStopped);
+      const QRectF target = scaledAbout(framePivot(), m_frame->geometry(), 0.8);
+      auto *shrink = new QPropertyAnimation(m_frame, "geometry", this);
+      shrink->setDuration(BlopMotion::kFast);
+      shrink->setStartValue(m_frame->geometry());
+      shrink->setEndValue(target);
+      shrink->setEasingCurve(QEasingCurve::InCubic);
+      shrink->start(QAbstractAnimation::DeleteWhenStopped);
     }
 
     auto *fade = new QVariantAnimation(this);
@@ -131,6 +149,8 @@ private:
   QPointer<QWidget> m_frame;
   std::function<void()> m_onDismiss;
   QColor m_scrim;
+  QPoint m_origin;
+  bool m_hasOrigin{false};
   qreal m_progress{0.0};
   bool m_dismissing{false};
 };
@@ -278,6 +298,7 @@ void show(QWidget *anchor, const QPoint &anchorGlobal,
 
   // Anchor: open below-right of anchorGlobal, clamp to window rect.
   QPoint local = win->mapFromGlobal(anchorGlobal);
+  backdrop->setOriginPoint(local);
   int x = local.x();
   int y = local.y();
   if (x + targetW > win->width() - margin) {

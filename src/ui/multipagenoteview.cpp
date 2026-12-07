@@ -137,6 +137,7 @@ namespace {
 // plus a runtime serial. syncStrokesToNote() rebuilds the model from them.
 constexpr int kStrokeSnapKey = 0x5301;
 constexpr int kStrokeSerialKey = 0x5302;
+constexpr int kRevealSeqKey = 0x5303; // stagger index for the hydration reveal
 quint64 g_strokeSerial = 0;
 
 void tagStrokeItem(QGraphicsItem *item, const Stroke &s) {
@@ -2377,11 +2378,13 @@ void MultiPageNoteView::hydratePageContent(int i) {
     return;
   m_hydratedPages.insert(i);
 
+  QVector<QGraphicsItem *> revealItems;
   bool wasBlocked = scene_.blockSignals(true);
   for (const auto &s : note_->pages[i].strokes) {
     QGraphicsPathItem *item = createStrokeGraphicsItem(s);
     item->setParentItem(pageItems_[i]);
     item->setPos(0, 0);
+    revealItems.append(item);
   }
   for (const auto& g : note_->pages[i].graphs) {
     auto* gi = new GraphCanvasItem(g.rect);
@@ -2392,6 +2395,7 @@ void MultiPageNoteView::hydratePageContent(int i) {
     gi->setZValue(4.0);
     bindGraphItemSignals(gi);
     syncGraphPlusLayout(gi);
+    revealItems.append(gi);
   }
   for (const auto &sn : note_->pages[i].stickies) {
     createStickyNoteItem(sn, i);
@@ -2403,6 +2407,45 @@ void MultiPageNoteView::hydratePageContent(int i) {
     createImageItem(im, i);
   }
   scene_.blockSignals(wasBlocked);
+
+  // Ink reveal: strokes fade in staggered in their original draw order, so a
+  // freshly hydrated page looks like the ink flows on instead of popping in.
+  // Items are marked with a sequence key and driven through childItems() so
+  // the animation never touches a deleted item.
+  if (!BlopMotion::reduceMotion() && revealItems.size() > 1) {
+    const qreal totalMs = 420.0;
+    const qreal fadeMs = 150.0;
+    const qreal step = qMin(30.0, (totalMs - fadeMs) / (revealItems.size() - 1));
+    int seq = 0;
+    for (QGraphicsItem *it : revealItems)
+      if (it) {
+        it->setData(kRevealSeqKey, seq++);
+        it->setOpacity(0.0);
+      }
+    QGraphicsItem *page = pageItems_[i];
+    const int pageIdx = i;
+    auto *anim = new QVariantAnimation(this);
+    anim->setDuration(int(totalMs));
+    anim->setStartValue(0.0);
+    anim->setEndValue(1.0);
+    connect(anim, &QVariantAnimation::valueChanged, this,
+            [this, page, pageIdx, totalMs, fadeMs,
+             step](const QVariant &v) {
+              if (pageIdx >= pageItems_.size() ||
+                  pageItems_[pageIdx] != page || !page->scene())
+                return;
+              const qreal head = v.toReal() * totalMs;
+              for (QGraphicsItem *c : page->childItems()) {
+                const QVariant seqV = c->data(kRevealSeqKey);
+                if (!seqV.isValid())
+                  continue;
+                const qreal local = qBound(
+                    0.0, (head - seqV.toInt() * step) / fadeMs, 1.0);
+                c->setOpacity(local);
+              }
+            });
+    anim->start(QAbstractAnimation::DeleteWhenStopped);
+  }
 }
 
 void MultiPageNoteView::hydrateVisibleRange() {
