@@ -1402,129 +1402,20 @@ void NoteFloatToolbar::showMeasurePopover(const QPoint &globalAnchor) {
 // â”€â”€â”€ Radiant bloom â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 namespace {
-// "Dial" layout: one solid dark disc carries the tools around a raised hub;
-// a slim capsule arc above-left carries colors, width and Pen Studio.
-constexpr int kRadiantSize = 240;
-constexpr int kRadiantInset = 100; // center offset from the bottom-right corner
-constexpr qreal kDiscR = 30;       // raised hub
-constexpr qreal kInnerR0 = 34;     // tool band (hit area)
-constexpr qreal kInnerR1 = 86;     // dial edge
-constexpr qreal kOuterR0 = 95;     // capsule arc
-constexpr qreal kOuterR1 = 125;
-constexpr qreal kArcStart = 78;
-constexpr qreal kArcEnd = 192;
+// Tool wheel (Concepts-style): a light, full disc. Upper half = tools,
+// lower half = colors / width / Pen Studio, center = ink puck.
+constexpr int kRadiantSize = 252;
+constexpr int kRadiantInset = 126; // center offset from the bottom-right corner
+constexpr qreal kWheelR = 110;     // disc edge
+constexpr qreal kDiscR = 33;       // ink puck
+constexpr qreal kInnerR0 = 44;     // hit band for tools and controls
+constexpr qreal kInnerR1 = 110;
+constexpr qreal kToolA0 = 14, kToolA1 = 166;   // upper half (tools)
+constexpr qreal kCtrlA0 = 194, kCtrlA1 = 346;  // lower half (controls)
+constexpr qreal kIconR = 80;                   // radius of icon centers
 
-QPainterPath radiantArcBand(const QPointF &c, qreal s) {
-  const qreal th = (kOuterR1 - kOuterR0) * s;
-  return roundedRingSegment(c, kOuterR0 * s, kOuterR1 * s, kArcStart, kArcEnd,
-                            th / 2.0 - 0.5);
-}
-
-void radiantShadow(QPainter &p, const QPainterPath &shape, qreal s) {
-  // Layered soft shadow (no blur effect needed): wide faint -> tight darker.
-  p.save();
-  p.setBrush(Qt::NoBrush);
-  const struct { qreal w, dy; int a; } layers[] = {
-      {14, 6, 10}, {9, 4, 16}, {5, 2.5, 26}, {2, 1.2, 40}};
-  for (const auto &l : layers) {
-    p.save();
-    p.translate(0, l.dy * s);
-    p.setPen(QPen(QColor(0, 0, 0, l.a), l.w * s, Qt::SolidLine, Qt::RoundCap,
-                  Qt::RoundJoin));
-    p.drawPath(shape);
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0, 0, 0, l.a));
-    p.drawPath(shape);
-    p.restore();
-  }
-  p.restore();
-}
-
-QColor radiantInkOnPaper(QColor c) {
-  // Very light inks would vanish on the paper chip; keep them readable.
-  return c.lightness() > 225 ? QColor(0xB8, 0xBC, 0xC6) : c;
-}
-
-// Concepts-style tool preview: a strip of paper with a stroke sample.
-void radiantToolSample(QPainter &p, ToolMode mode, const QRectF &r, qreal s,
-                       const QColor &ink) {
-  p.save();
-  p.setRenderHint(QPainter::Antialiasing, true);
-  const QPointF c = r.center();
-  const qreal w = r.width(), h = r.height();
-  switch (mode) {
-  case ToolMode::Pen: {
-    // Tapered S-stroke: thin ends, full body.
-    QPainterPath path(QPointF(r.left() + w * 0.14, c.y() + h * 0.16));
-    path.cubicTo(QPointF(r.left() + w * 0.36, c.y() - h * 0.42),
-                 QPointF(r.left() + w * 0.58, c.y() + h * 0.46),
-                 QPointF(r.right() - w * 0.14, c.y() - h * 0.18));
-    const QColor col = radiantInkOnPaper(ink);
-    for (int k = 0; k < 3; ++k) {
-      QColor cc = col;
-      cc.setAlphaF(k == 2 ? 1.0 : 0.35);
-      p.setPen(QPen(cc, (k == 2 ? 2.2 : 2.2 + (2 - k) * 0.9) * s, Qt::SolidLine,
-                    Qt::RoundCap, Qt::RoundJoin));
-      p.drawPath(path);
-    }
-    break;
-  }
-  case ToolMode::Highlighter: {
-    QColor hc = kHighlighter;
-    hc.setAlpha(150);
-    p.setPen(QPen(hc, h * 0.42, Qt::SolidLine, Qt::FlatCap));
-    p.drawLine(QPointF(r.left() + w * 0.16, c.y() + h * 0.04),
-               QPointF(r.right() - w * 0.16, c.y() - h * 0.04));
-    p.setPen(QPen(QColor(0x3A, 0x3B, 0x40), 1.1 * s));
-    p.drawLine(QPointF(r.left() + w * 0.22, c.y() + h * 0.05),
-               QPointF(r.left() + w * 0.52, c.y() + h * 0.02));
-    break;
-  }
-  case ToolMode::Text: {
-    QFont f;
-    f.setFamily(QStringLiteral("Georgia"));
-    f.setPixelSize(int(h * 0.62));
-    f.setWeight(QFont::DemiBold);
-    p.setFont(f);
-    p.setPen(QColor(0x2A, 0x2B, 0x30));
-    p.drawText(r, Qt::AlignCenter, QStringLiteral("Aa"));
-    break;
-  }
-  case ToolMode::StickyNote: {
-    const QRectF n(c.x() - h * 0.34, c.y() - h * 0.34, h * 0.68, h * 0.68);
-    QPainterPath note;
-    const qreal fold = n.width() * 0.3;
-    note.moveTo(n.topLeft());
-    note.lineTo(n.topRight());
-    note.lineTo(n.right(), n.bottom() - fold);
-    note.lineTo(n.right() - fold, n.bottom());
-    note.lineTo(n.bottomLeft());
-    note.closeSubpath();
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0xFF, 0xD5, 0x4F));
-    p.drawPath(note);
-    QPainterPath flap;
-    flap.moveTo(n.right(), n.bottom() - fold);
-    flap.lineTo(n.right() - fold, n.bottom() - fold);
-    flap.lineTo(n.right() - fold, n.bottom());
-    flap.closeSubpath();
-    p.setBrush(QColor(0xE0, 0xB0, 0x2E));
-    p.drawPath(flap);
-    break;
-  }
-  case ToolMode::Lasso: {
-    QPen dp(QColor(0x3A, 0x3B, 0x40), 1.3 * s, Qt::CustomDashLine, Qt::RoundCap);
-    dp.setDashPattern({2.2, 2.0});
-    p.setPen(dp);
-    p.setBrush(QColor(91, 157, 255, 40));
-    p.drawEllipse(QRectF(c.x() - w * 0.3, c.y() - h * 0.3, w * 0.6, h * 0.6));
-    break;
-  }
-  default:
-    break;
-  }
-  p.restore();
-}
+const QColor kWheelInk(0x26, 0x28, 0x2E);
+const QColor kWheelMuted(0x7C, 0x80, 0x8A);
 } // namespace
 
 NoteRadiantToolbar::NoteRadiantToolbar(QWidget *parent) : NoteToolbarBase(parent) {
@@ -1542,9 +1433,9 @@ void NoteRadiantToolbar::rebuildTiles() {
     NoteToolTile t;
     t.action = NoteToolTile::Center;
     t.icon = QStringLiteral("pen");
-    t.path.addEllipse(m_center, kDiscR * s, kDiscR * s);
+    t.path.addEllipse(m_center, (kDiscR + 4) * s, (kDiscR + 4) * s);
     t.iconCenter = m_center;
-    t.iconSize = UiScale::dp(22);
+    t.iconSize = UiScale::dp(20);
     m_tiles.append(t);
   }
 
@@ -1555,29 +1446,30 @@ void NoteRadiantToolbar::rebuildTiles() {
     NoteToolTile::Action action;
     QColor tint;
   };
-  const Spec inner[] = {
-      {"stickynote", ToolMode::StickyNote, -1, NoteToolTile::Tool, QColor()},
-      {"text", ToolMode::Text, -1, NoteToolTile::Tool, QColor()},
-      {"pen", ToolMode::Pen, -1, NoteToolTile::Tool, QColor()},
-      {"highlighter", ToolMode::Highlighter, -1, NoteToolTile::Tool, kHighlighter},
-      {"lasso", ToolMode::Lasso, -1, NoteToolTile::Tool, QColor()},
+  // Upper half, left -> right (angles run high -> low).
+  const Spec tools[] = {
       {"hand", ToolMode::Hand, -1, NoteToolTile::Tool, QColor()},
+      {"lasso", ToolMode::Lasso, -1, NoteToolTile::Tool, QColor()},
+      {"highlighter", ToolMode::Highlighter, -1, NoteToolTile::Tool, kHighlighter},
+      {"pen", ToolMode::Pen, -1, NoteToolTile::Tool, QColor()},
+      {"text", ToolMode::Text, -1, NoteToolTile::Tool, QColor()},
+      {"stickynote", ToolMode::StickyNote, -1, NoteToolTile::Tool, QColor()},
   };
-  const Spec outer[] = {
+  // Lower half, left -> right (angles run low -> high).
+  const Spec ctrls[] = {
+      {"dots_h", ToolMode::Pen, -1, NoteToolTile::More, QColor()},
       {"", ToolMode::Pen, -1, NoteToolTile::Swatch, QColor(0x00, 0x00, 0x00)},
       {"", ToolMode::Pen, -1, NoteToolTile::Swatch, QColor(0x25, 0x63, 0xEB)},
       {"", ToolMode::Pen, -1, NoteToolTile::Swatch, QColor(0xEF, 0x44, 0x44)},
       {"", ToolMode::Pen, -1, NoteToolTile::Swatch, QColor(0x10, 0xB9, 0x81)},
       {"", ToolMode::Pen, -1, NoteToolTile::Width, QColor()},
-      {"dots_h", ToolMode::Pen, -1, NoteToolTile::More, QColor()},
   };
 
-  // Hit paths are seamless sectors; the painted look lives in paintSkin.
-  auto ring = [&](const Spec *specs, int n, qreal r0, qreal r1, qreal start,
-                  qreal end, qreal iconPx) {
+  auto ring = [&](const Spec *specs, int n, qreal start, qreal end, bool rev) {
     const qreal step = (end - start) / n;
     for (int i = 0; i < n; ++i) {
-      const qreal a0 = start + i * step;
+      const int k = rev ? n - 1 - i : i;
+      const qreal a0 = start + k * step;
       const qreal a1 = a0 + step;
       NoteToolTile t;
       t.icon = QLatin1String(specs[i].icon);
@@ -1585,81 +1477,79 @@ void NoteRadiantToolbar::rebuildTiles() {
       t.shapeKind = specs[i].shape;
       t.action = specs[i].action;
       t.tint = specs[i].tint;
-      t.path = ringSegment(m_center, r0 * s, r1 * s, a0, a1);
-      t.iconCenter = polar(m_center, (r0 + r1) / 2.0 * s, (a0 + a1) / 2.0);
-      t.iconSize = UiScale::dp(iconPx);
+      t.path = ringSegment(m_center, kInnerR0 * s, kInnerR1 * s, a0, a1);
+      t.iconCenter = polar(m_center, kIconR * s, (a0 + a1) / 2.0);
+      t.iconSize = UiScale::dp(20);
       m_tiles.append(t);
     }
   };
-  const qreal innerStart = 90.0 - 30.0 - 2 * 60.0; // pen centered on top
-  ring(inner, 6, kInnerR0 + 2, kInnerR1, innerStart, innerStart + 360.0, 19);
-  ring(outer, 6, kOuterR0, kOuterR1, kArcStart, kArcEnd, 16);
+  ring(tools, 6, kToolA0, kToolA1, true);
+  ring(ctrls, 6, kCtrlA0, kCtrlA1, false);
 
   QPainterPath area;
-  const qreal ri = (kInnerR1 + 14) * s;
-  area.addEllipse(m_center, ri, ri);
-  QPainterPath arc;
-  const qreal ro = (kOuterR1 + 14) * s;
-  arc.moveTo(m_center);
-  arc.arcTo(QRectF(m_center.x() - ro, m_center.y() - ro, 2 * ro, 2 * ro),
-            kArcStart - 8, kArcEnd - kArcStart + 16);
-  arc.closeSubpath();
-  setMask(QRegion(area.united(arc).toFillPolygon().toPolygon()));
+  const qreal rm = (kWheelR + 16) * s;
+  area.addEllipse(m_center, rm, rm);
+  setMask(QRegion(area.toFillPolygon().toPolygon()));
 }
 
 void NoteRadiantToolbar::paintSkin(QPainter &p) {
   p.setRenderHint(QPainter::Antialiasing, true);
   p.setRenderHint(QPainter::SmoothPixmapTransform, true);
   const qreal s = UiScale::dp(1);
-  const qreal R = kInnerR1 * s;
-  QPainterPath dial;
-  dial.addEllipse(m_center, R, R);
-  const QPainterPath band = radiantArcBand(m_center, s);
+  const qreal R = kWheelR * s;
+  const QPointF c = m_center;
 
-  radiantShadow(p, dial, s);
-  radiantShadow(p, band, s);
-
-  // Dial body: deep charcoal with a faint top sheen.
+  // Big soft ambient shadow, then a tight contact shadow.
   p.setPen(Qt::NoPen);
-  QLinearGradient body(m_center - QPointF(0, R), m_center + QPointF(0, R));
-  body.setColorAt(0.0, QColor(0x2A, 0x2B, 0x2F));
-  body.setColorAt(1.0, QColor(0x1A, 0x1B, 0x1E));
+  for (int i = 12; i >= 1; --i) {
+    p.setBrush(QColor(0, 0, 0, 5));
+    p.drawEllipse(c + QPointF(0, (2 + i * 0.5) * s), R + i * s, R + i * s);
+  }
+  p.setBrush(QColor(0, 0, 0, 60));
+  p.drawEllipse(c + QPointF(0, 1.5 * s), R + 0.5 * s, R + 0.5 * s);
+
+  // Satin body: cool off-white, lit from the top.
+  QLinearGradient body(c - QPointF(0, R), c + QPointF(0, R));
+  body.setColorAt(0.0, QColor(0xFA, 0xFA, 0xFB));
+  body.setColorAt(0.55, QColor(0xEE, 0xEF, 0xF1));
+  body.setColorAt(1.0, QColor(0xE0, 0xE2, 0xE6));
   p.setBrush(body);
-  p.drawPath(dial);
-  QLinearGradient bandG(band.boundingRect().topLeft(),
-                        band.boundingRect().bottomLeft());
-  bandG.setColorAt(0.0, QColor(0x2C, 0x2D, 0x31));
-  bandG.setColorAt(1.0, QColor(0x1F, 0x20, 0x23));
-  p.setBrush(bandG);
-  p.drawPath(band);
+  p.drawEllipse(c, R, R);
 
-  // Hairline rims, bright at the top like machined glass.
-  auto rim = [&](const QPainterPath &path) {
-    const QRectF br = path.boundingRect();
-    QLinearGradient g(br.topLeft(), br.bottomLeft());
-    g.setColorAt(0.0, QColor(255, 255, 255, 46));
-    g.setColorAt(0.5, QColor(255, 255, 255, 14));
-    g.setColorAt(1.0, QColor(255, 255, 255, 6));
-    p.setPen(QPen(QBrush(g), qMax<qreal>(1.0, 0.9 * s)));
-    p.setBrush(Qt::NoBrush);
-    p.drawPath(path);
-  };
-  rim(dial);
-  rim(band);
+  // Lower half sits a step deeper: a recessed control tray.
+  QPainterPath tray = ringSegment(c, (kInnerR0 + 2) * s, (kWheelR - 9) * s,
+                                  kCtrlA0 + 2, kCtrlA1 - 2);
+  QLinearGradient tg(c, c + QPointF(0, R));
+  tg.setColorAt(0.0, QColor(0, 0, 0, 16));
+  tg.setColorAt(1.0, QColor(0, 0, 0, 8));
+  p.setBrush(tg);
+  p.drawPath(tray);
+  p.setPen(QPen(QColor(0, 0, 0, 22), 1));
+  p.setBrush(Qt::NoBrush);
+  p.drawPath(tray);
 
-  // Fine radial ticks between tools (reference 1), fading toward the edge.
-  const qreal step = 60.0;
-  const qreal start = 90.0 - 30.0;
-  for (int i = 0; i < 6; ++i) {
-    const qreal a = start + i * step;
-    QLinearGradient tg(polar(m_center, (kDiscR + 10) * s, a),
-                       polar(m_center, (kInnerR1 - 12) * s, a));
-    tg.setColorAt(0.0, QColor(255, 255, 255, 0));
-    tg.setColorAt(0.5, QColor(255, 255, 255, 22));
-    tg.setColorAt(1.0, QColor(255, 255, 255, 0));
-    p.setPen(QPen(QBrush(tg), qMax<qreal>(1.0, 0.8 * s)));
-    p.drawLine(polar(m_center, (kDiscR + 10) * s, a),
-               polar(m_center, (kInnerR1 - 12) * s, a));
+  // Machined edge: dark outline + bright inner bevel.
+  p.setPen(QPen(QColor(0, 0, 0, 55), 1));
+  p.drawEllipse(c, R, R);
+  QLinearGradient bevel(c - QPointF(0, R), c + QPointF(0, R));
+  bevel.setColorAt(0.0, QColor(255, 255, 255, 255));
+  bevel.setColorAt(1.0, QColor(255, 255, 255, 40));
+  p.setPen(QPen(QBrush(bevel), 1.4 * s));
+  p.drawEllipse(c, R - 1.6 * s, R - 1.6 * s);
+
+  // Groove around the puck.
+  p.setPen(QPen(QColor(0, 0, 0, 26), 1.2 * s));
+  p.drawEllipse(c, (kInnerR0 - 2) * s, (kInnerR0 - 2) * s);
+  p.setPen(QPen(QColor(255, 255, 255, 200), 1));
+  p.drawEllipse(c, (kInnerR0 - 0.6) * s, (kInnerR0 - 0.6) * s);
+
+  // Outer scale ticks along the tool arc (precision-instrument feel).
+  for (int i = 0; i <= 38; ++i) {
+    const qreal a = kToolA0 + (kToolA1 - kToolA0) * i / 38.0;
+    const bool major = i % 19 == 0;
+    p.setPen(QPen(QColor(0, 0, 0, major ? 70 : 34), 1));
+    p.drawLine(polar(c, (kWheelR - 4.5) * s, a),
+               polar(c, (kWheelR - (major ? 10 : 7.5)) * s, a));
   }
 }
 
@@ -1677,34 +1567,25 @@ void NoteRadiantToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index
     p.translate(-t.iconCenter);
   }
   p.setPen(Qt::NoPen);
+  const QPointF c = t.iconCenter;
 
   if (t.action == NoteToolTile::Center) {
-    // Color puck (Concepts): the hub *is* the current ink, glossy, with a
-    // bright rim so dark inks still read on the charcoal dial.
+    // Ink puck: current color, white collar, soft drop.
     const qreal r = kDiscR * s;
     const QColor ink = currentPenColor();
-    p.setBrush(QColor(0, 0, 0, 110));
-    p.drawEllipse(m_center + QPointF(0, 2 * s), r + 1.5 * s, r + 1.5 * s);
-    p.setBrush(QColor(0xF4, 0xF5, 0xF7));
+    p.setBrush(QColor(0, 0, 0, 40));
+    p.drawEllipse(m_center + QPointF(0, 2.5 * s), r + 1 * s, r + 1 * s);
+    p.setBrush(QColor(255, 255, 255));
     p.drawEllipse(m_center, r, r);
-    const qreal ir = r - 3.5 * s;
-    QRadialGradient puck(m_center - QPointF(ir * 0.3, ir * 0.45), ir * 1.4);
-    puck.setColorAt(0.0, ink.lighter(hover ? 130 : 115));
-    puck.setColorAt(0.6, ink);
-    puck.setColorAt(1.0, ink.darker(125));
+    const qreal ir = r - 4 * s;
+    QLinearGradient puck(m_center - QPointF(0, ir), m_center + QPointF(0, ir));
+    puck.setColorAt(0.0, ink.lighter(hover ? 125 : 112));
+    puck.setColorAt(1.0, ink.darker(112));
     p.setBrush(puck);
     p.drawEllipse(m_center, ir, ir);
-    QPainterPath gloss;
-    gloss.addEllipse(QRectF(m_center.x() - ir * 0.7, m_center.y() - ir * 0.92,
-                            ir * 1.4, ir * 0.9));
-    QLinearGradient gg(gloss.boundingRect().topLeft(),
-                       gloss.boundingRect().bottomLeft());
-    gg.setColorAt(0.0, QColor(255, 255, 255, 34));
-    gg.setColorAt(1.0, QColor(255, 255, 255, 0));
-    p.setBrush(gg);
-    p.drawPath(gloss);
-    const QColor glyphOnInk =
-        ink.lightness() > 150 ? QColor(0x1E, 0x1F, 0x23) : QColor(255, 255, 255);
+    p.setPen(QPen(QColor(0, 0, 0, 30), 1));
+    p.setBrush(Qt::NoBrush);
+    p.drawEllipse(m_center, r, r);
     QString icon = QStringLiteral("pen");
     switch (ToolManager::instance().activeToolMode()) {
     case ToolMode::Hand: icon = QStringLiteral("hand"); break;
@@ -1721,93 +1602,56 @@ void NoteRadiantToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index
     case ToolMode::StickyNote: icon = QStringLiteral("stickynote"); break;
     default: break;
     }
-    paintGlyphAt(p, icon, m_center, UiScale::dp(19), glyphOnInk);
+    paintGlyphAt(p, icon, m_center, UiScale::dp(18),
+                 ink.lightness() > 150 ? kWheelInk : QColor(255, 255, 255));
     p.restore();
     return;
   }
 
-  const bool onArc = t.action == NoteToolTile::Swatch ||
-                     t.action == NoteToolTile::Width ||
-                     t.action == NoteToolTile::More;
-  const QPointF c = t.iconCenter;
-  if (!onArc) {
-    // Paper chip with a live stroke sample, label underneath.
-    const QRectF chip(c.x() - 18 * s, c.y() - 15 * s, 36 * s, 22 * s);
+  if (t.action == NoteToolTile::Tool) {
+    const qreal ang = QLineF(m_center, c).angle();
     if (active) {
-      for (int k = 3; k >= 1; --k) {
-        QColor glow = kAccent();
-        glow.setAlpha(22 * (4 - k));
-        p.setPen(QPen(glow, k * 2.4 * s));
-        p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(chip, 6 * s, 6 * s);
-      }
+      // Selected tool: accent pill + marker on the rim scale.
+      QColor halo = kAccent();
+      halo.setAlpha(50);
+      p.setBrush(halo);
+      p.drawEllipse(c, 19.5 * s, 19.5 * s);
+      QLinearGradient g(c - QPointF(0, 17 * s), c + QPointF(0, 17 * s));
+      g.setColorAt(0.0, kAccent().lighter(110));
+      g.setColorAt(1.0, kAccent().darker(110));
+      p.setBrush(g);
+      p.drawEllipse(c, 16.5 * s, 16.5 * s);
+      p.setBrush(kAccent());
+      p.drawEllipse(polar(m_center, (kWheelR - 7) * s, ang), 2.6 * s, 2.6 * s);
+    } else if (hover) {
+      p.setBrush(QColor(0, 0, 0, 16));
+      p.drawEllipse(c, 16.5 * s, 16.5 * s);
     }
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0, 0, 0, 90));
-    p.drawRoundedRect(chip.translated(0, 1.5 * s), 6 * s, 6 * s);
-    QLinearGradient paper(chip.topLeft(), chip.bottomLeft());
-    paper.setColorAt(0.0, hover && !active ? QColor(0xFF, 0xFF, 0xFD)
-                                           : QColor(0xF7, 0xF5, 0xEF));
-    paper.setColorAt(1.0, QColor(0xE6, 0xE3, 0xDA));
-    p.setBrush(paper);
-    p.drawRoundedRect(chip, 6 * s, 6 * s);
-    if (active) {
-      p.setPen(QPen(kAccent(), 1.8 * s));
-      p.setBrush(Qt::NoBrush);
-      p.drawRoundedRect(chip.adjusted(-0.9 * s, -0.9 * s, 0.9 * s, 0.9 * s),
-                        6.8 * s, 6.8 * s);
-    }
-    if (t.mode == ToolMode::Hand)
-      paintGlyphAt(p, t.icon, chip.center(), 15 * s, QColor(0x3A, 0x3B, 0x40));
-    else
-      radiantToolSample(p, t.mode, chip.adjusted(2 * s, 2 * s, -2 * s, -2 * s), s,
-                        currentPenColor());
-    QString label;
-    switch (t.mode) {
-    case ToolMode::Pen: label = QStringLiteral("Stift"); break;
-    case ToolMode::Highlighter: label = QStringLiteral("Marker"); break;
-    case ToolMode::Text: label = QStringLiteral("Text"); break;
-    case ToolMode::StickyNote: label = QStringLiteral("Notiz"); break;
-    case ToolMode::Lasso: label = QStringLiteral("Lasso"); break;
-    case ToolMode::Hand: label = QStringLiteral("Hand"); break;
-    default: break;
-    }
-    QFont f = font();
-    f.setPixelSize(qMax(8, int(9 * s)));
-    f.setWeight(active ? QFont::DemiBold : QFont::Medium);
-    f.setLetterSpacing(QFont::PercentageSpacing, 104);
-    p.setFont(f);
-    p.setPen(active ? QColor(0xF4, 0xF5, 0xF7)
-                    : (hover ? QColor(0xD8, 0xDB, 0xE2) : QColor(0x8E, 0x93, 0x9E)));
-    p.drawText(QRectF(c.x() - 24 * s, chip.bottom() + 2 * s, 48 * s, 12 * s),
-               Qt::AlignHCenter | Qt::AlignTop, label);
+    QColor glyph = active ? QColor(255, 255, 255) : kWheelInk;
+    if (t.tint.isValid() && !active)
+      glyph = t.tint.darker(115);
+    paintGlyphAt(p, t.icon, c - QPointF(0, 0.5 * s), UiScale::dp(19), glyph);
     p.restore();
     return;
   }
 
   if (hover) {
-    p.setBrush(QColor(255, 255, 255, 18));
-    p.drawEllipse(c, 13 * s, 13 * s);
+    p.setBrush(QColor(0, 0, 0, 14));
+    p.drawEllipse(c, 15 * s, 15 * s);
   }
   if (t.action == NoteToolTile::Swatch) {
-    // Glossy paint drop.
     const bool sel = currentPenColor().rgb() == t.tint.rgb();
-    const qreal r = 7 * s;
+    const qreal r = 8.5 * s;
     if (sel) {
-      p.setPen(QPen(QColor(0xF4, 0xF5, 0xF7), 1.6 * s));
+      p.setPen(QPen(kWheelInk, 1.6 * s));
       p.setBrush(Qt::NoBrush);
-      p.drawEllipse(c, r + 3.5 * s, r + 3.5 * s);
+      p.drawEllipse(c, r + 3.6 * s, r + 3.6 * s);
+      p.setPen(Qt::NoPen);
     }
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0, 0, 0, 90));
-    p.drawEllipse(c + QPointF(0, 1.2 * s), r, r);
-    QRadialGradient drop(c - QPointF(r * 0.35, r * 0.45), r * 1.5);
-    drop.setColorAt(0.0, t.tint.lightness() < 40 ? QColor(0x3A, 0x3C, 0x42)
-                                                 : t.tint.lighter(118));
-    drop.setColorAt(0.55, t.tint);
-    drop.setColorAt(1.0, t.tint.darker(130));
-    p.setBrush(drop);
-    p.setPen(QPen(QColor(255, 255, 255, t.tint.lightness() < 40 ? 60 : 30), 1));
+    p.setBrush(t.tint);
+    p.drawEllipse(c, r, r);
+    p.setPen(QPen(QColor(0, 0, 0, 40), 1));
+    p.setBrush(Qt::NoBrush);
     p.drawEllipse(c, r, r);
   } else if (t.action == NoteToolTile::Width) {
     auto &mgr = ToolManager::instance();
@@ -1817,21 +1661,20 @@ void NoteRadiantToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index
       mode = ToolMode::Pen;
     const int w = qBound(1, mgr.configFor(mode).penWidth, 40);
     QFont f = font();
-    f.setPixelSize(int(13 * s));
+    f.setPixelSize(int(14 * s));
     f.setWeight(QFont::DemiBold);
     p.setFont(f);
-    p.setPen(QColor(0xF4, 0xF5, 0xF7));
-    p.drawText(QRectF(c.x() - 14 * s, c.y() - 10 * s, 28 * s, 14 * s),
+    p.setPen(kWheelInk);
+    p.drawText(QRectF(c.x() - 14 * s, c.y() - 11 * s, 28 * s, 15 * s),
                Qt::AlignCenter, QString::number(w));
     f.setPixelSize(int(7.5 * s));
     f.setWeight(QFont::Medium);
     p.setFont(f);
-    p.setPen(QColor(0x8E, 0x93, 0x9E));
+    p.setPen(kWheelMuted);
     p.drawText(QRectF(c.x() - 14 * s, c.y() + 3 * s, 28 * s, 9 * s),
                Qt::AlignCenter, QStringLiteral("PT"));
   } else {
-    paintGlyphAt(p, t.icon, c, t.iconSize,
-                 hover ? QColor(0xF4, 0xF5, 0xF7) : QColor(0xB8, 0xBC, 0xC6));
+    paintGlyphAt(p, t.icon, c, t.iconSize, kWheelInk);
   }
   p.restore();
 }
