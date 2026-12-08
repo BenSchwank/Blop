@@ -3535,6 +3535,36 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
     if (followed)
       BlopTheme::instance().setFollowSystem(true);
     wait(200);
+
+    // 17 Tile-Sweep: jedes Tile der aktiven Toolbar einmal echt anklicken
+    // (Radiant: inkl. der Einstellungs-Ringe, die "Breite" aufklappt).
+    log(QStringLiteral("17 sweep %1 tiles=%2")
+            .arg(QString::fromLatin1(tb->metaObject()->className()))
+            .arg(tb->debugTileCount()));
+    auto penCfg = [&]() {
+      ToolMode m = mgr.activeToolMode();
+      if (m != ToolMode::Pen && m != ToolMode::Pencil &&
+          m != ToolMode::Highlighter)
+        m = ToolMode::Pen;
+      return mgr.configFor(m);
+    };
+    for (int i = 0; i < tb->debugTileCount() && i < 80; ++i) {
+      const QString info = tb->debugTileInfo(i);
+      const bool hit = tb->debugClickTile(i);
+      wait(260);
+      const ToolConfig cfg = penCfg();
+      log(QStringLiteral("17 [%1] %2 -> hit=%3 tool=%4 color=%5 width=%6 tiles=%7")
+              .arg(i)
+              .arg(info)
+              .arg(hit)
+              .arg(int(mgr.activeToolMode()))
+              .arg(cfg.penColor.name())
+              .arg(cfg.penWidth)
+              .arg(tb->debugTileCount()));
+      popups(QStringLiteral("17[%1]").arg(i));
+      closePopups();
+    }
+    shot(QStringLiteral("t17_sweep_end.png"));
     if (RulerItem *r = findActiveRuler(&scene_))
       r->setVisible(false);
   }

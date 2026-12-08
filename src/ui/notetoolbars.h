@@ -61,6 +61,10 @@ public:
   void refreshActive();
   /// Dev (BLOP_UI_SNAPSHOT): echter Press/Release auf dem Tile des Tools.
   bool debugClickTool(ToolMode mode);
+  /// Dev harness: enumerate / click every tile (incl. radiant setting rings).
+  int debugTileCount() const { return m_tiles.size(); }
+  QString debugTileInfo(int index) const;
+  bool debugClickTile(int index);
 
 signals:
   void undoRequested();

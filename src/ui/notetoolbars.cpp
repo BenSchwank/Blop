@@ -285,6 +285,41 @@ void NoteToolbarBase::setUndoRedoAvailable(bool canUndo, bool canRedo) {
 
 void NoteToolbarBase::refreshActive() { update(); }
 
+QString NoteToolbarBase::debugTileInfo(int index) const {
+  if (index < 0 || index >= m_tiles.size())
+    return QString();
+  static const char *names[] = {"Tool",   "Undo",   "Redo",  "More",
+                                "Color",  "Wheel",  "Options", "Center",
+                                "Swatch", "Width",  "Gap"};
+  const NoteToolTile &t = m_tiles[index];
+  return QStringLiteral("%1 icon=%2 mode=%3 ring=%4 value=%5 tint=%6 hit=%7")
+      .arg(QString::fromLatin1(names[int(t.action)]), t.icon)
+      .arg(int(t.mode))
+      .arg(t.ring)
+      .arg(t.value)
+      .arg(t.tint.isValid() ? t.tint.name() : QStringLiteral("-"))
+      .arg(t.hittable && t.action != NoteToolTile::Gap);
+}
+
+bool NoteToolbarBase::debugClickTile(int index) {
+  if (index < 0 || index >= m_tiles.size())
+    return false;
+  const NoteToolTile &t = m_tiles[index];
+  if (!t.hittable || t.action == NoteToolTile::Gap)
+    return false;
+  const QPointF c = t.path.isEmpty() ? t.rect.center() : t.iconCenter;
+  // Report whether a real click at that point would land on this tile.
+  const bool hits = tileAt(c) == index;
+  const QPointF g = mapToGlobal(c);
+  QMouseEvent press(QEvent::MouseButtonPress, c, g, Qt::LeftButton,
+                    Qt::LeftButton, Qt::NoModifier);
+  QApplication::sendEvent(this, &press);
+  QMouseEvent release(QEvent::MouseButtonRelease, c, g, Qt::LeftButton,
+                      Qt::NoButton, Qt::NoModifier);
+  QApplication::sendEvent(this, &release);
+  return hits;
+}
+
 bool NoteToolbarBase::debugClickTool(ToolMode mode) {
   for (const NoteToolTile &t : m_tiles) {
     if (t.action != NoteToolTile::Tool || t.mode != mode || !t.hittable)
@@ -399,6 +434,9 @@ void NoteToolbarBase::activate(int index) {
   case NoteToolTile::Wheel:
     break; // handled in mousePressEvent (needs the click position)
   case NoteToolTile::Options:
+    // Rail gear = tool settings; the properties panel needs a selection.
+    emit penStudioRequested();
+    break;
   case NoteToolTile::Center:
     emit toolOptionsRequested();
     break;
@@ -1540,9 +1578,9 @@ void NoteRadiantToolbar::activate(int index) {
   }
   const bool penLike = t.mode == ToolMode::Pen || t.mode == ToolMode::Pencil ||
                        t.mode == ToolMode::Highlighter;
-  // Width chip or re-tapping the active pen opens the settings rings
-  // instead of the separate Pen Studio.
-  if (t.action == NoteToolTile::Width ||
+  // Width chip, the center puck or re-tapping the active pen opens the
+  // settings rings (the generic properties panel only reacts to selections).
+  if (t.action == NoteToolTile::Width || t.action == NoteToolTile::Center ||
       (t.action == NoteToolTile::Tool && penLike && tileActive(t))) {
     setSettingsOpen(!m_settingsOpen);
     return;
