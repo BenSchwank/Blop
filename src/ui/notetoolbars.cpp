@@ -1,4 +1,4 @@
-﻿#include "notetoolbars.h"
+#include "notetoolbars.h"
 
 #include "ToolSettings.h"
 #include "blop_dialogs.h"
@@ -152,7 +152,7 @@ void drawWheel(QPainter &p, const QRectF &r) {
 
 } // namespace
 
-// â”€â”€â”€ settings / tool helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── settings / tool helpers ────────────────────────────────────────────────
 
 NoteToolbarStyle noteToolbarStyle() {
   QSettings s(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
@@ -252,7 +252,7 @@ void noteApplyPenWidth(int width) {
     mgr.activeTool()->setConfig(cfg);
 }
 
-// â”€â”€â”€ NoteToolbarBase â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── NoteToolbarBase ────────────────────────────────────────────────────────
 
 NoteToolbarBase::NoteToolbarBase(QWidget *parent) : QWidget(parent) {
   setMouseTracking(true);
@@ -376,7 +376,7 @@ void NoteToolbarBase::activate(int index) {
     emit redoRequested();
     break;
   case NoteToolTile::More: {
-    // Radiant â‹¯ opens Pen Studio; Bar/Float/Science keep the style picker.
+    // Radiant ⋯ opens Pen Studio; Bar/Float/Science keep the style picker.
     if (inherits("NoteRadiantToolbar")) {
       emit penStudioRequested();
       break;
@@ -524,7 +524,7 @@ void NoteToolbarBase::mousePressEvent(QMouseEvent *e) {
     qreal deg = qRadiansToDegrees(std::atan2(-d.y(), d.x()));
     if (deg < 0)
       deg += 360.0;
-    // Gradient starts at 90Â° (up) and runs clockwise in screen space.
+    // Gradient starts at 90° (up) and runs clockwise in screen space.
     qreal hue = std::fmod((90.0 - deg) + 360.0, 360.0) / 360.0;
     const qreal dist = std::hypot(d.x(), d.y()) / (m_tiles[idx].iconSize / 2.0);
     const qreal sat = qBound(0.15, dist, 1.0);
@@ -569,7 +569,7 @@ void NoteToolbarBase::leaveEvent(QEvent *) {
 
 void NoteToolbarBase::resizeEvent(QResizeEvent *) { rebuildTiles(); }
 
-// â”€â”€â”€ Bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Bar ────────────────────────────────────────────────────────────────────
 
 namespace {
 constexpr int kBarH = 64;
@@ -649,7 +649,7 @@ void NoteBarToolbar::paintSkin(QPainter &p) {
   }
 }
 
-// â”€â”€â”€ Floating pill â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Floating pill ──────────────────────────────────────────────────────────
 
 namespace {
 constexpr int kPillH = 46;
@@ -765,7 +765,7 @@ QPoint NoteFloatToolbar::studioAnchorGlobal() const {
   auto mapTile = [this](const NoteToolTile &t) {
     return mapToGlobal(QPoint(t.rect.left(), height()));
   };
-  // Unter dem aktiven Stift-Tile oeffnen â€” gleiche Stelle wie Radierer-,
+  // Unter dem aktiven Stift-Tile oeffnen — gleiche Stelle wie Radierer-,
   // Formen- und Messen-Popover unter ihren Tiles.
   for (const NoteToolTile &t : m_tiles) {
     if (t.action == NoteToolTile::Tool && tileActive(t) &&
@@ -1028,7 +1028,7 @@ void NoteFloatToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index) 
     p.setFont(f);
     p.drawText(t.rect.adjusted(t.rect.width() - UiScale::dp(44), 0, -4, 0),
                Qt::AlignVCenter | Qt::AlignLeft,
-               QStringLiteral("%1 pt â–¾").arg(w));
+               QStringLiteral("%1 pt ▾").arg(w));
     return;
   }
   NoteToolbarBase::paintTile(p, t, index);
@@ -1106,7 +1106,7 @@ void NoteFloatToolbar::showEraserPopover(const QPoint &globalAnchor) {
   lay->addWidget(new QLabel(QStringLiteral("Modus"), pop));
   auto *stroke = new QPushButton(QStringLiteral("Ganzer Strich"), pop);
   auto *pixel = new QPushButton(QStringLiteral("Pixelgenau"), pop);
-  stroke->setToolTip(QStringLiteral("LÃ¶scht das berÃ¼hrte Objekt komplett"));
+  stroke->setToolTip(QStringLiteral("Löscht das berührte Objekt komplett"));
   pixel->setToolTip(QStringLiteral("Radiert nur unter dem Radierer"));
   auto *grp = new QButtonGroup(pop);
   grp->setExclusive(true);
@@ -1124,7 +1124,7 @@ void NoteFloatToolbar::showEraserPopover(const QPoint &globalAnchor) {
   const ToolConfig cfg = ToolManager::instance().configFor(ToolMode::Eraser);
   stroke->setChecked(cfg.eraserMode == EraserMode::Object);
   pixel->setChecked(cfg.eraserMode != EraserMode::Object);
-  lay->addWidget(new QLabel(QStringLiteral("GrÃ¶ÃŸe"), pop));
+  lay->addWidget(new QLabel(QStringLiteral("Größe"), pop));
   auto *sizeRow = new QHBoxLayout;
   auto *slider = new QSlider(Qt::Horizontal, pop);
   slider->setRange(1, 40);
@@ -1140,7 +1140,7 @@ void NoteFloatToolbar::showEraserPopover(const QPoint &globalAnchor) {
   connect(slider, &QSlider::valueChanged, sizeVal, [sizeVal](int v) {
     sizeVal->setText(QStringLiteral("%1 px").arg(v));
   });
-  auto *keepHl = new QCheckBox(QStringLiteral("Nur Textmarker lÃ¶schen"), pop);
+  auto *keepHl = new QCheckBox(QStringLiteral("Nur Textmarker löschen"), pop);
   keepHl->setChecked(cfg.eraserKeepInk);
   lay->addWidget(keepHl);
   connect(keepHl, &QCheckBox::toggled, pop, [](bool on) {
@@ -1185,8 +1185,8 @@ void NoteFloatToolbar::showEraserPopover(const QPoint &globalAnchor) {
   });
   connect(clearBtn, &QPushButton::clicked, pop, [pop]() {
     if (!BlopDialogs::confirm(pop, QStringLiteral("Seite leeren"),
-                              QStringLiteral("Alles auf dieser Seite lÃ¶schen?"),
-                              QStringLiteral("LÃ¶schen"),
+                              QStringLiteral("Alles auf dieser Seite löschen?"),
+                              QStringLiteral("Löschen"),
                               QStringLiteral("Abbrechen")))
       return;
     QGraphicsView *view = nullptr;
@@ -1264,7 +1264,7 @@ void NoteFloatToolbar::showMeasurePopover(const QPoint &globalAnchor) {
   };
 
   auto *rulerBtn = makeModeBtn(
-      QStringLiteral("ðŸ“  Lineal"),
+      QStringLiteral("📏  Lineal"),
       activeMode == ToolMode::Ruler && !rulerCfg.compassMode);
   connect(rulerBtn, &QPushButton::clicked, pop, [pop]() {
     auto &m = ToolManager::instance();
@@ -1279,7 +1279,7 @@ void NoteFloatToolbar::showMeasurePopover(const QPoint &globalAnchor) {
 
   if (mintOn) {
     auto *geoBtn = makeModeBtn(
-        QStringLiteral("ðŸ“  Geodreieck"),
+        QStringLiteral("📐  Geodreieck"),
         activeMode == ToolMode::Ruler && rulerCfg.compassMode);
     connect(geoBtn, &QPushButton::clicked, pop, [pop]() {
       auto &m = ToolManager::instance();
@@ -1293,7 +1293,7 @@ void NoteFloatToolbar::showMeasurePopover(const QPoint &globalAnchor) {
     });
 
     auto *lenBtn = makeModeBtn(
-        QStringLiteral("â†”  StreckenbemaÃŸung"),
+        QStringLiteral("↔  Streckenbemaßung"),
         activeMode == ToolMode::Dimension &&
             dimCfg.dimensionKind == DimensionKind::Length);
     connect(lenBtn, &QPushButton::clicked, pop, [pop]() {
@@ -1308,7 +1308,7 @@ void NoteFloatToolbar::showMeasurePopover(const QPoint &globalAnchor) {
     });
 
     auto *angBtn = makeModeBtn(
-        QStringLiteral("âˆ   Winkelmesser"),
+        QStringLiteral("∠  Winkelmesser"),
         activeMode == ToolMode::Dimension &&
             dimCfg.dimensionKind == DimensionKind::Angle3Point);
     connect(angBtn, &QPushButton::clicked, pop, [pop]() {
@@ -1323,7 +1323,7 @@ void NoteFloatToolbar::showMeasurePopover(const QPoint &globalAnchor) {
     });
 
     auto *areaBtn = makeModeBtn(
-        QStringLiteral("â¬¡  FlÃ¤chenmesser"),
+        QStringLiteral("⬡  Flächenmesser"),
         activeMode == ToolMode::Dimension &&
             dimCfg.dimensionKind == DimensionKind::Area);
     connect(areaBtn, &QPushButton::clicked, pop, [pop]() {
@@ -1341,9 +1341,9 @@ void NoteFloatToolbar::showMeasurePopover(const QPoint &globalAnchor) {
   lay->addLayout(modeLay);
 
   auto *hideRulerBtn =
-      makeModeBtn(QStringLiteral("âœ•  Lineal ausblenden"), false);
+      makeModeBtn(QStringLiteral("✕  Lineal ausblenden"), false);
   connect(hideRulerBtn, &QPushButton::clicked, pop, [pop]() {
-    // The ruler is a persistent drawing aid â€” hiding is an explicit action,
+    // The ruler is a persistent drawing aid — hiding is an explicit action,
     // then fall back to the pen so no hidden tool stays "active".
     for (QWidget *tl : QApplication::topLevelWidgets()) {
       const auto views = tl->findChildren<QGraphicsView *>();
@@ -1360,12 +1360,12 @@ void NoteFloatToolbar::showMeasurePopover(const QPoint &globalAnchor) {
   lay->addWidget(hideRulerBtn);
 
   auto *scaleLbl =
-      new QLabel(QStringLiteral("MaÃŸstab (Einheiten pro KÃ¤stchen)"), pop);
+      new QLabel(QStringLiteral("Maßstab (Einheiten pro Kästchen)"), pop);
   lay->addWidget(scaleLbl);
   const ToolConfig cfg = ToolManager::instance().config();
   auto *scaleRow = new QHBoxLayout;
   auto *scaleSlider = new QSlider(Qt::Horizontal, pop);
-  scaleSlider->setRange(1, 100); // 0.1 â€¦ 10.0 units
+  scaleSlider->setRange(1, 100); // 0.1 … 10.0 units
   scaleSlider->setValue(qBound(1, int(qRound(cfg.measureUnitsPerCell * 10.0)), 100));
   scaleSlider->setFocusPolicy(Qt::NoFocus);
   auto *scaleVal = new QLabel(
@@ -1399,7 +1399,7 @@ void NoteFloatToolbar::showMeasurePopover(const QPoint &globalAnchor) {
   pop->show();
 }
 
-// â”€â”€â”€ Radiant bloom â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Radiant bloom ──────────────────────────────────────────────────────────
 
 namespace {
 // Tool wheel (Concepts-style): a light, full disc. Upper half = tools,
@@ -1900,7 +1900,7 @@ void NoteRadiantToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index
   p.restore();
 }
 
-// â”€â”€â”€ Science rail â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Science rail ───────────────────────────────────────────────────────────
 
 namespace {
 constexpr int kRailW = 100;
@@ -1998,7 +1998,7 @@ void NoteScienceToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index
   NoteToolbarBase::paintTile(p, t, index);
 }
 
-// â”€â”€â”€ Pen width chip â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Pen width chip ─────────────────────────────────────────────────────────
 
 NotePenWidthChip::NotePenWidthChip(QWidget *parent) : QWidget(parent) {
   setFixedSize(UiScale::dp(150), UiScale::dp(36));
@@ -2054,7 +2054,7 @@ void NotePenWidthChip::paintEvent(QPaintEvent *) {
   p.restore();
 }
 
-// â”€â”€â”€ Host â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Host ───────────────────────────────────────────────────────────────────
 
 NoteToolbarHost::NoteToolbarHost(QWidget *surface)
     : QObject(surface), m_surface(surface) {
@@ -2152,7 +2152,7 @@ QPoint NoteToolbarHost::studioAnchorGlobal() const {
   if (m_float && m_float->isVisible())
     return m_float->studioAnchorGlobal();
   if (m_radiant && m_radiant->isVisible())
-    // Top-left of the Radiant square â†’ PenStudio sits left/above the fan.
+    // Top-left of the Radiant square → PenStudio sits left/above the fan.
     return m_radiant->mapToGlobal(QPoint(0, UiScale::dp(24)));
   if (QWidget *w = activeWidget())
     return w->mapToGlobal(QPoint(w->width() / 2, w->height()));
@@ -2176,7 +2176,7 @@ void NoteToolbarHost::showStyleMenu(const QPoint &globalPos) {
   auto addTool = [&](const QString &label, ToolMode mode, int shape = -1) {
     BlopInWindowMenu::Item it;
     const bool on = ToolManager::instance().activeToolMode() == mode;
-    it.label = (on ? QStringLiteral("â—  ") : QStringLiteral("â—‹  ")) + label;
+    it.label = (on ? QStringLiteral("●  ") : QStringLiteral("○  ")) + label;
     it.handler = [this, mode, shape]() {
       if (m_float && m_float->isVisible())
         m_float->activateOverflowTool(mode, shape);
@@ -2198,7 +2198,7 @@ void NoteToolbarHost::showStyleMenu(const QPoint &globalPos) {
 
   auto add = [&](NoteToolbarStyle st) {
     BlopInWindowMenu::Item it;
-    it.label = (st == cur ? QStringLiteral("â—  ") : QStringLiteral("â—‹  ")) +
+    it.label = (st == cur ? QStringLiteral("●  ") : QStringLiteral("○  ")) +
                noteToolbarStyleLabel(st);
     it.handler = [this, st]() {
       setNoteToolbarStyle(st);
@@ -2216,7 +2216,7 @@ void NoteToolbarHost::showStyleMenu(const QPoint &globalPos) {
   items.append(sep);
   const bool mintOn = noteMintToolsVisible();
   BlopInWindowMenu::Item mint;
-  mint.label = (mintOn ? QStringLiteral("â—  ") : QStringLiteral("â—‹  ")) +
+  mint.label = (mintOn ? QStringLiteral("●  ") : QStringLiteral("○  ")) +
                QStringLiteral("MINT-Werkzeuge anzeigen");
   mint.handler = [this]() {
     setNoteMintToolsVisible(!noteMintToolsVisible());
