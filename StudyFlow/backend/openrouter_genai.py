@@ -1,8 +1,8 @@
 """
 OpenRouter client with the small slice of the Google Generative AI API that StudyFlow calls.
 
-Model ids in the app stay `gemini-2.5-flash` / `gemini-2.5-pro`. This module maps them to
-OpenRouter ids (`google/gemini-2.5-flash`, …) and sends PDFs, audio, and images inline.
+Model ids in the app stay internal (`gemini-3.5-flash`, …). This module maps them to
+OpenRouter ids and sends PDFs, audio, and images inline.
 New text features should call `complete_chat` instead of adding another provider SDK.
 """
 from __future__ import annotations
@@ -20,31 +20,46 @@ import requests
 
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 
+# Default Flash after OpenRouter retired google/gemini-2.5-flash (2026-12).
+_DEFAULT_FLASH = "google/gemini-3.5-flash"
+_DEFAULT_FLASH_LITE = "google/gemini-2.5-flash-lite"
+_DEFAULT_PRO = "google/gemini-3.1-pro-preview"
+
 # Internal Blop ids → OpenRouter. Any provider slug with a slash is sent as-is.
 _MODEL_MAP = {
     "claude-sonnet-5.5": "anthropic/claude-sonnet-5.5",
     "gpt-6.1-sol": "openai/gpt-6.1-sol",
+    "gemini-3.8-flash": "google/gemini-3.8-flash",
     "gemini-3.7-flash": "google/gemini-3.7-flash",
+    "gemini-3.6-flash": "google/gemini-3.6-flash",
+    "gemini-3.5-flash": "google/gemini-3.5-flash",
+    "gemini-3.5-flash-lite": "google/gemini-3.5-flash-lite",
     "gemini-3-flash": "google/gemini-3-flash-preview",
     "gemini-3.1-pro": "google/gemini-3.1-pro-preview",
-    "gemini-2.5-flash": "google/gemini-2.5-flash",
-    "gemini-2.5-flash-lite": "google/gemini-2.5-flash-lite",
-    "gemini-2.5-pro": "google/gemini-2.5-pro",
-    "gemini-2.0-flash": "google/gemini-2.5-flash",
-    "gemini-2.0-pro-exp": "google/gemini-2.5-pro",
-    "gemini-1.5-flash": "google/gemini-2.5-flash",
-    "gemini-1.5-flash-8b": "google/gemini-2.5-flash",
-    "gemini-1.5-pro": "google/gemini-2.5-flash",
-    "gemini-pro": "google/gemini-2.5-flash",
+    # Retired OpenRouter slug — keep internal id working via remap.
+    "gemini-2.5-flash": _DEFAULT_FLASH,
+    "gemini-2.5-flash-lite": _DEFAULT_FLASH_LITE,
+    "gemini-2.5-pro": "google/gemini-2.5-pro-preview",
+    "gemini-2.0-flash": _DEFAULT_FLASH,
+    "gemini-2.0-pro-exp": _DEFAULT_PRO,
+    "gemini-1.5-flash": _DEFAULT_FLASH,
+    "gemini-1.5-flash-8b": _DEFAULT_FLASH,
+    "gemini-1.5-pro": _DEFAULT_PRO,
+    "gemini-pro": _DEFAULT_FLASH,
 }
 
-# One hop if a slug disappears. Targets are stable enough to finish the request.
+# One hop if a slug disappears. Never point at retired gemini-2.5-flash.
 _MODEL_FALLBACK = {
     "anthropic/claude-sonnet-5.5": "openai/gpt-6.1-sol",
     "openai/gpt-6.1-sol": "anthropic/claude-sonnet-5.5",
-    "google/gemini-3.7-flash": "google/gemini-2.5-flash",
-    "google/gemini-3-flash-preview": "google/gemini-2.5-flash",
-    "google/gemini-3.1-pro-preview": "google/gemini-2.5-pro",
+    "google/gemini-3.8-flash": "google/gemini-3.7-flash",
+    "google/gemini-3.7-flash": "google/gemini-3.5-flash",
+    "google/gemini-3.6-flash": "google/gemini-3.5-flash",
+    "google/gemini-3.5-flash": "google/gemini-3.7-flash",
+    "google/gemini-3-flash-preview": "google/gemini-3.5-flash",
+    "google/gemini-3.1-pro-preview": "google/gemini-2.5-pro-preview",
+    "google/gemini-2.5-flash": "google/gemini-3.5-flash",
+    "google/gemini-2.5-pro": "google/gemini-2.5-pro-preview",
 }
 
 
@@ -148,7 +163,12 @@ def api_key_configured() -> bool:
 def map_model(name: Optional[str]) -> str:
     raw = (name or "").strip().replace("models/", "")
     if not raw:
-        return _MODEL_MAP["gemini-2.5-flash"]
+        return _DEFAULT_FLASH
+    # Retired OpenRouter slug still stored in old preferences / jobs.
+    if raw in ("google/gemini-2.5-flash", "gemini-2.5-flash"):
+        return _DEFAULT_FLASH
+    if raw in ("google/gemini-2.5-pro",):
+        return "google/gemini-2.5-pro-preview"
     if "/" in raw:
         return raw
     return _MODEL_MAP.get(raw, f"google/{raw}")
@@ -181,7 +201,7 @@ def delete_file(name: str) -> None:
 
 def complete_chat(
     messages: List[Dict[str, Any]],
-    model: str = "google/gemini-2.5-flash",
+    model: str = _DEFAULT_FLASH,
     temperature: Optional[float] = None,
     max_tokens: Optional[int] = None,
     response_format: Optional[Dict[str, Any]] = None,
@@ -210,7 +230,7 @@ class GenerativeModel:
         safety_settings: Any = None,
         **_kwargs: Any,
     ):
-        self.model_name = str(model_name or "gemini-2.5-flash").replace("models/", "")
+        self.model_name = str(model_name or "gemini-3.5-flash").replace("models/", "")
         self._openrouter_model = map_model(self.model_name)
         self.generation_config = dict(generation_config or {})
         self.system_instruction = system_instruction or ""

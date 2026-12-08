@@ -25,12 +25,15 @@ if api_key:
 
 
 _PREFERRED_MODELS = [
+    "gemini-3.8-flash",
     "gemini-3.7-flash",
     "claude-sonnet-5.5",
     "gpt-6.1-sol",
+    "gemini-3.5-flash",
     "gemini-3-flash",
-    "gemini-2.5-flash",
+    "gemini-2.5-flash",  # aliased → 3.5-flash
     "gemini-2.5-flash-lite",
+    "gemini-3.5-flash-lite",
     "gemini-3.1-pro",
     "gemini-2.5-pro",
     "gemini-2.0-flash",
@@ -130,7 +133,7 @@ def _learning_video_storyboard_model_candidates(
         for m in (
             "gemini-3.7-flash",
             "claude-sonnet-5.5",
-            "gemini-2.5-flash",
+            "gemini-3.5-flash",
         ):
             if m not in pool:
                 pool.append(m)
@@ -140,14 +143,14 @@ def _learning_video_storyboard_model_candidates(
     if mp:
         primary = resolve_model_preference(mp)
         pool = [primary]
-        for m in ("gemini-3.7-flash", "claude-sonnet-5.5", "gemini-2.5-flash"):
+        for m in ("gemini-3.7-flash", "claude-sonnet-5.5", "gemini-3.5-flash"):
             if m not in pool:
                 pool.append(m)
         return pool
 
     primary = route_model("learning_video", None, get_routing_tier(), content_size)
     pool = [primary]
-    for m in ("gemini-3.7-flash", "claude-sonnet-5.5", "gemini-2.5-flash"):
+    for m in ("gemini-3.7-flash", "claude-sonnet-5.5", "gemini-3.5-flash"):
         if m not in pool:
             pool.append(m)
     return pool
@@ -678,7 +681,7 @@ Regeln:
                 print(f"Could not validate preferred model '{preferred}': {e}")
 
         if fast_only:
-            for candidate in ("gemini-3.7-flash", "claude-sonnet-5.5", "gemini-2.5-flash", "gemini-2.5-flash-lite"):
+            for candidate in ("gemini-3.7-flash", "claude-sonnet-5.5", "gemini-3.5-flash", "gemini-2.5-flash-lite"):
                 picked = get_best_model(candidate)
                 if picked == candidate:
                     return picked
@@ -3505,7 +3508,7 @@ Hier ist das Quellenmaterial:
 
         primary = model_for_task("elaboration", model_preference, content=content)
         candidates = [primary]
-        for fallback in ("gemini-3.7-flash", "gemini-2.5-flash"):
+        for fallback in ("gemini-3.7-flash", "gemini-3.5-flash"):
             if fallback not in candidates:
                 candidates.append(fallback)
 
@@ -3619,7 +3622,7 @@ Quellenmaterial (nur zur Orientierung):
 
         primary = model_for_task("elaboration", model_preference, content=input_parts)
         candidates = [primary]
-        for fallback in ("gemini-3.7-flash", "gemini-2.5-flash"):
+        for fallback in ("gemini-3.7-flash", "gemini-3.5-flash"):
             if fallback not in candidates:
                 candidates.append(fallback)
 

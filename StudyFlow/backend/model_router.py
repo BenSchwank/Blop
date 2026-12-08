@@ -8,8 +8,11 @@ from typing import Any, Iterable, Optional
 _ROUTING_TIER: ContextVar[str] = ContextVar("studyflow_routing_tier", default="free")
 
 _DEPRECATED_MODEL_ALIASES = {
-    "gemini-2.0-flash": "gemini-2.5-flash",
+    "gemini-2.0-flash": "gemini-3.5-flash",
     "gemini-2.0-flash-lite": "gemini-2.5-flash-lite",
+    # OpenRouter retired google/gemini-2.5-flash — keep saved preferences working.
+    "gemini-2.5-flash": "gemini-3.5-flash",
+    "google/gemini-2.5-flash": "gemini-3.5-flash",
 }
 
 _TASK_LOAD = {
@@ -48,10 +51,13 @@ def resolve_model_preference(model_preference: str) -> str:
     raw = (model_preference or "").strip()
     if not raw:
         return raw
+    aliased = _DEPRECATED_MODEL_ALIASES.get(raw)
+    if aliased:
+        return aliased
     # OpenRouter slugs (provider/model) pass through unchanged
     if "/" in raw:
         return raw
-    return _DEPRECATED_MODEL_ALIASES.get(raw, raw)
+    return raw
 
 
 def estimate_content_size(content: Any) -> int:
@@ -121,7 +127,7 @@ def route_model(
     if load == "light":
         if size < 2500 and not paid:
             return "gemini-2.5-flash-lite"
-        return "gemini-3.7-flash" if paid else "gemini-2.5-flash"
+        return "gemini-3.7-flash" if paid else "gemini-3.5-flash"
 
     if load == "heavy":
         if size > 90_000 and premium:
@@ -129,12 +135,12 @@ def route_model(
         if size > 50_000 and paid:
             return "gemini-3.7-flash"
         if size > 20_000:
-            return "gemini-3.7-flash" if paid else "gemini-2.5-flash"
-        return "gemini-3.7-flash" if paid else "gemini-2.5-flash"
+            return "gemini-3.7-flash" if paid else "gemini-3.5-flash"
+        return "gemini-3.7-flash" if paid else "gemini-3.5-flash"
 
     # medium
     if size > 70_000 and paid:
         return "gemini-3.7-flash"
     if size < 2000 and not paid:
         return "gemini-2.5-flash-lite"
-    return "gemini-3.7-flash" if paid else "gemini-2.5-flash"
+    return "gemini-3.7-flash" if paid else "gemini-3.5-flash"

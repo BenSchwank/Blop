@@ -13,9 +13,9 @@ MODELS_URL = "https://openrouter.ai/api/v1/models"
 _CACHE_TTL_SEC = 3600
 _cache: Dict[str, Any] = {"at": 0.0, "models": []}
 
-# Calibrated so google/gemini-2.5-flash ≈ in 1.4 / out 4.0 per 1k study tokens
+# Calibrated so google/gemini-3.5-flash ≈ in 1.4 / out 4.0 per 1k study tokens
 _STUDY_BASELINE = {"in": 1.4, "out": 4.0}
-_CALIBRATION_SLUG = "google/gemini-2.5-flash"
+_CALIBRATION_SLUG = "google/gemini-3.5-flash"
 
 
 def _api_key() -> str:
