@@ -14,6 +14,8 @@ from math_normalize import MATH_POWER_INSTRUCTIONS, normalize_math_powers
 from model_router import (
     estimate_content_size,
     get_routing_tier,
+    get_tokens_remaining,
+    is_auto_model_preference,
     resolve_model_preference,
     route_model,
 )
@@ -46,16 +48,32 @@ _PREFERRED_MODELS = [
 
 
 def model_for_task(task: str, model_preference: str = None, content=None) -> str:
-    """Explicit UI/settings choice wins. Otherwise adaptive routing."""
+    """Explicit fixed UI/settings model wins. Auto modes use adaptive routing."""
     size = estimate_content_size(content) if content is not None else 0
-    return route_model(task, model_preference, get_routing_tier(), size)
+    pref = (model_preference or "").strip()
+    if pref and not is_auto_model_preference(pref):
+        return resolve_model_preference(pref)
+    return route_model(
+        task,
+        pref or None,
+        get_routing_tier(),
+        size,
+        tokens_remaining=get_tokens_remaining(),
+    )
 
 
 def get_best_model(model_preference: str = None, content_size: int = 0) -> str:
-    """Pick a model id. Explicit choice wins; otherwise adaptive general routing."""
-    if model_preference:
-        return resolve_model_preference(model_preference)
-    return route_model("general", None, get_routing_tier(), content_size)
+    """Pick a model id. Explicit fixed choice wins; otherwise adaptive general routing."""
+    pref = (model_preference or "").strip()
+    if pref and not is_auto_model_preference(pref):
+        return resolve_model_preference(pref)
+    return route_model(
+        "general",
+        pref or None,
+        get_routing_tier(),
+        content_size,
+        tokens_remaining=get_tokens_remaining(),
+    )
 
 
 # Safety Settings - Allow all content to prevent blocking of valid study materials

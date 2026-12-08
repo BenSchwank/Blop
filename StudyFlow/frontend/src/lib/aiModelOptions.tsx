@@ -2,9 +2,24 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 
-/** Curated Blop internal ids (mapped to OpenRouter in the backend). */
-export const AI_MODEL_CHOICES = [
-    { value: "", label: "Automatisch: passendes Modell (empfohlen)" },
+/** Empfohlen: Backend wechselt Modelle je Aufgabe + Tokenstand. */
+export const AI_AUTO_CHOICES = [
+    {
+        value: "",
+        label: "Empfohlen — ausgewogen (wechselt Modelle)",
+    },
+    {
+        value: "auto:efficient",
+        label: "Empfohlen — sparsam (Lite/Flash, niedriger Verbrauch)",
+    },
+    {
+        value: "auto:quality",
+        label: "Empfohlen — Qualität (stärkere Modelle, wenn Tokens reichen)",
+    },
+] as const;
+
+/** Feste Modelle (mapped to OpenRouter in the backend). */
+export const AI_FIXED_MODEL_CHOICES = [
     { value: "gemini-3.8-flash", label: "Gemini 3.8 Flash — niedriger Tokenverbrauch" },
     { value: "gemini-3.7-flash", label: "Gemini 3.7 Flash — niedriger Tokenverbrauch" },
     { value: "gemini-3.5-flash", label: "Gemini 3.5 Flash — niedriger Tokenverbrauch" },
@@ -15,6 +30,9 @@ export const AI_MODEL_CHOICES = [
     { value: "gemini-3.1-pro", label: "Gemini 3.1 Pro — teurer" },
     { value: "gemini-2.5-pro", label: "Gemini 2.5 Pro — teurer" },
 ] as const;
+
+/** Curated Blop internal ids + auto modes (mapped to OpenRouter in the backend). */
+export const AI_MODEL_CHOICES = [...AI_AUTO_CHOICES, ...AI_FIXED_MODEL_CHOICES] as const;
 
 export type OpenRouterCatalogModel = {
     id: string;
@@ -44,6 +62,11 @@ export function fetchOpenRouterCatalog(): Promise<OpenRouterCatalogModel[]> {
             });
     }
     return catalogPromise;
+}
+
+export function isAutoModelPreference(value: string | undefined | null): boolean {
+    const v = (value || "").trim().toLowerCase();
+    return !v || v === "auto" || v === "auto:balanced" || v === "auto:efficient" || v === "auto:quality";
 }
 
 function isKnownChoice(value: string): boolean {
@@ -81,13 +104,22 @@ export function AiModelOptions({ current }: { current?: string }) {
 
     return (
         <>
-            {AI_MODEL_CHOICES.map((option) => (
-                <option key={option.value || "auto"} value={option.value}>
-                    {option.label}
-                </option>
-            ))}
+            <optgroup label="Empfohlen (wechselt Modelle)">
+                {AI_AUTO_CHOICES.map((option) => (
+                    <option key={option.value || "auto-balanced"} value={option.value}>
+                        {option.label}
+                    </option>
+                ))}
+            </optgroup>
+            <optgroup label="Festes Modell">
+                {AI_FIXED_MODEL_CHOICES.map((option) => (
+                    <option key={option.value} value={option.value}>
+                        {option.label}
+                    </option>
+                ))}
+            </optgroup>
             {openRouterExtras.length > 0 ? (
-                <optgroup label="OpenRouter">
+                <optgroup label="OpenRouter (weitere)">
                     {openRouterExtras.map((m) => (
                         <option key={m.id} value={m.id}>
                             {m.name} — in {m.prompt_per_1k} / out {m.completion_per_1k} pro 1k
@@ -120,8 +152,7 @@ export function AiModelSelector({
 }: AiModelSelectorProps) {
     const [customOpen, setCustomOpen] = useState(false);
     const [customSlug, setCustomSlug] = useState("");
-    const inCatalogOrCurated =
-        !value || isKnownChoice(value);
+    const inCatalogOrCurated = !value || isKnownChoice(value);
 
     useEffect(() => {
         if (value && !inCatalogOrCurated && value.includes("/")) {
@@ -168,8 +199,8 @@ export function AiModelSelector({
             ) : null}
             {showCustomHint ? (
                 <p className="text-xs text-gray-500">
-                    Automatisch wählt das Backend passend zu Aufgabe, Materialumfang und Abo. Feste Modelle oder
-                    eigene OpenRouter-IDs gelten für alle KI-Funktionen.
+                    Empfohlen wechselt pro Job zwischen mehreren Modellen und spart bei niedrigem Tokenstand.
+                    Feste Modelle oder eigene OpenRouter-IDs gelten immer gleich für alle KI-Funktionen.
                 </p>
             ) : null}
         </div>
