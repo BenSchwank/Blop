@@ -81,7 +81,7 @@ QPainterPath ringSegment(const QPointF &c, qreal r0, qreal r1, qreal a0,
 // Annulus sector with all four corners rounded (radius rho). Falls back to a
 // sharp segment when the radius does not fit.
 QPainterPath roundedRingSegment(const QPointF &c, qreal r0, qreal r1, qreal a0,
-                                qreal a1, qreal rho) {
+                                qreal a1, qreal rho, qreal halfGap = 0) {
   const qreal span = a1 - a0;
   rho = qMin(rho, (r1 - r0) * 0.45);
   if (span <= 0.5 || rho < 0.5)
@@ -90,8 +90,12 @@ QPainterPath roundedRingSegment(const QPointF &c, qreal r0, qreal r1, qreal a0,
   // arc; shrink rho until both arcs keep enough span between the corners.
   qreal dO = 0, dI = 0;
   for (;;) {
-    dO = qRadiansToDegrees(std::asin(qBound(0.0, rho / (r1 - rho), 0.95)));
-    dI = qRadiansToDegrees(std::asin(qBound(0.0, rho / (r0 + rho), 0.95)));
+    // Corner centers sit halfGap + rho off the radial boundary line, so the
+    // straight sides stay parallel and every gap has the same pixel width.
+    dO = qRadiansToDegrees(
+        std::asin(qBound(0.0, (halfGap + rho) / (r1 - rho), 0.95)));
+    dI = qRadiansToDegrees(
+        std::asin(qBound(0.0, (halfGap + rho) / (r0 + rho), 0.95)));
     if ((2 * dO <= span * 0.7 && 2 * dI <= span * 0.7) || rho < 1.0)
       break;
     rho *= 0.7;
@@ -1400,7 +1404,8 @@ void NoteFloatToolbar::showMeasurePopover(const QPoint &globalAnchor) {
 namespace {
 constexpr int kRadiantSize = 240;
 constexpr int kRadiantInset = 98; // center offset from the bottom-right corner
-constexpr qreal kDiscR = 31;
+constexpr qreal kSegGap = 6; // px gap between segments, rings and hub
+constexpr qreal kDiscR = 32;
 constexpr qreal kInnerR0 = 38;
 constexpr qreal kInnerR1 = 84;
 constexpr qreal kOuterR0 = 90;
@@ -1456,12 +1461,14 @@ void NoteRadiantToolbar::rebuildTiles() {
       {"dots_h", ToolMode::Pen, -1, NoteToolTile::More, QColor()},
   };
 
+  // Boundaries are radial lines; segments are inset by a constant pixel gap
+  // (kSegGap) on both sides, matching the ring-to-ring and hub gaps.
   auto ring = [&](const Spec *specs, int n, qreal r0, qreal r1, qreal start,
-                  qreal end, qreal gapDeg) {
-    const qreal span = (end - start - gapDeg * (n - 1)) / n;
+                  qreal end) {
+    const qreal step = (end - start) / n;
     for (int i = 0; i < n; ++i) {
-      const qreal a0 = start + i * (span + gapDeg);
-      const qreal a1 = a0 + span;
+      const qreal a0 = start + i * step;
+      const qreal a1 = a0 + step;
       NoteToolTile t;
       t.icon = QLatin1String(specs[i].icon);
       t.mode = specs[i].mode;
@@ -1469,20 +1476,17 @@ void NoteRadiantToolbar::rebuildTiles() {
       t.action = specs[i].action;
       t.tint = specs[i].tint;
       t.path = roundedRingSegment(m_center, r0 * s, r1 * s, a0, a1,
-                                  UiScale::dp(5));
+                                  UiScale::dp(5), kSegGap * s / 2.0);
       t.iconCenter = polar(m_center, (r0 + r1) / 2.0 * s, (a0 + a1) / 2.0);
       t.iconSize = UiScale::dp(20);
       m_tiles.append(t);
     }
   };
   // Inner: full ring, pen centered on top (like the reference pie menus).
-  const qreal innerGap = 6.0;
-  const qreal innerSpan = (360.0 - 6 * innerGap) / 6;
-  const qreal innerStart = 90.0 - innerSpan / 2 - 2 * (innerSpan + innerGap);
-  ring(inner, 6, kInnerR0, kInnerR1, innerStart,
-       innerStart + 360.0 - innerGap, innerGap);
+  const qreal innerStart = 90.0 - 30.0 - 2 * 60.0;
+  ring(inner, 6, kInnerR0, kInnerR1, innerStart, innerStart + 360.0);
   // Outer: partial arc hugging the upper-left of the ring.
-  ring(outer, 6, kOuterR0, kOuterR1, kArcStart, kArcEnd, 2.6);
+  ring(outer, 6, kOuterR0, kOuterR1, kArcStart, kArcEnd);
 
   // Mask to the painted disc + arc (with shadow room) so the empty corners of
   // the square don't eat canvas clicks.
@@ -1567,23 +1571,32 @@ void NoteRadiantToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index
   for (int k = 0; k < 2; ++k) {
     p.save();
     p.translate(0, UiScale::dp(1.5 + 1.5 * k));
-    p.setBrush(QColor(0, 0, 0, k ? 35 : 60));
+    p.setBrush(QColor(0, 0, 0, k ? 30 : 55));
     p.drawPath(t.path);
     p.restore();
   }
-  QColor fill(0x3A, 0x3B, 0x40);
-  if (active)
-    fill = kAccent();
-  else if (hover)
-    fill = QColor(0x4A, 0x4B, 0x51);
-  p.setBrush(fill);
-  p.drawPath(t.path);
-  if (!active) {
-    // Faint card edge so the segment reads as a soft chip, not a seam.
-    p.setPen(QPen(QColor(255, 255, 255, hover ? 26 : 12), 1));
-    p.setBrush(Qt::NoBrush);
-    p.drawPath(t.path);
+  // Soft top-lit fill: lighter at the top of each segment for depth.
+  const QRectF br = t.path.boundingRect();
+  QLinearGradient g(br.topLeft(), br.bottomLeft());
+  if (active) {
+    g.setColorAt(0.0, kAccent().lighter(112));
+    g.setColorAt(1.0, kAccent().darker(108));
+  } else if (hover) {
+    g.setColorAt(0.0, QColor(0x55, 0x57, 0x5E));
+    g.setColorAt(1.0, QColor(0x46, 0x48, 0x4E));
+  } else {
+    g.setColorAt(0.0, QColor(0x47, 0x49, 0x50));
+    g.setColorAt(1.0, QColor(0x36, 0x38, 0x3D));
   }
+  p.setBrush(g);
+  p.drawPath(t.path);
+  // Hairline rim: bright on top, fading out below, like a lit chip edge.
+  QLinearGradient rim(br.topLeft(), br.bottomLeft());
+  rim.setColorAt(0.0, QColor(255, 255, 255, active ? 70 : 34));
+  rim.setColorAt(1.0, QColor(255, 255, 255, active ? 10 : 4));
+  p.setPen(QPen(QBrush(rim), UiScale::dp(1)));
+  p.setBrush(Qt::NoBrush);
+  p.drawPath(t.path);
   paintTileContent(p, t, active ? QColor(255, 255, 255) : kGlyph);
   p.restore();
 }
