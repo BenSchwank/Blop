@@ -1,0 +1,62 @@
+#pragma once
+
+#include "ToolMode.h"
+#include "notetoolsettings.h"
+
+#include <QPoint>
+#include <QRectF>
+#include <QVector>
+#include <QWidget>
+
+class QVariantAnimation;
+
+/// Kontextabhaengiges Schnell-Einstellungen-Panel: zeigt genau die Gruppen des
+/// aktiven Werkzeugs (NoteToolSettings::modelFor) als Chip-Zeilen. Wird von
+/// allen Leisten-Skins (Leiste, Schwebend, Science) gemeinsam genutzt; das Rad
+/// nutzt stattdessen seine Ringe.
+class NoteSettingsPopup : public QWidget {
+  Q_OBJECT
+public:
+  explicit NoteSettingsPopup(QWidget *parent = nullptr);
+
+  void openFor(ToolMode mode, const QPoint &globalAnchor);
+  void closePopup();
+  bool open() const { return m_open; }
+  ToolMode mode() const { return m_mode; }
+
+  /// Dev harness: Chips zaehlen/lesen/klicken.
+  int debugChipCount() const;
+  QString debugChipInfo(int index) const;
+  bool debugClickChip(int index);
+
+signals:
+  void fullEditorRequested();
+
+protected:
+  void paintEvent(QPaintEvent *event) override;
+  void mousePressEvent(QMouseEvent *event) override;
+  void mouseReleaseEvent(QMouseEvent *event) override;
+  void mouseMoveEvent(QMouseEvent *event) override;
+  void leaveEvent(QEvent *event) override;
+
+private:
+  struct Chip {
+    QRectF rect;
+    int group{-1};
+    int opt{-1};
+    bool close{false};
+    bool editor{false};
+  };
+  void rebuild();
+  int chipAt(const QPointF &pos) const;
+
+  ToolMode m_mode{ToolMode::Pen};
+  NoteToolSettings::Model m_model;
+  QVector<Chip> m_chips;
+  bool m_open{false};
+  int m_hover{-1};
+  int m_pressed{-1};
+  qreal m_progress{1.0};
+  QVariantAnimation *m_anim{nullptr};
+  QPoint m_anchor;
+};

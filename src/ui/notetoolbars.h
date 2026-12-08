@@ -72,6 +72,8 @@ signals:
   void moreRequested(const QPoint &globalPos);
   void toolOptionsRequested();
   void penStudioRequested();
+  /// Kontext-Einstellungen des aktiven Werkzeugs an diesem Punkt oeffnen.
+  void settingsPopupRequested(const QPoint &globalPos);
 
 protected:
   virtual void rebuildTiles() = 0;
@@ -136,6 +138,8 @@ public:
   void wakeChrome();
   /// Activate a tool that lives in the More overflow (and open its studio).
   void activateOverflowTool(ToolMode mode, int shapeKind = -1);
+  /// Volles Radierer-Menue (inkl. "Seite leeren") — Full-Editor des Radierers.
+  void showEraserPopover(const QPoint &globalAnchor);
 
 protected:
   void rebuildTiles() override;
@@ -152,11 +156,9 @@ protected:
   QColor hoverFill() const override;
 
 private:
-  void showEraserPopover(const QPoint &globalAnchor);
   void showShapesPopover(const QPoint &globalAnchor);
   void showMeasurePopover(const QPoint &globalAnchor);
   void scheduleChromeIdle();
-  int widthPresetAt(const NoteToolTile &t, const QPointF &local) const;
 
   QTimer *m_idleTimer{nullptr};
   QGraphicsOpacityEffect *m_fade{nullptr};
@@ -178,6 +180,9 @@ private:
   void setSettingsOpen(bool on);
   void applyExpandedSize(bool big);
   qreal ringProgress(int ring) const;
+  /// Modus, dessen Einstellungen die Ringe/Swash-Puck gerade zeigen:
+  /// das aktive Werkzeug, falls es ein Modell hat, sonst der Stift.
+  ToolMode ringTargetMode() const;
 
   QPointF m_center;
   bool m_settingsOpen{false};
@@ -236,6 +241,9 @@ public:
   bool studioOpensBelow() const;
   void raiseAll();
 
+  /// Dev harness: das aktuell offene Einstellungs-Panel (oder nullptr).
+  QWidget *settingsPopup() const;
+
 signals:
   void undoRequested();
   void redoRequested();
@@ -253,6 +261,7 @@ private:
   NoteRadiantToolbar *m_radiant{nullptr};
   NoteScienceToolbar *m_science{nullptr};
   NotePenWidthChip *m_chip{nullptr};
+  class NoteSettingsPopup *m_settingsPopup{nullptr};
   bool m_visible{false};
   int m_topInset{0};
 };

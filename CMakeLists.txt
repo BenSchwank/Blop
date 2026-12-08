@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.18)
+﻿cmake_minimum_required(VERSION 3.18)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Android Setup
 if(ANDROID)
@@ -146,6 +146,10 @@ qt_add_executable(Blop
     src/ui/strukturnoteeditor.cpp
     src/ui/strukturnoteeditor.h
     src/ui/notetoolbars.cpp
+    src/ui/notetoolsettings.cpp
+    src/ui/notetoolsettings.h
+    src/ui/notesettingspopup.cpp
+    src/ui/notesettingspopup.h
     src/ui/penstudiopopover.cpp
     src/ui/shapescatalogpopover.cpp
     src/ui/notetoolbars.h
