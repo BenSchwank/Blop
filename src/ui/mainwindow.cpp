@@ -21000,8 +21000,13 @@ void MainWindow::positionNoteChrome() {
       const QRect tb = m_noteToolbars->activeRect();
       // Radiant: keep ~16px gap left of the fan (bottom: 16).
       if (tb.isValid() && m_noteToolbars->style() == NoteToolbarStyle::Radiant) {
-        zx = qMax(16, tb.left() - m_zoomHud->width() - 16);
+        zx = tb.left() - m_zoomHud->width() - 16;
         zy = qMax(16, H - m_zoomHud->height() - 16);
+        // Not enough room left of the wheel: stack the HUD above it instead.
+        if (zx < 16) {
+          zx = qMax(16, W - m_zoomHud->width() - 16);
+          zy = qMax(16, tb.top() - m_zoomHud->height() - 12);
+        }
       } else {
         QRect hud(zx, zy, m_zoomHud->width(), m_zoomHud->height());
         if (tb.isValid() && tb.intersects(hud.adjusted(-8, -8, 8, 8))) {

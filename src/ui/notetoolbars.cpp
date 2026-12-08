@@ -1414,6 +1414,18 @@ constexpr qreal kToolA0 = 14, kToolA1 = 166;   // upper half (tools)
 constexpr qreal kCtrlA0 = 194, kCtrlA1 = 346;  // lower half (controls)
 constexpr qreal kIconR = 80;                   // radius of icon centers
 
+// Settings rings: capsule arcs that bloom around the upper-left of the wheel.
+constexpr int kRadiantSizeOpen = 338;
+constexpr qreal kSetA0 = 52, kSetA1 = 196;
+constexpr qreal kRing1R0 = 118, kRing1R1 = 150; // stroke width
+constexpr qreal kRing2R0 = 156, kRing2R1 = 190; // palette
+constexpr int kRingWidths[] = {1, 2, 3, 5, 8, 12, 20};
+const QColor kRingPalette[] = {
+    QColor(0x00, 0x00, 0x00), QColor(0x6B, 0x72, 0x80), QColor(0xFF, 0xFF, 0xFF),
+    QColor(0x25, 0x63, 0xEB), QColor(0x0E, 0xA5, 0xE9), QColor(0x10, 0xB9, 0x81),
+    QColor(0xFA, 0xCC, 0x15), QColor(0xF9, 0x73, 0x16), QColor(0xEF, 0x44, 0x44),
+    QColor(0xA8, 0x55, 0xF7)};
+
 const QColor kWheelInk(0x26, 0x28, 0x2E);
 const QColor kWheelMuted(0x7C, 0x80, 0x8A);
 } // namespace
@@ -1421,7 +1433,86 @@ const QColor kWheelMuted(0x7C, 0x80, 0x8A);
 NoteRadiantToolbar::NoteRadiantToolbar(QWidget *parent) : NoteToolbarBase(parent) {
   setAttribute(Qt::WA_TranslucentBackground, true);
   setFixedSize(UiScale::dp(kRadiantSize), UiScale::dp(kRadiantSize));
+  m_ringAnim = new QVariantAnimation(this);
+  connect(m_ringAnim, &QVariantAnimation::valueChanged, this,
+          [this](const QVariant &v) {
+            m_ringProgress = v.toReal();
+            update();
+          });
+  connect(m_ringAnim, &QVariantAnimation::finished, this, [this]() {
+    if (!m_settingsOpen)
+      applyExpandedSize(false);
+  });
   rebuildTiles();
+}
+
+qreal NoteRadiantToolbar::ringProgress(int ring) const {
+  // Ring 2 trails ring 1 slightly so the bloom reads as a ripple.
+  const qreal lag = ring == 2 ? 0.22 : 0.0;
+  return (m_ringProgress - lag) / (1.0 - lag);
+}
+
+void NoteRadiantToolbar::applyExpandedSize(bool big) {
+  const int sz = UiScale::dp(big ? kRadiantSizeOpen : kRadiantSize);
+  if (width() == sz)
+    return;
+  // Keep the bottom-right corner (and with it the wheel center) anchored.
+  const QPoint br = geometry().bottomRight();
+  setFixedSize(sz, sz);
+  move(br.x() + 1 - sz, br.y() + 1 - sz);
+  if (big)
+    raise();
+}
+
+void NoteRadiantToolbar::setSettingsOpen(bool on) {
+  if (on == m_settingsOpen)
+    return;
+  m_settingsOpen = on;
+  if (on)
+    applyExpandedSize(true);
+  rebuildTiles();
+  m_ringAnim->stop();
+  const int ms = BlopMotion::duration(on ? BlopMotion::kEmphasis + 60
+                                         : BlopMotion::kStandard);
+  if (ms <= 0) {
+    m_ringProgress = on ? 1.0 : 0.0;
+    if (!on)
+      applyExpandedSize(false);
+    update();
+    return;
+  }
+  m_ringAnim->setStartValue(m_ringProgress);
+  m_ringAnim->setEndValue(on ? 1.0 : 0.0);
+  m_ringAnim->setDuration(ms);
+  m_ringAnim->setEasingCurve(on ? QEasingCurve(BlopMotion::kEaseOvershoot)
+                                : QEasingCurve(QEasingCurve::InCubic));
+  m_ringAnim->start();
+}
+
+void NoteRadiantToolbar::activate(int index) {
+  if (index < 0 || index >= m_tiles.size())
+    return;
+  const NoteToolTile t = m_tiles[index];
+  if (t.ring == 1) {
+    noteApplyPenWidth(t.value);
+    update();
+    return;
+  }
+  if (t.ring == 2) {
+    noteApplyPenColor(t.tint);
+    update();
+    return;
+  }
+  const bool penLike = t.mode == ToolMode::Pen || t.mode == ToolMode::Pencil ||
+                       t.mode == ToolMode::Highlighter;
+  // Width chip or re-tapping the active pen opens the settings rings
+  // instead of the separate Pen Studio.
+  if (t.action == NoteToolTile::Width ||
+      (t.action == NoteToolTile::Tool && penLike && tileActive(t))) {
+    setSettingsOpen(!m_settingsOpen);
+    return;
+  }
+  NoteToolbarBase::activate(index);
 }
 
 void NoteRadiantToolbar::rebuildTiles() {
@@ -1489,6 +1580,36 @@ void NoteRadiantToolbar::rebuildTiles() {
   QPainterPath area;
   const qreal rm = (kWheelR + 16) * s;
   area.addEllipse(m_center, rm, rm);
+
+  if (m_settingsOpen) {
+    auto addRing = [&](int ring, int n, qreal r0, qreal r1) {
+      const qreal step = (kSetA1 - kSetA0) / n;
+      for (int i = 0; i < n; ++i) {
+        const qreal a0 = kSetA0 + i * step;
+        NoteToolTile t;
+        t.ring = ring;
+        t.action = ring == 1 ? NoteToolTile::Width : NoteToolTile::Swatch;
+        t.mode = ToolMode::Pen;
+        if (ring == 1)
+          t.value = kRingWidths[i];
+        else
+          t.tint = kRingPalette[i];
+        t.path = ringSegment(m_center, r0 * s, r1 * s, a0, a0 + step);
+        t.iconCenter = polar(m_center, (r0 + r1) / 2.0 * s, a0 + step / 2.0);
+        t.iconSize = UiScale::dp(16);
+        m_tiles.append(t);
+      }
+    };
+    addRing(1, int(std::size(kRingWidths)), kRing1R0, kRing1R1);
+    addRing(2, int(std::size(kRingPalette)), kRing2R0, kRing2R1);
+    QPainterPath fan;
+    const qreal ro = (kRing2R1 + 14) * s;
+    fan.moveTo(m_center);
+    fan.arcTo(QRectF(m_center.x() - ro, m_center.y() - ro, 2 * ro, 2 * ro),
+              kSetA0 - 8, kSetA1 - kSetA0 + 16);
+    fan.closeSubpath();
+    area = area.united(fan);
+  }
   setMask(QRegion(area.toFillPolygon().toPolygon()));
 }
 
@@ -1498,6 +1619,45 @@ void NoteRadiantToolbar::paintSkin(QPainter &p) {
   const qreal s = UiScale::dp(1);
   const qreal R = kWheelR * s;
   const QPointF c = m_center;
+
+  // Settings rings (behind the wheel so its shadow overlaps them).
+  if (m_ringProgress > 0.001) {
+    auto ringBody = [&](int ring, qreal r0, qreal r1) {
+      const qreal k = ringProgress(ring);
+      if (k <= 0.0)
+        return;
+      p.save();
+      const qreal sc = 0.84 + 0.16 * k;
+      p.translate(c);
+      p.scale(sc, sc);
+      p.translate(-c);
+      p.setOpacity(qBound(0.0, k, 1.0));
+      const QPainterPath body = roundedRingSegment(
+          c, r0 * s, r1 * s, kSetA0, kSetA1, (r1 - r0) * s / 2.0 - 0.5);
+      p.setPen(Qt::NoPen);
+      for (int i = 6; i >= 1; --i) {
+        p.save();
+        p.translate(0, (1 + i * 0.6) * s);
+        p.setPen(QPen(QColor(0, 0, 0, 7), i * 1.6 * s, Qt::SolidLine,
+                      Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(QColor(0, 0, 0, 7));
+        p.drawPath(body);
+        p.restore();
+      }
+      const QRectF br = body.boundingRect();
+      QLinearGradient g(br.topLeft(), br.bottomLeft());
+      g.setColorAt(0.0, QColor(0xFA, 0xFA, 0xFB));
+      g.setColorAt(1.0, QColor(0xE6, 0xE8, 0xEB));
+      p.setBrush(g);
+      p.drawPath(body);
+      p.setPen(QPen(QColor(0, 0, 0, 50), 1));
+      p.setBrush(Qt::NoBrush);
+      p.drawPath(body);
+      p.restore();
+    };
+    ringBody(2, kRing2R0, kRing2R1);
+    ringBody(1, kRing1R0, kRing1R1);
+  }
 
   // Big soft ambient shadow, then a tight contact shadow.
   p.setPen(Qt::NoPen);
@@ -1568,6 +1728,61 @@ void NoteRadiantToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index
   }
   p.setPen(Qt::NoPen);
   const QPointF c = t.iconCenter;
+
+  if (t.ring) {
+    const qreal k = ringProgress(t.ring);
+    if (k <= 0.0) {
+      p.restore();
+      return;
+    }
+    const qreal sc = 0.84 + 0.16 * k;
+    p.translate(m_center);
+    p.scale(sc, sc);
+    p.translate(-m_center);
+    p.setOpacity(qBound(0.0, k, 1.0));
+    auto &mgr = ToolManager::instance();
+    ToolMode mode = mgr.activeToolMode();
+    if (mode != ToolMode::Pen && mode != ToolMode::Pencil &&
+        mode != ToolMode::Highlighter)
+      mode = ToolMode::Pen;
+    const ToolConfig cfg = mgr.configFor(mode);
+    if (hover) {
+      p.setBrush(QColor(0, 0, 0, 14));
+      p.drawEllipse(c, 13.5 * s, 13.5 * s);
+    }
+    if (t.ring == 1) {
+      const bool sel = cfg.penWidth == t.value;
+      if (sel) {
+        QLinearGradient g(c - QPointF(0, 13 * s), c + QPointF(0, 13 * s));
+        g.setColorAt(0.0, kAccent().lighter(110));
+        g.setColorAt(1.0, kAccent().darker(110));
+        p.setBrush(g);
+        p.drawEllipse(c, 13 * s, 13 * s);
+      }
+      QColor ink = cfg.penColor.isValid() ? cfg.penColor : kWheelInk;
+      if (ink.lightness() > 215)
+        ink = QColor(0x9A, 0x9E, 0xA8);
+      const qreal dr = qMin<qreal>(1.2 + t.value * 0.36, 8.5) * s;
+      p.setBrush(sel ? QColor(255, 255, 255) : ink);
+      p.drawEllipse(c, dr, dr);
+    } else {
+      const bool sel = cfg.penColor.rgb() == t.tint.rgb();
+      const qreal r = 8.5 * s;
+      if (sel) {
+        p.setPen(QPen(kWheelInk, 1.6 * s));
+        p.setBrush(Qt::NoBrush);
+        p.drawEllipse(c, r + 3.6 * s, r + 3.6 * s);
+        p.setPen(Qt::NoPen);
+      }
+      p.setBrush(t.tint);
+      p.drawEllipse(c, r, r);
+      p.setPen(QPen(QColor(0, 0, 0, t.tint.lightness() > 230 ? 70 : 40), 1));
+      p.setBrush(Qt::NoBrush);
+      p.drawEllipse(c, r, r);
+    }
+    p.restore();
+    return;
+  }
 
   if (t.action == NoteToolTile::Center) {
     // Ink puck: current color, white collar, soft drop.
@@ -1660,11 +1875,17 @@ void NoteRadiantToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index
         mode != ToolMode::Highlighter)
       mode = ToolMode::Pen;
     const int w = qBound(1, mgr.configFor(mode).penWidth, 40);
+    if (m_settingsOpen) {
+      QColor halo = kAccent();
+      halo.setAlpha(40);
+      p.setBrush(halo);
+      p.drawEllipse(c, 16 * s, 16 * s);
+    }
     QFont f = font();
     f.setPixelSize(int(14 * s));
     f.setWeight(QFont::DemiBold);
     p.setFont(f);
-    p.setPen(kWheelInk);
+    p.setPen(m_settingsOpen ? kAccent().darker(130) : kWheelInk);
     p.drawText(QRectF(c.x() - 14 * s, c.y() - 11 * s, 28 * s, 15 * s),
                Qt::AlignCenter, QString::number(w));
     f.setPixelSize(int(7.5 * s));

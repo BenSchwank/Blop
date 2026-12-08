@@ -48,6 +48,8 @@ struct NoteToolTile {
   bool hittable{true};
   qreal iconSize{22};
   qreal radius{10};
+  int ring{0};   ///< radiant settings ring (1 = width, 2 = colors)
+  int value{0};  ///< ring payload (stroke width)
 };
 
 /// Custom-painted toolbar: shared hover/press/active handling.
@@ -77,7 +79,7 @@ protected:
   virtual QColor hoverFill() const;
   bool tileActive(const NoteToolTile &t) const;
   int tileAt(const QPointF &pos) const;
-  void activate(int index);
+  virtual void activate(int index);
   void paintGlyphAt(QPainter &p, const QString &icon, const QPointF &center,
                     qreal size, const QColor &color) const;
   void paintTileContent(QPainter &p, const NoteToolTile &t,
@@ -166,9 +168,17 @@ protected:
   void rebuildTiles() override;
   void paintSkin(QPainter &p) override;
   void paintTile(QPainter &p, const NoteToolTile &t, int index) override;
+  void activate(int index) override;
 
 private:
+  void setSettingsOpen(bool on);
+  void applyExpandedSize(bool big);
+  qreal ringProgress(int ring) const;
+
   QPointF m_center;
+  bool m_settingsOpen{false};
+  qreal m_ringProgress{0.0};
+  class QVariantAnimation *m_ringAnim{nullptr};
 };
 
 /// Two-column scientific rail with a color wheel at the bottom.
