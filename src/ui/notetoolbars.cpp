@@ -1399,14 +1399,14 @@ void NoteFloatToolbar::showMeasurePopover(const QPoint &globalAnchor) {
 
 namespace {
 constexpr int kRadiantSize = 240;
-constexpr int kRadiantInset = 50; // center offset from the bottom-right corner
-constexpr qreal kDiscR = 53;
-constexpr qreal kInnerR0 = 70;
-constexpr qreal kInnerR1 = 112;
-constexpr qreal kOuterR0 = 120;
-constexpr qreal kOuterR1 = 170;
-constexpr qreal kArcStart = 91.5;
-constexpr qreal kArcEnd = 178.5;
+constexpr int kRadiantInset = 98; // center offset from the bottom-right corner
+constexpr qreal kDiscR = 31;
+constexpr qreal kInnerR0 = 38;
+constexpr qreal kInnerR1 = 84;
+constexpr qreal kOuterR0 = 90;
+constexpr qreal kOuterR1 = 132;
+constexpr qreal kArcStart = 72;
+constexpr qreal kArcEnd = 198;
 } // namespace
 
 NoteRadiantToolbar::NoteRadiantToolbar(QWidget *parent) : NoteToolbarBase(parent) {
@@ -1456,10 +1456,11 @@ void NoteRadiantToolbar::rebuildTiles() {
       {"dots_h", ToolMode::Pen, -1, NoteToolTile::More, QColor()},
   };
 
-  auto ring = [&](const Spec *specs, int n, qreal r0, qreal r1, qreal gapDeg) {
-    const qreal span = (kArcEnd - kArcStart - gapDeg * (n - 1)) / n;
+  auto ring = [&](const Spec *specs, int n, qreal r0, qreal r1, qreal start,
+                  qreal end, qreal gapDeg) {
+    const qreal span = (end - start - gapDeg * (n - 1)) / n;
     for (int i = 0; i < n; ++i) {
-      const qreal a0 = kArcStart + i * (span + gapDeg);
+      const qreal a0 = start + i * (span + gapDeg);
       const qreal a1 = a0 + span;
       NoteToolTile t;
       t.icon = QLatin1String(specs[i].icon);
@@ -1468,45 +1469,40 @@ void NoteRadiantToolbar::rebuildTiles() {
       t.action = specs[i].action;
       t.tint = specs[i].tint;
       t.path = roundedRingSegment(m_center, r0 * s, r1 * s, a0, a1,
-                                  UiScale::dp(7));
+                                  UiScale::dp(5));
       t.iconCenter = polar(m_center, (r0 + r1) / 2.0 * s, (a0 + a1) / 2.0);
-      t.iconSize = UiScale::dp(r1 - r0 > 45 ? 20 : 18);
+      t.iconSize = UiScale::dp(20);
       m_tiles.append(t);
     }
   };
-  ring(inner, 6, kInnerR0, kInnerR1, 3.0);
-  ring(outer, 6, kOuterR0, kOuterR1, 2.4);
+  // Inner: full ring, pen centered on top (like the reference pie menus).
+  const qreal innerGap = 6.0;
+  const qreal innerSpan = (360.0 - 6 * innerGap) / 6;
+  const qreal innerStart = 90.0 - innerSpan / 2 - 2 * (innerSpan + innerGap);
+  ring(inner, 6, kInnerR0, kInnerR1, innerStart,
+       innerStart + 360.0 - innerGap, innerGap);
+  // Outer: partial arc hugging the upper-left of the ring.
+  ring(outer, 6, kOuterR0, kOuterR1, kArcStart, kArcEnd, 2.6);
 
-  // Mask to the painted quarter-plate so empty square pixels don't eat clicks.
-  QPainterPath plate;
-  const qreal R = (kOuterR1 + 10) * s;
-  plate.moveTo(m_center);
-  plate.arcTo(QRectF(m_center.x() - R, m_center.y() - R, 2 * R, 2 * R), 88, 94);
-  plate.closeSubpath();
-  setMask(QRegion(plate.toFillPolygon().toPolygon()));
+  // Mask to the painted disc + arc (with shadow room) so the empty corners of
+  // the square don't eat canvas clicks.
+  QPainterPath area;
+  const qreal ri = (kInnerR1 + 8) * s;
+  area.addEllipse(m_center, ri, ri);
+  QPainterPath arc;
+  const qreal ro = (kOuterR1 + 8) * s;
+  arc.moveTo(m_center);
+  arc.arcTo(QRectF(m_center.x() - ro, m_center.y() - ro, 2 * ro, 2 * ro),
+            kArcStart - 3, kArcEnd - kArcStart + 6);
+  arc.closeSubpath();
+  area = area.united(arc);
+  setMask(QRegion(area.toFillPolygon().toPolygon()));
 }
 
 void NoteRadiantToolbar::paintSkin(QPainter &p) {
+  // No backing plate: segments float on the canvas like the reference menus.
   p.setRenderHint(QPainter::Antialiasing, true);
   p.setRenderHint(QPainter::SmoothPixmapTransform, true);
-  const qreal s = UiScale::dp(1);
-  // Dark quarter plate behind the rings.
-  QPainterPath plate;
-  const qreal R = (kOuterR1 + 10) * s;
-  plate.moveTo(m_center);
-  plate.arcTo(QRectF(m_center.x() - R, m_center.y() - R, 2 * R, 2 * R), 88, 94);
-  plate.closeSubpath();
-  p.setPen(Qt::NoPen);
-  p.setBrush(QColor(0, 0, 0, 70));
-  p.save();
-  p.translate(0, UiScale::dp(2));
-  p.drawPath(plate);
-  p.restore();
-  p.setBrush(QColor(32, 32, 32, 240));
-  p.drawPath(plate);
-  p.setPen(QPen(QColor(255, 255, 255, 14), 1));
-  p.setBrush(Qt::NoBrush);
-  p.drawPath(plate);
 }
 
 void NoteRadiantToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index) {
@@ -1524,23 +1520,22 @@ void NoteRadiantToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index
   p.setPen(Qt::NoPen);
   if (t.action == NoteToolTile::Center) {
     const qreal s = UiScale::dp(1);
-    // Ambient shadow so the disc lifts off the plate.
-    p.save();
-    p.translate(0, UiScale::dp(2));
-    p.setBrush(QColor(0, 0, 0, 80));
+    // Soft drop shadow, then a white hub with a thin grey inner ring
+    // (reference 1).
+    for (int k = 0; k < 2; ++k) {
+      p.save();
+      p.translate(0, UiScale::dp(1.5 + 1.5 * k));
+      p.setBrush(QColor(0, 0, 0, k ? 40 : 70));
+      p.drawPath(t.path);
+      p.restore();
+    }
+    p.setBrush(hover ? QColor(0xFF, 0xFF, 0xFF) : QColor(0xF6, 0xF6, 0xF7));
     p.drawPath(t.path);
-    p.restore();
-    // Light hub like the reference radials: pale disc, dark glyph, accent rim.
-    QRadialGradient g(QPointF(m_center.x(), m_center.y() - kDiscR * s * 0.3),
-                      kDiscR * s);
-    g.setColorAt(0.0, QColor(0xFA, 0xFB, 0xFC));
-    g.setColorAt(1.0, QColor(0xDD, 0xDE, 0xE2));
-    p.setBrush(hover ? QBrush(QColor(0xFF, 0xFF, 0xFF)) : QBrush(g));
-    p.drawPath(t.path);
-    p.setPen(QPen(kAccent(), UiScale::dp(1.8)));
+    p.setPen(QPen(QColor(0, 0, 0, 40), UiScale::dp(1)));
     p.setBrush(Qt::NoBrush);
-    p.drawEllipse(m_center, kDiscR * s - UiScale::dp(1.4),
-                  kDiscR * s - UiScale::dp(1.4));
+    p.drawPath(t.path);
+    p.setPen(QPen(QColor(0x9A, 0x9C, 0xA2), UiScale::dp(1.2)));
+    p.drawEllipse(m_center, kDiscR * s * 0.78, kDiscR * s * 0.78);
     // Show the active tool in the disc.
     QString icon = QStringLiteral("pen");
     auto &mgr = ToolManager::instance();
@@ -1558,27 +1553,29 @@ void NoteRadiantToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index
     case ToolMode::Shape: icon = QStringLiteral("line"); break;
     default: break;
     }
-    paintGlyphAt(p, icon, m_center - QPointF(0, UiScale::dp(5)),
-                 UiScale::dp(24), QColor(0x2B, 0x2B, 0x2B));
+    paintGlyphAt(p, icon, m_center - QPointF(0, UiScale::dp(3)),
+                 UiScale::dp(20), QColor(0x2B, 0x2B, 0x2B));
     // Current pen color as a small dot under the glyph.
-    const qreal dr = UiScale::dp(5);
+    const qreal dr = UiScale::dp(3.5);
     p.setPen(QPen(QColor(0, 0, 0, 90), 1));
     p.setBrush(currentPenColor());
-    p.drawEllipse(m_center + QPointF(0, UiScale::dp(17)), dr, dr);
+    p.drawEllipse(m_center + QPointF(0, UiScale::dp(12)), dr, dr);
     p.restore();
     return;
   }
-  // Small ambient shadow lifts each segment off the plate.
-  p.save();
-  p.translate(0, UiScale::dp(1.5));
-  p.setBrush(QColor(0, 0, 0, 45));
-  p.drawPath(t.path);
-  p.restore();
-  QColor fill = kBgSoft;
+  // Two-step drop shadow: segments float on the canvas without a plate.
+  for (int k = 0; k < 2; ++k) {
+    p.save();
+    p.translate(0, UiScale::dp(1.5 + 1.5 * k));
+    p.setBrush(QColor(0, 0, 0, k ? 35 : 60));
+    p.drawPath(t.path);
+    p.restore();
+  }
+  QColor fill(0x3A, 0x3B, 0x40);
   if (active)
     fill = kAccent();
   else if (hover)
-    fill = QColor(64, 64, 64);
+    fill = QColor(0x4A, 0x4B, 0x51);
   p.setBrush(fill);
   p.drawPath(t.path);
   if (!active) {
