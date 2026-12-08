@@ -35,29 +35,29 @@ inline void toggleMode() {
 inline bool isDark() { return mode() == Mode::Dark; }
 
 inline QColor canvasBg() {
-  // Studio Canvas dark well; Light slate keeps A4 contrast.
-  return isDark() ? QColor(0x26, 0x26, 0x26) : QColor(0xE2, 0xE8, 0xF0);
+  // Studio Canvas dark well; Light neutral gray keeps A4 contrast.
+  return isDark() ? QColor(0x26, 0x26, 0x26) : QColor(0xE6, 0xE6, 0xE6);
 }
 /// Hairline between the L-frame and the note well.
 inline QColor frameEdge() { return QColor(0x4C, 0x4C, 0x4C); }
 inline QColor panelBg() {
-  // Light slate family — aligned with canvasBg / rail / Zoom HUD.
-  return isDark() ? QColor(0x20, 0x20, 0x20) : QColor(0xF8, 0xFA, 0xFC);
+  // Light neutral family — aligned with canvasBg / rail / Zoom HUD.
+  return isDark() ? QColor(0x20, 0x20, 0x20) : QColor(0xFA, 0xFA, 0xFA);
 }
 inline QColor panelElevated() {
   return isDark() ? QColor(0x2E, 0x2E, 0x2E) : QColor(255, 255, 255);
 }
 inline QColor border() {
-  return isDark() ? QColor(0x55, 0x55, 0x55) : QColor(0xCB, 0xD5, 0xE1);
+  return isDark() ? QColor(0x55, 0x55, 0x55) : QColor(0xD4, 0xD4, 0xD4);
 }
 inline QColor borderSoft() {
-  return isDark() ? QColor(0x3E, 0x3E, 0x3E) : QColor(0xE2, 0xE8, 0xF0);
+  return isDark() ? QColor(0x3E, 0x3E, 0x3E) : QColor(0xE5, 0xE5, 0xE5);
 }
 inline QColor textPrimary() {
-  return isDark() ? QColor(0xF4, 0xF5, 0xF7) : QColor(0x0F, 0x17, 0x2A);
+  return isDark() ? QColor(0xF4, 0xF5, 0xF7) : QColor(0x17, 0x17, 0x17);
 }
 inline QColor textSecondary() {
-  return isDark() ? QColor(0xAB, 0xAB, 0xAB) : QColor(0x47, 0x55, 0x69);
+  return isDark() ? QColor(0xAB, 0xAB, 0xAB) : QColor(0x52, 0x52, 0x52);
 }
 inline QColor accent() { return QColor(91, 157, 255); }
 inline QColor accentSoft() { return QColor(91, 157, 255, 40); }
@@ -66,11 +66,11 @@ inline QColor toolbarFill() {
   return isDark() ? QColor(0x20, 0x20, 0x20) : QColor(255, 255, 255);
 }
 inline QColor toolbarFillEnd() {
-  return isDark() ? QColor(0x18, 0x18, 0x18) : QColor(0xF8, 0xFA, 0xFC);
+  return isDark() ? QColor(0x18, 0x18, 0x18) : QColor(0xFA, 0xFA, 0xFA);
 }
 /// Floating bottom notch: stronger edge so it never blends into the canvas.
 inline QColor notchBorder() {
-  return isDark() ? QColor(0x4C, 0x4C, 0x4C) : QColor(0xCB, 0xD5, 0xE1);
+  return isDark() ? QColor(0x4C, 0x4C, 0x4C) : QColor(0xD4, 0xD4, 0xD4);
 }
 
 inline QString rgbaCss(const QColor &c, int alpha = -1) {
