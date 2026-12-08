@@ -1,4 +1,4 @@
-﻿#include "notetoolbars.h"
+#include "notetoolbars.h"
 
 #include "ToolSettings.h"
 #include "blop_dialogs.h"
@@ -385,10 +385,12 @@ QString NoteToolbarBase::debugTileInfo(int index) const {
                                 "Color",  "Wheel",  "Options", "Center",
                                 "Swatch", "Width",  "Gap"};
   const NoteToolTile &t = m_tiles[index];
-  return QStringLiteral("%1 icon=%2 mode=%3 ring=%4 value=%5 tint=%6 hit=%7")
+  return QStringLiteral(
+             "%1 icon=%2 mode=%3 ring=%4 grp=%5 value=%6 tint=%7 hit=%8")
       .arg(QString::fromLatin1(names[int(t.action)]), t.icon)
       .arg(int(t.mode))
       .arg(t.ring)
+      .arg(t.ring > 0 ? t.shapeKind : -1)
       .arg(t.value)
       .arg(t.tint.isValid() ? t.tint.name() : QStringLiteral("-"))
       .arg(t.hittable && t.action != NoteToolTile::Gap);
@@ -789,6 +791,33 @@ void NoteBarToolbar::rebuildTiles() {
     t.radius = UiScale::dp(9);
     m_tiles.append(t);
     x += UiScale::dp(kBarTileW) + UiScale::dp(2);
+  }
+  x += UiScale::dp(kBarSep) - UiScale::dp(2);
+  // Kontext-Swatches des aktiven Werkzeugs + Groessen-Chip (oeffnet die
+  // kontextabhaengigen Einstellungen), wie in der Schwebend-Leiste.
+  {
+    const QVector<QColor> pal = displayPalette();
+    const qreal sw = UiScale::dp(22);
+    for (int i = 0; i < 5; ++i) {
+      NoteToolTile t;
+      t.action = NoteToolTile::Swatch;
+      t.tint = pal[i % pal.size()];
+      t.rect = QRectF(x, (height() - sw) / 2.0, sw, sw);
+      t.iconSize = sw * 0.8;
+      t.radius = UiScale::dp(9);
+      m_tiles.append(t);
+      x += sw + UiScale::dp(7);
+    }
+    NoteToolTile t;
+    t.action = NoteToolTile::Width;
+    const qreal ww = UiScale::dp(54);
+    t.rect = QRectF(x, (height() - UiScale::dp(30)) / 2.0, ww,
+                    UiScale::dp(30));
+    t.iconCenter = t.rect.center();
+    t.iconSize = UiScale::dp(26);
+    t.radius = UiScale::dp(9);
+    m_tiles.append(t);
+    x += ww + UiScale::dp(2);
   }
   x += UiScale::dp(kBarSep) - UiScale::dp(2);
   auto small = [&](const char *icon, NoteToolTile::Action a) {

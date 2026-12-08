@@ -113,18 +113,16 @@ void drawToolbarGlyph64(QPainter *p, const QString &name, const QColor &color) {
   p->setBrush(Qt::NoBrush);
 
   if (name == QLatin1String("settings")) {
-    constexpr qreal kPi = 3.14159265358979323846;
-    p->drawEllipse(QPointF(32, 32), 12.5, 12.5);
-    p->setPen(accentPen);
-    p->drawEllipse(QPointF(32, 32), 6.2, 6.2);
-    for (int i = 0; i < 6; ++i) {
-      const qreal a = (i * kPi) / 3.0;
-      const qreal cs = qCos(a);
-      const qreal sn = qSin(a);
-      p->setPen(primaryThin);
-      p->drawLine(QPointF(32 + cs * 15.5, 32 + sn * 15.5),
-                  QPointF(32 + cs * 20.0, 32 + sn * 20.0));
-    }
+    // Drei Regler — modernes "Einsteinllungen/Anpassen" statt Zahnrad.
+    p->setPen(QPen(primary, 3.8, Qt::SolidLine, Qt::RoundCap));
+    p->drawLine(13, 20, 51, 20);
+    p->drawLine(13, 32, 51, 32);
+    p->drawLine(13, 44, 51, 44);
+    p->setPen(Qt::NoPen);
+    p->setBrush(primary);
+    p->drawEllipse(QPointF(24, 20), 5.2, 5.2);
+    p->drawEllipse(QPointF(39, 32), 5.2, 5.2);
+    p->drawEllipse(QPointF(29, 44), 5.2, 5.2);
     return;
   }
   if (name == QLatin1String("save")) {
@@ -200,106 +198,138 @@ void drawToolbarGlyph64(QPainter *p, const QString &name, const QColor &color) {
     return;
   }
   if (name == QLatin1String("pen")) {
-    // Drawboard felt-tip: body outline + colored tip.
-    QPainterPath body;
-    body.moveTo(20, 46);
-    body.lineTo(38, 20);
-    body.lineTo(46, 26);
-    body.lineTo(28, 52);
-    body.closeSubpath();
-    p->setPen(primaryPen);
-    p->setBrush(Qt::NoBrush);
-    p->drawPath(body);
-    QPainterPath nib;
-    nib.moveTo(38, 20);
-    nib.lineTo(48, 14);
-    nib.lineTo(46, 26);
-    nib.closeSubpath();
-    p->setPen(Qt::NoPen);
-    p->setBrush(primary);
-    p->drawPath(nib);
-    p->setPen(QPen(primary, 3.0, Qt::SolidLine, Qt::RoundCap));
-    p->drawLine(22, 48, 18, 54);
-    return;
-  }
-  if (name == QLatin1String("pencil")) {
-    QPainterPath shaft;
-    shaft.moveTo(18, 46);
-    shaft.lineTo(40, 20);
-    shaft.lineTo(48, 28);
-    shaft.lineTo(26, 54);
-    shaft.closeSubpath();
-    p->setPen(primaryPen);
-    p->setBrush(Qt::NoBrush);
-    p->drawPath(shaft);
-    p->setPen(primaryThin);
-    p->drawLine(24, 48, 42, 26);
-    QPainterPath tipPath;
-    tipPath.moveTo(40, 20);
-    tipPath.lineTo(50, 14);
-    tipPath.lineTo(48, 28);
-    tipPath.closeSubpath();
-    p->setPen(Qt::NoPen);
-    p->setBrush(color.isValid() ? tip : QColor(230, 210, 170, 230));
-    p->drawPath(tipPath);
-    return;
-  }
-  if (name == QLatin1String("highlighter")) {
-    // Marker body + soft chisel tip (reads at 20px without overdraw).
-    const QColor hi = color.isValid() ? tip : QColor(245, 197, 24);
-    QPainterPath body;
-    body.moveTo(18, 44);
-    body.lineTo(34, 20);
-    body.lineTo(46, 30);
-    body.lineTo(30, 54);
-    body.closeSubpath();
-    p->setPen(primaryPen);
-    p->setBrush(Qt::NoBrush);
-    p->drawPath(body);
-    QPainterPath chisel;
-    chisel.moveTo(34, 20);
-    chisel.lineTo(40, 14);
-    chisel.lineTo(52, 26);
-    chisel.lineTo(46, 30);
-    chisel.closeSubpath();
-    p->setPen(Qt::NoPen);
-    p->setBrush(hi);
-    p->drawPath(chisel);
-    return;
-  }
-  if (name == QLatin1String("eraser")) {
+    // Fuellfeder auf der 45°-Werkzeugdiagonale: Kapsel + Spitze + Kappennaht.
     QTransform t;
     t.translate(32, 32);
-    t.rotate(-28);
+    t.rotate(45);
     t.translate(-32, -32);
     p->save();
     p->setTransform(t, true);
     p->setPen(primaryPen);
     p->setBrush(Qt::NoBrush);
-    p->drawRoundedRect(QRectF(17, 23, 30, 18), 5, 5);
+    // Barrel.
+    p->drawRoundedRect(QRectF(22, 26.5, 26, 11), 5.5, 5.5);
+    // Nib: tapering triangle, filled tip point.
+    QPainterPath nib;
+    nib.moveTo(22, 28.5);
+    nib.lineTo(12, 32);
+    nib.lineTo(22, 35.5);
+    p->drawPath(nib);
+    p->setPen(Qt::NoPen);
+    p->setBrush(primary);
+    p->drawEllipse(QPointF(14.5, 32), 2.4, 2.4);
+    // Cap seam.
     p->setPen(primaryThin);
-    p->drawLine(17, 32, 47, 32);
+    p->drawLine(41, 27, 41, 37);
+    p->restore();
+    return;
+  }
+  if (name == QLatin1String("pencil")) {
+    // Bleistift: Holzspitze mit Mine, Radierkappe hinten.
+    QTransform t;
+    t.translate(32, 32);
+    t.rotate(45);
+    t.translate(-32, -32);
+    p->save();
+    p->setTransform(t, true);
+    p->setPen(primaryPen);
+    p->setBrush(Qt::NoBrush);
+    // Shaft.
+    p->drawRoundedRect(QRectF(20, 26.5, 26, 11), 2.5, 2.5);
+    // Wood tip.
+    QPainterPath wood;
+    wood.moveTo(20, 27.5);
+    wood.lineTo(11, 32);
+    wood.lineTo(20, 36.5);
+    p->drawPath(wood);
+    // Graphite point.
+    p->setPen(Qt::NoPen);
+    p->setBrush(primary);
+    QPainterPath lead;
+    lead.moveTo(11, 32);
+    lead.lineTo(15.5, 30.2);
+    lead.lineTo(15.5, 33.8);
+    lead.closeSubpath();
+    p->drawPath(lead);
+    // Eraser cap.
+    p->setBrush(accentSoft);
+    p->drawRoundedRect(QRectF(42, 28, 5.5, 8), 1.8, 1.8);
+    p->restore();
+    return;
+  }
+  if (name == QLatin1String("highlighter")) {
+    // Marker: breites Gehaeuse, Keilspitze — plus Leuchtstreifen darunter.
+    const QColor hi = color.isValid() ? tip : QColor(245, 197, 24);
+    QTransform t;
+    t.translate(32, 32);
+    t.rotate(45);
+    t.translate(-32, -32);
+    p->save();
+    p->setTransform(t, true);
+    p->setPen(primaryPen);
+    p->setBrush(Qt::NoBrush);
+    // Chunky barrel.
+    p->drawRoundedRect(QRectF(22, 25, 26, 14), 4, 4);
+    // Chisel trapezoid.
+    QPainterPath chisel;
+    chisel.moveTo(22, 27);
+    chisel.lineTo(13, 29.5);
+    chisel.lineTo(13, 34.5);
+    chisel.lineTo(22, 37);
+    p->drawPath(chisel);
+    // Ink edge.
+    p->setPen(Qt::NoPen);
+    p->setBrush(hi);
+    p->drawRoundedRect(QRectF(13, 29.8, 4, 4.4), 1.4, 1.4);
+    p->restore();
+    // Highlight swatch the marker leaves behind.
+    QColor soft = hi;
+    soft.setAlpha(110);
+    p->setPen(QPen(soft, 5.5, Qt::SolidLine, Qt::RoundCap));
+    p->drawLine(15, 52, 31, 52);
+    return;
+  }
+  if (name == QLatin1String("eraser")) {
+    // Radierer: schraeges Paket mit Naht, untere Haelfte soft getoent.
+    QTransform t;
+    t.translate(32, 32);
+    t.rotate(45);
+    t.translate(-32, -32);
+    p->save();
+    p->setTransform(t, true);
+    p->setPen(Qt::NoPen);
+    p->setBrush(accentSoft);
+    p->drawRoundedRect(QRectF(16, 32, 32, 10), 4, 4);
+    p->setPen(primaryPen);
+    p->setBrush(Qt::NoBrush);
+    p->drawRoundedRect(QRectF(16, 22, 32, 20), 5, 5);
+    p->setPen(primaryThin);
+    p->drawLine(16, 32, 48, 32);
     p->restore();
     return;
   }
   if (name == QLatin1String("select") || name == QLatin1String("lasso")) {
-    QPen dash(primary, 4.0, Qt::DashLine, Qt::RoundCap, Qt::RoundJoin);
-    dash.setDashPattern({4.0, 3.0});
+    // Lasso-Schleife mit Schwanz — Freihand-Auswahl, kein Rechteck.
+    QPen dash(primary, 3.6, Qt::DashLine, Qt::RoundCap, Qt::RoundJoin);
+    dash.setDashPattern({4.2, 3.2});
     p->setPen(dash);
     p->setBrush(Qt::NoBrush);
-    p->drawRoundedRect(QRectF(13, 13, 28, 26), 4, 4);
-    QPainterPath cursor;
-    cursor.moveTo(36, 32);
-    cursor.lineTo(36, 52);
-    cursor.lineTo(41, 47);
-    cursor.lineTo(46, 56);
-    cursor.lineTo(50, 54);
-    cursor.lineTo(45, 45);
-    cursor.lineTo(52, 45);
-    cursor.closeSubpath();
-    p->setPen(QPen(primary, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    QPainterPath loop;
+    loop.moveTo(32, 12);
+    loop.cubicTo(44, 12, 50, 20, 48, 28);
+    loop.cubicTo(46, 36, 36, 40, 28, 37);
+    loop.cubicTo(20, 34, 15, 26, 18, 19);
+    loop.cubicTo(21, 13, 26, 12, 32, 12);
+    p->drawPath(loop);
+    // Tail curling out of the loop bottom.
+    p->setPen(QPen(primary, 3.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    QPainterPath tail;
+    tail.moveTo(30, 38);
+    tail.cubicTo(34, 44, 40, 46, 42, 52);
+    p->drawPath(tail);
+    p->setPen(Qt::NoPen);
     p->setBrush(primary);
-    p->drawPath(cursor);
+    p->drawEllipse(QPointF(42.5, 52.5), 2.6, 2.6);
     return;
   }
   if (name == QLatin1String("select_rect")) {
@@ -311,16 +341,23 @@ void drawToolbarGlyph64(QPainter *p, const QString &name, const QColor &color) {
     return;
   }
   if (name == QLatin1String("ruler") || name == QLatin1String("measure")) {
-    const QColor mcol = color.isValid() ? tip : primary;
-    QPen mp(mcol, 4.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-    p->setPen(mp);
-    p->drawLine(14, 42, 50, 22);
-    p->drawLine(14, 42, 14, 50);
-    p->drawLine(50, 22, 50, 30);
-    p->drawLine(14, 42, 20, 36);
-    p->drawLine(14, 42, 20, 48);
-    p->drawLine(50, 22, 44, 16);
-    p->drawLine(50, 22, 44, 28);
+    // Lineal auf der 45°-Diagonale mit abwechselnden Teilstrichen.
+    QTransform t;
+    t.translate(32, 32);
+    t.rotate(45);
+    t.translate(-32, -32);
+    p->save();
+    p->setTransform(t, true);
+    p->setPen(primaryPen);
+    p->setBrush(Qt::NoBrush);
+    p->drawRoundedRect(QRectF(11, 25, 42, 14), 3, 3);
+    p->setPen(primaryThin);
+    const qreal ticks[5] = {18, 25, 32, 39, 46};
+    for (int i = 0; i < 5; ++i) {
+      const qreal len = (i % 2 == 0) ? 7.0 : 4.5;
+      p->drawLine(QPointF(ticks[i], 25.5), QPointF(ticks[i], 25.5 + len));
+    }
+    p->restore();
     return;
   }
   if (name == QLatin1String("rect") || name == QLatin1String("shape")) {
@@ -336,8 +373,13 @@ void drawToolbarGlyph64(QPainter *p, const QString &name, const QColor &color) {
     return;
   }
   if (name == QLatin1String("line")) {
-    p->setPen(QPen(primary, 3.4, Qt::SolidLine, Qt::RoundCap));
-    p->drawLine(16, 48, 48, 16);
+    // Vektorlinie mit Endpunkten.
+    p->setPen(QPen(primary, 4.2, Qt::SolidLine, Qt::RoundCap));
+    p->drawLine(18, 46, 46, 18);
+    p->setPen(Qt::NoPen);
+    p->setBrush(primary);
+    p->drawEllipse(QPointF(18, 46), 4.6, 4.6);
+    p->drawEllipse(QPointF(46, 18), 4.6, 4.6);
     return;
   }
   if (name == QLatin1String("arrow")) {
@@ -414,67 +456,84 @@ void drawToolbarGlyph64(QPainter *p, const QString &name, const QColor &color) {
   }
   if (name == QLatin1String("stickynote") || name == QLatin1String("note") ||
       name == QLatin1String("note_bnote") || name == QLatin1String("bnote")) {
-    // Document / sticky note page.
+    // Haftnotiz: quadratischer Zettel mit umgeklappter Ecke + Textzeilen.
+    p->setPen(Qt::NoPen);
+    p->setBrush(accentSoft);
+    QPainterPath foldFill;
+    foldFill.moveTo(48, 38);
+    foldFill.lineTo(36, 50);
+    foldFill.lineTo(48, 50);
+    foldFill.closeSubpath();
+    p->drawPath(foldFill);
     p->setPen(primaryPen);
     p->setBrush(Qt::NoBrush);
     QPainterPath page;
-    page.moveTo(20, 12);
-    page.lineTo(40, 12);
-    page.lineTo(48, 20);
-    page.lineTo(48, 52);
-    page.lineTo(16, 52);
-    page.lineTo(16, 12);
+    page.moveTo(22, 14);
+    page.lineTo(48, 14);
+    page.lineTo(48, 38);
+    page.lineTo(36, 50);
+    page.lineTo(16, 50);
+    page.lineTo(16, 14);
     page.closeSubpath();
     p->drawPath(page);
-    p->drawLine(40, 12, 40, 22);
-    p->drawLine(40, 22, 48, 22);
     p->setPen(primaryThin);
-    p->drawLine(22, 30, 42, 30);
-    p->drawLine(22, 38, 38, 38);
+    p->drawLine(48, 38, 36, 38);
+    p->drawLine(36, 38, 36, 50);
+    p->drawLine(22, 24, 42, 24);
+    p->drawLine(22, 31, 36, 31);
     return;
   }
   if (name == QLatin1String("text")) {
-    QFont f = p->font();
-    f.setPixelSize(34);
-    f.setBold(true);
-    f.setFamily(QStringLiteral("Segoe UI"));
-    p->setFont(f);
-    p->setPen(primary);
-    p->drawText(QRect(0, 0, 64, 64), Qt::AlignCenter, QStringLiteral("T"));
+    // Serifen-T aus Strichen — fontunabhaengig und im Strichsystem.
+    p->setPen(QPen(primary, 4.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p->drawLine(32, 16, 32, 48);          // stem
+    p->drawLine(18, 16, 46, 16);          // crossbar
+    p->drawLine(18, 16, 18, 23);          // serifs
+    p->drawLine(46, 16, 46, 23);
+    p->drawLine(25, 48, 39, 48);          // foot
     return;
   }
   if (name == QLatin1String("image")) {
+    // Bilderrahmen mit Sonne (gefuellt) und Bergzug.
     p->setPen(primaryPen);
     p->setBrush(Qt::NoBrush);
-    p->drawRoundedRect(QRectF(12, 16, 40, 32), 4, 4);
-    p->drawEllipse(QRectF(18, 22, 8, 8));
+    p->drawRoundedRect(QRectF(12, 16, 40, 32), 6, 6);
+    p->setPen(Qt::NoPen);
+    p->setBrush(primary);
+    p->drawEllipse(QPointF(22.5, 26.5), 4.2, 4.2);
+    p->setPen(QPen(primary, 3.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     QPainterPath mountain;
-    mountain.moveTo(14, 42);
-    mountain.lineTo(26, 28);
-    mountain.lineTo(34, 36);
-    mountain.lineTo(44, 24);
-    mountain.lineTo(50, 42);
+    mountain.moveTo(15, 44);
+    mountain.lineTo(27, 31);
+    mountain.lineTo(34, 38);
+    mountain.lineTo(43, 28);
+    mountain.lineTo(49, 35);
     p->drawPath(mountain);
     return;
   }
   if (name == QLatin1String("hand")) {
-    // Drawboard pan hand — open outline.
+    // Schwenk-Hand: runde Faust-Flaeche mit Fingerteilung und Daumen.
     QPainterPath hand;
-    hand.moveTo(24, 34);
-    hand.lineTo(24, 22);
-    hand.cubicTo(24, 18, 28, 16, 30, 20);
-    hand.lineTo(30, 30);
-    hand.lineTo(32, 16);
-    hand.cubicTo(32, 13, 36, 13, 36, 17);
-    hand.lineTo(36, 30);
-    hand.lineTo(40, 18);
-    hand.cubicTo(40, 15, 44, 15, 44, 19);
-    hand.lineTo(44, 34);
-    hand.cubicTo(44, 46, 36, 52, 28, 50);
-    hand.cubicTo(22, 48, 20, 42, 24, 34);
+    // Palm + Finger als durchgehende Silhouette.
+    hand.moveTo(25, 30);
+    hand.cubicTo(22, 26, 26, 22, 29, 25);
+    // drei Fingerkuppen
+    hand.cubicTo(28, 16, 30, 13, 32.5, 13);
+    hand.cubicTo(35, 13, 36, 15.5, 36, 19);
+    hand.cubicTo(37, 15, 39, 14, 41, 15);
+    hand.cubicTo(43.5, 16.5, 43.5, 19, 43.5, 22);
+    hand.cubicTo(46.5, 21, 48.5, 23, 48.5, 26.5);
+    hand.lineTo(48.5, 36);
+    hand.cubicTo(48.5, 46, 42, 52, 34, 52);
+    hand.cubicTo(28, 52, 23, 48.5, 21.5, 43);
+    hand.cubicTo(20.5, 39, 21, 34, 25, 30);
     p->setPen(primaryPen);
     p->setBrush(Qt::NoBrush);
     p->drawPath(hand);
+    // Fingerteilung.
+    p->setPen(primaryThin);
+    p->drawLine(36, 19, 36, 27);
+    p->drawLine(43.5, 22, 43.5, 29);
     return;
   }
   if (name == QLatin1String("library")) {
@@ -552,25 +611,28 @@ void drawToolbarGlyph64(QPainter *p, const QString &name, const QColor &color) {
     return;
   }
   if (name == QLatin1String("undo")) {
-    QPainterPath arc;
-    arc.moveTo(48, 27);
-    arc.cubicTo(34, 13, 12, 20, 17, 38);
-    p->setPen(primaryPen);
-    p->drawPath(arc);
-    p->setPen(accentPen);
-    p->drawLine(17, 38, 11, 32);
-    p->drawLine(11, 32, 22, 30);
+    // Pfeil nach links mit weitem Rueck-Schwung.
+    p->setPen(QPen(primary, 4.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    QPainterPath shaft;
+    shaft.moveTo(14, 21);
+    shaft.lineTo(34, 21);
+    shaft.cubicTo(46, 21, 51, 29, 50, 39);
+    shaft.cubicTo(49, 47, 43, 51, 36, 51);
+    p->drawPath(shaft);
+    p->drawLine(14, 21, 24, 12);
+    p->drawLine(14, 21, 24, 30);
     return;
   }
   if (name == QLatin1String("redo")) {
-    QPainterPath arc;
-    arc.moveTo(16, 27);
-    arc.cubicTo(30, 13, 52, 20, 47, 38);
-    p->setPen(primaryPen);
-    p->drawPath(arc);
-    p->setPen(accentPen);
-    p->drawLine(47, 38, 53, 32);
-    p->drawLine(53, 32, 42, 30);
+    p->setPen(QPen(primary, 4.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    QPainterPath shaft;
+    shaft.moveTo(50, 21);
+    shaft.lineTo(30, 21);
+    shaft.cubicTo(18, 21, 13, 29, 14, 39);
+    shaft.cubicTo(15, 47, 21, 51, 28, 51);
+    p->drawPath(shaft);
+    p->drawLine(50, 21, 40, 12);
+    p->drawLine(50, 21, 40, 30);
     return;
   }
   if (name == QLatin1String("more") || name == QLatin1String("more_pill")) {

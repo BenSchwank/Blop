@@ -1,4 +1,4 @@
-﻿#include "notetoolsettings.h"
+#include "notetoolsettings.h"
 
 #include "tools/ToolManager.h"
 #include "tools/AbstractTool.h"
@@ -139,7 +139,7 @@ Model modelFor(ToolMode mode) {
   case ToolMode::StickyNote:
     m.title = QStringLiteral("Notiz");
     m.groups = {group("color", "Farbe", Kind::Color, stickyPalette()),
-                group("size", "Schrift", Kind::Size, sizes({12, 16, 20, 26, 32}))};
+                group("size", "Schrift", Kind::Size, sizes({12, 16, 20, 24, 28}))};
     break;
   default:
     break;

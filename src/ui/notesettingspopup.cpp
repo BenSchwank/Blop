@@ -94,6 +94,13 @@ void NoteSettingsPopup::closePopup() {
   close();
 }
 
+void NoteSettingsPopup::hideEvent(QHideEvent *event) {
+  // Qt::Popup schliesst bei Klick daneben von aussen — m_open muss dem
+  // folgen, sonst kippt der Toggle im Host (ein Klick "zu" statt "auf").
+  m_open = false;
+  QWidget::hideEvent(event);
+}
+
 void NoteSettingsPopup::rebuild() {
   m_chips.clear();
   const qreal s = UiScale::dp(1);

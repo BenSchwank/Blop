@@ -15135,7 +15135,12 @@ void MainWindow::showOnboardingWizard(bool force) {
     return;
   m_onboardingOpen = true;
   OnboardingWizard dlg(this);
-  BlopModal::execBlocking(this, &dlg);
+  // Der Wizard ist ein eigenstaendiges rahmenloses Vollbild-Fenster (eigene
+  // Fenster-Controls, Intro-Video, fitToHost). Ihn in eine BlopModal-Karte
+  // einzubetten strippt genau diese Window-Flags und quetscht die Intro-
+  // Sequenz in eine kleine Karte — darum hier bewusst exec() statt
+  // BlopModal::execBlocking.
+  dlg.exec();
   m_onboardingOpen = false;
   if (dlg.wasCompleted()) {
     // Finished without signing in -> continue as guest (Notes unlocked).
