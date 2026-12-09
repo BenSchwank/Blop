@@ -109,6 +109,82 @@ function repairBareCasesBlocks(src: string): string {
     });
 }
 
+const MATH_PROSE_LEAK_RE =
+    /^(?:#{1,6}\s|\*\*[A-Za-zÄÖÜäöü]|\*\*(?:Task|Aufgabe|Gegeben|Gesucht|Ansatz|Lösung))|(?:gegeben|gesucht|ansatz|lösung(?:sweg)?)\s*:/im;
+
+function looksLikeMathProseLeak(body: string): boolean {
+    const b = body || "";
+    if (b.length > 800) return true;
+    if (MATH_PROSE_LEAK_RE.test(b)) return true;
+    if ((b.match(/\*\*/g) || []).length >= 2) return true;
+    if ((b.match(/\n/g) || []).length >= 8 && /\b(und|oder|damit|somit|berechn)\b/i.test(b)) return true;
+    return false;
+}
+
+function splitLeakedMathBody(body: string): { formula: string; rest: string } {
+    const lines = (body || "").split("\n");
+    const keep: string[] = [];
+    let restStart = lines.length;
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (
+            i > 0 &&
+            (MATH_PROSE_LEAK_RE.test(line) || /^\s*\*\*/.test(line) || /^\s*#{1,6}\s/.test(line))
+        ) {
+            restStart = i;
+            break;
+        }
+        keep.push(line);
+        if (keep.join("\n").length > 400) {
+            restStart = i + 1;
+            break;
+        }
+    }
+    return {
+        formula: keep.join("\n").trim(),
+        rest: lines.slice(restStart).join("\n").trim(),
+    };
+}
+
+/**
+ * Heal LLM math that turns whole Ausarbeitung chapters red in KaTeX:
+ * \[ \], odd $$, prose leaked into $$...$$, ^{**} artifacts.
+ */
+function repairBrokenMathDelimiters(src: string): string {
+    let t = String(src || "").replace(/\r\n/g, "\n");
+
+    t = t.replace(/\\\[([\s\S]*?)\\\]/g, (_m, inner: string) => `\n$$\n${String(inner).trim()}\n$$\n`);
+    t = t.replace(/\\\(([\s\S]*?)\\\)/g, (_m, inner: string) => `$${String(inner).trim()}$`);
+    t = t.replace(/\^\{\*\*\}/g, "^{*}");
+    t = t.replace(/\^\*\*(?![*{])/g, "^{*}");
+
+    const dollars = (t.match(/\$\$/g) || []).length;
+    if (dollars % 2 === 1) {
+        const last = t.lastIndexOf("$$");
+        const after = t.slice(last + 2);
+        const m = /^(?:#{1,6}\s|\*\*(?:Task|Aufgabe|Gegeben|Gesucht)|\*\*[A-Za-zÄÖÜäöü])/m.exec(after);
+        if (m && m.index != null) {
+            const cut = last + 2 + m.index;
+            t = `${t.slice(0, cut).replace(/\s+$/, "")}\n$$\n\n${t.slice(cut)}`;
+        } else {
+            t = `${t.replace(/\s+$/, "")}\n$$\n`;
+        }
+    }
+
+    t = t.replace(/\$\$([\s\S]*?)\$\$/g, (_m, rawBody: string) => {
+        let body = String(rawBody).replace(/\^\{\*\*\}/g, "^{*}");
+        if (!looksLikeMathProseLeak(body)) {
+            return `\n$$\n${body.trim()}\n$$\n`;
+        }
+        const { formula, rest } = splitLeakedMathBody(body);
+        if (formula && rest) return `\n$$\n${formula}\n$$\n\n${rest}\n`;
+        if (formula) return `\n$$\n${formula}\n$$\n`;
+        return `\n\n${body.trim()}\n\n`;
+    });
+
+    return t;
+}
+
 /** Tag flowchart/graph/PAP fences as mermaid and fix Unicode arrows / edge chains. */
 function repairMermaidFences(src: string): string {
     return src.replace(/```([^\n`]*)\n([\s\S]*?)```/g, (_m, lang: string, body: string) => {
@@ -128,6 +204,7 @@ export function sanitizeDocumentMarkdown(markdown: string): string {
     t = repairStrippedCommandInProse(t);
     t = repairEscapedHeadingDots(t);
     t = repairBareCasesBlocks(t);
+    t = repairBrokenMathDelimiters(t);
     t = repairMermaidFences(t);
     t = t.replace(/\]\(\s*#([^)]*)\)/g, (_m, inner: string) => {
         const slug = String(inner || "").replace(/[\s\r\n]+/g, "");

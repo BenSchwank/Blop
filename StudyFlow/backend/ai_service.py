@@ -189,8 +189,11 @@ def _learning_video_storyboard_error_hint(exc: BaseException) -> str:
 MATH_LAYOUT_INSTRUCTIONS = """
 MARKDOWN- UND LATEX-LAYOUT (verbindlich):
 - Display-Mathe IMMER auf eigenen Zeilen: Leerzeile, dann $$, Formel, $$, Leerzeile. Niemals $$ mitten in einem Fließtext-Satz und niemals #### oder --- INNEN in einer $$...$$-Umgebung.
+- Jede Display-Formel SOFORT mit $$ schließen. Niemals Fließtext, Markdown (**fett**), Aufgabenköpfe („Gegeben:“) oder Überschriften INNERHALB von $...$ / $$...$$.
+- Sterne in Exponenten als ^{*}, niemals ^{**}. Markdown-Fett (**…**) gehört NUR außerhalb von Math.
 - Überschriften (##, ###, ####) und Trennlinien (---) stehen allein am Zeilenanfang.
 - Doppelbrüche, \\sum, \\oint, \\int IMMER als Blockformel $$...$$, nie inline $...$.
+- Bevorzuge $...$ / $$...$$; wenn \\[ \\] / \\( \\) vorkommen, müssen sie korrekt geschlossen sein.
 - KEINE ASCII-Kunst und kein PlantUML.
 - PAPs / Flussdiagramme / Algorithmen: NUR als Mermaid:
   ```mermaid
@@ -255,6 +258,97 @@ def _strip_inline_toc_and_empty_bullets(text: str) -> str:
     return t.strip()
 
 
+_MATH_PROSE_LEAK_RE = re.compile(
+    r"^(?:#{1,6}\s|\*\*[A-Za-zÄÖÜäöü]|\*\*(?:Task|Aufgabe|Gegeben|Gesucht|Ansatz|Lösung))"
+    r"|\b(?:gegeben|gesucht|ansatz|lösung(?:sweg)?)\s*:",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def _looks_like_math_prose_leak(body: str) -> bool:
+    """True if a 'math' body clearly contains markdown/prose that broke KaTeX."""
+    b = body or ""
+    if len(b) > 800:
+        return True
+    if _MATH_PROSE_LEAK_RE.search(b):
+        return True
+    if b.count("**") >= 2:
+        return True
+    if b.count("\n") >= 8 and re.search(r"(?i)\b(und|oder|damit|somit|berechn)\b", b):
+        return True
+    return False
+
+
+def _split_leaked_math_body(body: str) -> tuple[str, str]:
+    """Keep a short leading formula; move leaked prose after the math close."""
+    lines = (body or "").split("\n")
+    keep: list[str] = []
+    rest_start = len(lines)
+    for i, line in enumerate(lines):
+        if i > 0 and (
+            _MATH_PROSE_LEAK_RE.search(line)
+            or re.match(r"^\s*\*\*", line)
+            or re.match(r"^\s*#{1,6}\s", line)
+        ):
+            rest_start = i
+            break
+        keep.append(line)
+        # Cap kept formula lines
+        if len("\n".join(keep)) > 400:
+            rest_start = i + 1
+            break
+    formula = "\n".join(keep).strip()
+    rest = "\n".join(lines[rest_start:]).strip()
+    return formula, rest
+
+
+def _repair_math_delimiters(text: str) -> str:
+    """
+    Heal common LLM math damage that makes KaTeX paint whole chapters red:
+    \\[ \\] / \\( \\), odd $$, prose leaked into display math, ^{**} artifacts.
+    """
+    t = (text or "").replace("\r\n", "\n")
+
+    # \[ ... \] → $$ ... $$  and  \( ... \) → $ ... $
+    t = re.sub(r"\\\[([\s\S]*?)\\\]", lambda m: "\n$$\n" + m.group(1).strip() + "\n$$\n", t)
+    t = re.sub(r"\\\(([\s\S]*?)\\\)", lambda m: "$" + m.group(1).strip() + "$", t)
+
+    # Markdown-bold stars wrongly used as exponents: L^{**} → L^{*}
+    t = re.sub(r"\^\{\*\*\}", "^{*}", t)
+    t = re.sub(r"\^\*\*(?![*{])", "^{*}", t)
+
+    # Close unclosed display math before a heading / task marker, else at EOF
+    if t.count("$$") % 2 == 1:
+        # Find last opener
+        last = t.rfind("$$")
+        after = t[last + 2 :]
+        m = re.search(
+            r"(?m)^(?:#{1,6}\s|\*\*(?:Task|Aufgabe|Gegeben|Gesucht)|\*\*[A-Za-zÄÖÜäöü])",
+            after,
+        )
+        if m:
+            cut = last + 2 + m.start()
+            t = t[:cut].rstrip() + "\n$$\n\n" + t[cut:]
+        else:
+            t = t.rstrip() + "\n$$\n"
+
+    def _fix_display(m: re.Match) -> str:
+        body = m.group(1)
+        body = re.sub(r"\^\{\*\*\}", "^{*}", body)
+        if not _looks_like_math_prose_leak(body):
+            return "\n$$\n" + body.strip() + "\n$$\n"
+        formula, rest = _split_leaked_math_body(body)
+        if formula and rest:
+            return "\n$$\n" + formula + "\n$$\n\n" + rest + "\n"
+        if formula:
+            return "\n$$\n" + formula + "\n$$\n"
+        # Entire body is prose — drop the math wrappers
+        return "\n\n" + body.strip() + "\n\n"
+
+    t = re.sub(r"\$\$([\s\S]*?)\$\$", _fix_display, t)
+    return t
+
+
 def _normalize_markdown_math_layout(text: str) -> str:
     """Force $$ and headings onto their own lines so KaTeX does not swallow a whole chapter."""
     t = (text or "").replace("\r\n", "\n")
@@ -265,6 +359,7 @@ def _normalize_markdown_math_layout(text: str) -> str:
         return f"\ue000{len(fences) - 1}\ue001"
 
     t = re.sub(r"```[\s\S]*?```", _stash_fence, t)
+    t = _repair_math_delimiters(t)
     t = re.sub(r"\$\$([\s\S]*?)\$\$", lambda m: "\n$$\n" + m.group(1).strip() + "\n$$\n", t)
     t = re.sub(r"([^\n])\$\$", r"\1\n$$", t)
     t = re.sub(r"\$\$([^\n])", r"$$\n\1", t)
