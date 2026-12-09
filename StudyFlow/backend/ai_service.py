@@ -10,7 +10,7 @@ import time
 from typing import List, Dict, Any, Optional, Tuple
 
 from openrouter_genai import RequestOptions
-from math_normalize import MATH_POWER_INSTRUCTIONS, normalize_math_powers
+from math_normalize import MATH_POWER_INSTRUCTIONS, heal_broken_unit_powers, normalize_math_powers
 from model_router import (
     estimate_content_size,
     get_routing_tier,
@@ -316,6 +316,8 @@ def _repair_math_delimiters(text: str) -> str:
     # Markdown-bold stars wrongly used as exponents: L^{**} → L^{*}
     t = re.sub(r"\^\{\*\*\}", "^{*}", t)
     t = re.sub(r"\^\*\*(?![*{])", "^{*}", t)
+    # \text{mm$}^{2} → \text{mm}^{2} (KaTeX red-error source)
+    t = heal_broken_unit_powers(t)
 
     # Close unclosed display math before a heading / task marker, else at EOF
     if t.count("$$") % 2 == 1:

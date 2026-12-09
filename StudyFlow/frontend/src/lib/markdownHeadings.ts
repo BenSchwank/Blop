@@ -157,6 +157,12 @@ function repairBrokenMathDelimiters(src: string): string {
     t = t.replace(/\\\(([\s\S]*?)\\\)/g, (_m, inner: string) => `$${String(inner).trim()}$`);
     t = t.replace(/\^\{\*\*\}/g, "^{*}");
     t = t.replace(/\^\*\*(?![*{])/g, "^{*}");
+    // Heal \text{mm$}^{2} from bad power-wrapping (shows as red KaTeX)
+    t = t.replace(
+        /(\\(?:text|mathrm|operatorname|textrm|mathsf|mathbf)\{[^}]*?)\$(\}\s*\^\s*\{)/g,
+        "$1$2"
+    );
+    t = t.replace(/([A-Za-z]{1,4})\$(\}\s*\^\s*\{)/g, "$1$2");
 
     const dollars = (t.match(/\$\$/g) || []).length;
     if (dollars % 2 === 1) {
