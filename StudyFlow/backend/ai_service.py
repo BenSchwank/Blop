@@ -318,6 +318,8 @@ def _repair_math_delimiters(text: str) -> str:
     t = re.sub(r"\^\*\*(?![*{])", "^{*}", t)
     # \text{mm$}^{2} → \text{mm}^{2} (KaTeX red-error source)
     t = heal_broken_unit_powers(t)
+    # Simple \text{ers} → \mathrm{ers} (stabler in subscripts / with Markdown _)
+    t = re.sub(r"\\text\{([A-Za-z0-9.,+\-]{1,24})\}", r"\\mathrm{\1}", t)
 
     # Close unclosed display math before a heading / task marker, else at EOF
     if t.count("$$") % 2 == 1:
@@ -348,7 +350,46 @@ def _repair_math_delimiters(text: str) -> str:
         return "\n\n" + body.strip() + "\n\n"
 
     t = re.sub(r"\$\$([\s\S]*?)\$\$", _fix_display, t)
-    return t
+
+    # Pair single-line $...$; drop runaway math that swallowed **markdown**; escape leftover $
+    parts: list[str] = []
+    pos = 0
+    while True:
+        start = t.find("$$", pos)
+        if start < 0:
+            parts.append(_repair_inline_dollar_segment(t[pos:]))
+            break
+        parts.append(_repair_inline_dollar_segment(t[pos:start]))
+        end = t.find("$$", start + 2)
+        if end < 0:
+            parts.append(_repair_inline_dollar_segment(t[start:]))
+            break
+        parts.append(t[start : end + 2])
+        pos = end + 2
+    return "".join(parts)
+
+
+def _repair_inline_dollar_segment(segment: str) -> str:
+    """Outside $$…$$: keep sane $…$, strip prose-leaked pairs, escape lone $."""
+    kept: list[str] = []
+
+    def _keep(m: re.Match) -> str:
+        body = m.group(1)
+        if (
+            len(body) > 400
+            or "**" in body
+            or re.search(r"(?m)^\s*#{1,6}\s", body)
+            or re.search(r"(?i)(gegeben|gesucht|ansatz)\s*:", body)
+        ):
+            return body
+        fixed = re.sub(r"\\text\{([A-Za-z0-9.,+\-]{1,24})\}", r"\\mathrm{\1}", body)
+        kept.append(f"${fixed}$")
+        return f"\ue010{len(kept) - 1}\ue011"
+
+    out = re.sub(r"\$([^$\n]+?)\$", _keep, segment)
+    out = re.sub(r"(?<!\\)\$(?!\$)", r"\$", out)
+    out = re.sub(r"\ue010(\d+)\ue011", lambda m: kept[int(m.group(1))], out)
+    return out
 
 
 def _normalize_markdown_math_layout(text: str) -> str:

@@ -58,9 +58,10 @@ export default function DocumentMarkdown({ children, className = "" }: Props) {
     return (
         <div className={className}>
             <ReactMarkdown
-                remarkPlugins={[remarkGfm, remarkMath, remarkDisableIndentedCode]}
+                // remark-math before GFM so _ in $R_{\mathrm{ers}}$ is not eaten as emphasis
+                remarkPlugins={[remarkMath, remarkGfm, remarkDisableIndentedCode]}
                 rehypePlugins={[
-                    [rehypeKatex, { throwOnError: false, strict: false }],
+                    [rehypeKatex, { throwOnError: false, strict: false, errorColor: "#9CA3AF" }],
                     [rehypeHighlight, { detect: false, ignoreMissing: true }],
                 ]}
                 components={{

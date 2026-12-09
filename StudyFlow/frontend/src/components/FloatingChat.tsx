@@ -483,8 +483,13 @@ export default function FloatingChat({ folderId, username, modelPreference, acti
                                         {msg.role === 'model' ? (
                                             <div className="prose prose-invert prose-blop max-w-none text-sm leading-relaxed prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-pre:border prose-pre:border-[#2A3140] prose-pre:bg-[#12141A] prose-code:text-[#9EC5FF] [&_.katex-display]:my-3 [&_.katex-display]:overflow-x-auto">
                                                 <ReactMarkdown
-                                                    remarkPlugins={[remarkGfm, remarkMath]}
-                                                    rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false }]]}
+                                                    remarkPlugins={[remarkMath, remarkGfm]}
+                                                    rehypePlugins={[
+                                                        [
+                                                            rehypeKatex,
+                                                            { throwOnError: false, strict: false, errorColor: "#9CA3AF" },
+                                                        ],
+                                                    ]}
                                                     components={{
                                                         pre: ({ children: kids }) => <>{kids}</>,
                                                         code: ({ className, children: kids }) =>

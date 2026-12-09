@@ -146,9 +146,49 @@ function splitLeakedMathBody(body: string): { formula: string; rest: string } {
     };
 }
 
+/** Prefer \mathrm for simple labels — avoids GFM/_/\text edge cases in subscripts. */
+function simplifyTextCommandsInMath(body: string): string {
+    return String(body || "").replace(
+        /\\text\{([A-Za-z0-9.,+\-]{1,24})\}/g,
+        "\\mathrm{$1}"
+    );
+}
+
+/**
+ * Pair single-line $...$; strip runaway math that swallowed markdown (**…**);
+ * escape leftover lone $ so remark-math cannot paint a whole list red.
+ */
+function repairUnbalancedInlineDollars(src: string): string {
+    const display = stashWithPrefix(src, /\$\$[\s\S]*?\$\$/g, "BLOPDISP");
+    let t = display.text;
+    const kept: string[] = [];
+
+    t = t.replace(/\$([^$\n]+?)\$/g, (_m, rawBody: string) => {
+        const body = String(rawBody);
+        // Prose / markdown leaked into inline math → drop delimiters, keep text
+        if (
+            body.length > 400 ||
+            /\*\*/.test(body) ||
+            /(?:^|\n)\s*#{1,6}\s/.test(body) ||
+            /(?:gegeben|gesucht|ansatz)\s*:/i.test(body)
+        ) {
+            return body;
+        }
+        const fixed = simplifyTextCommandsInMath(body);
+        const i = kept.length;
+        kept.push(`$${fixed}$`);
+        return `%%BLOPINLFIX${i}%%`;
+    });
+
+    // Any remaining unescaped $ would open runaway math across lines
+    t = t.replace(/(?<!\\)\$(?!\$)/g, "\\$");
+    t = t.replace(/%%BLOPINLFIX(\d+)%%/g, (_m, idx: string) => kept[Number(idx)] ?? "");
+    return restoreWithPrefix(t, display.slots, "BLOPDISP");
+}
+
 /**
  * Heal LLM math that turns whole Ausarbeitung chapters red in KaTeX:
- * \[ \], odd $$, prose leaked into $$...$$, ^{**} artifacts.
+ * \[ \], odd $$, prose leaked into $$...$$, ^{**} artifacts, runaway $.
  */
 function repairBrokenMathDelimiters(src: string): string {
     let t = String(src || "").replace(/\r\n/g, "\n");
@@ -179,6 +219,7 @@ function repairBrokenMathDelimiters(src: string): string {
 
     t = t.replace(/\$\$([\s\S]*?)\$\$/g, (_m, rawBody: string) => {
         let body = String(rawBody).replace(/\^\{\*\*\}/g, "^{*}");
+        body = simplifyTextCommandsInMath(body);
         if (!looksLikeMathProseLeak(body)) {
             return `\n$$\n${body.trim()}\n$$\n`;
         }
@@ -188,6 +229,7 @@ function repairBrokenMathDelimiters(src: string): string {
         return `\n\n${body.trim()}\n\n`;
     });
 
+    t = repairUnbalancedInlineDollars(t);
     return t;
 }
 
