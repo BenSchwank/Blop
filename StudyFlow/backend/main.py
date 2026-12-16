@@ -35,7 +35,11 @@ from genai_warnings import suppress_known_google_warnings
 suppress_known_google_warnings()
 import openrouter_genai as genai
 import openrouter_catalog
-from model_router import set_routing_tier
+from model_router import (
+    is_auto_model_preference,
+    set_routing_tier,
+    set_tokens_remaining,
+)
 
 # Text models (chat, quiz, PDFs, …) go through OpenRouter.
 api_key = os.environ.get("OPENROUTER_API_KEY")
@@ -2108,13 +2112,17 @@ def update_user_model_preference(body: UserModelPreferenceRequest):
 MODEL_TOKEN_RATES_PER_1K = {
     "claude-sonnet-5.5": {"in": 9.0, "out": 20.0},
     "gpt-6.1-sol": {"in": 9.0, "out": 20.0},
+    "gemini-3.8-flash": {"in": 3.5, "out": 6.0},
     "gemini-3.7-flash": {"in": 3.5, "out": 6.0},
+    "gemini-3.6-flash": {"in": 3.5, "out": 6.0},
+    "gemini-3.5-flash": {"in": 1.4, "out": 4.0},
+    "gemini-3.5-flash-lite": {"in": 0.8, "out": 2.2},
     "gemini-3.1-pro": {"in": 11.0, "out": 25.0},
     "gemini-3-flash": {"in": 2.3, "out": 4.8},
     "gemini-2.5-pro": {"in": 7.0, "out": 21.0},
     "gemini-2.0-pro-exp": {"in": 5.0, "out": 12.0},
     "gemini-1.5-pro": {"in": 3.5, "out": 10.0},
-    "gemini-2.5-flash": {"in": 1.4, "out": 4.0},
+    "gemini-2.5-flash": {"in": 1.4, "out": 4.0},  # aliased → 3.5-flash
     "gemini-2.0-flash": {"in": 1.4, "out": 4.0},
     "gemini-1.5-flash": {"in": 1.0, "out": 3.0},
     "gemini-2.5-flash-lite": {"in": 0.7, "out": 2.0},
@@ -2371,11 +2379,27 @@ def raise_for_ai_provider_error(
     )
 
 def resolve_model_preference(username: str, request_model: Optional[str]) -> Optional[str]:
+    """
+    Resolve per-request model preference.
+    Auto modes (empty / auto / auto:efficient / auto:quality) are returned as-is
+    so route_model can pick; fixed models are returned verbatim.
+    Also refreshes Study-token balance for cost-aware auto routing.
+    """
+    uname = (username or "").strip()
+    if uname:
+        try:
+            set_tokens_remaining(AuthManager.get_tokens(uname))
+        except Exception:
+            set_tokens_remaining(None)
     requested = (request_model or "").strip()
     if requested:
+        if is_auto_model_preference(requested):
+            return requested if requested else None
         return requested
-    stored = (AuthManager.get_preferred_model(username) or "").strip()
-    return stored or None
+    stored = (AuthManager.get_preferred_model(uname) or "").strip() if uname else ""
+    if not stored or is_auto_model_preference(stored):
+        return stored or None
+    return stored
 
 def _rates_for_model(model_name: str):
     return openrouter_catalog.rates_for_internal_model(
@@ -2442,7 +2466,15 @@ def _configure_genai(username: str = None):
         raise HTTPException(status_code=503, detail=AI_USER_UNAVAILABLE_MSG)
 
     genai.configure(api_key=env_key)
-    set_routing_tier(subscription_tier_for_user(username) if username else "free")
+    uname = (username or "").strip()
+    set_routing_tier(subscription_tier_for_user(uname) if uname else "free")
+    if uname:
+        try:
+            set_tokens_remaining(AuthManager.get_tokens(uname))
+        except Exception:
+            set_tokens_remaining(None)
+    else:
+        set_tokens_remaining(None)
     return env_key
 
 

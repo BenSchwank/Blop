@@ -32,8 +32,8 @@ export default function MathMarkdown({ children, className = "", compact = false
     return (
         <div className={`${prose} ${className}`.trim()}>
             <ReactMarkdown
-                remarkPlugins={[remarkGfm, remarkMath]}
-                rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false }]]}
+                remarkPlugins={[remarkMath, remarkGfm]}
+                rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false, errorColor: "#9CA3AF" }]]}
                 components={{
                     pre: ({ children: kids }) => <>{kids}</>,
                     code: ({ className: codeClass, children: kids }) =>

@@ -10,10 +10,12 @@ import time
 from typing import List, Dict, Any, Optional, Tuple
 
 from openrouter_genai import RequestOptions
-from math_normalize import MATH_POWER_INSTRUCTIONS, normalize_math_powers
+from math_normalize import MATH_POWER_INSTRUCTIONS, heal_broken_unit_powers, normalize_math_powers
 from model_router import (
     estimate_content_size,
     get_routing_tier,
+    get_tokens_remaining,
+    is_auto_model_preference,
     resolve_model_preference,
     route_model,
 )
@@ -25,12 +27,15 @@ if api_key:
 
 
 _PREFERRED_MODELS = [
+    "gemini-3.8-flash",
     "gemini-3.7-flash",
     "claude-sonnet-5.5",
     "gpt-6.1-sol",
+    "gemini-3.5-flash",
     "gemini-3-flash",
-    "gemini-2.5-flash",
+    "gemini-2.5-flash",  # aliased → 3.5-flash
     "gemini-2.5-flash-lite",
+    "gemini-3.5-flash-lite",
     "gemini-3.1-pro",
     "gemini-2.5-pro",
     "gemini-2.0-flash",
@@ -43,16 +48,32 @@ _PREFERRED_MODELS = [
 
 
 def model_for_task(task: str, model_preference: str = None, content=None) -> str:
-    """Explicit UI/settings choice wins. Otherwise adaptive routing."""
+    """Explicit fixed UI/settings model wins. Auto modes use adaptive routing."""
     size = estimate_content_size(content) if content is not None else 0
-    return route_model(task, model_preference, get_routing_tier(), size)
+    pref = (model_preference or "").strip()
+    if pref and not is_auto_model_preference(pref):
+        return resolve_model_preference(pref)
+    return route_model(
+        task,
+        pref or None,
+        get_routing_tier(),
+        size,
+        tokens_remaining=get_tokens_remaining(),
+    )
 
 
 def get_best_model(model_preference: str = None, content_size: int = 0) -> str:
-    """Pick a model id. Explicit choice wins; otherwise adaptive general routing."""
-    if model_preference:
-        return resolve_model_preference(model_preference)
-    return route_model("general", None, get_routing_tier(), content_size)
+    """Pick a model id. Explicit fixed choice wins; otherwise adaptive general routing."""
+    pref = (model_preference or "").strip()
+    if pref and not is_auto_model_preference(pref):
+        return resolve_model_preference(pref)
+    return route_model(
+        "general",
+        pref or None,
+        get_routing_tier(),
+        content_size,
+        tokens_remaining=get_tokens_remaining(),
+    )
 
 
 # Safety Settings - Allow all content to prevent blocking of valid study materials
@@ -130,7 +151,7 @@ def _learning_video_storyboard_model_candidates(
         for m in (
             "gemini-3.7-flash",
             "claude-sonnet-5.5",
-            "gemini-2.5-flash",
+            "gemini-3.5-flash",
         ):
             if m not in pool:
                 pool.append(m)
@@ -140,14 +161,14 @@ def _learning_video_storyboard_model_candidates(
     if mp:
         primary = resolve_model_preference(mp)
         pool = [primary]
-        for m in ("gemini-3.7-flash", "claude-sonnet-5.5", "gemini-2.5-flash"):
+        for m in ("gemini-3.7-flash", "claude-sonnet-5.5", "gemini-3.5-flash"):
             if m not in pool:
                 pool.append(m)
         return pool
 
     primary = route_model("learning_video", None, get_routing_tier(), content_size)
     pool = [primary]
-    for m in ("gemini-3.7-flash", "claude-sonnet-5.5", "gemini-2.5-flash"):
+    for m in ("gemini-3.7-flash", "claude-sonnet-5.5", "gemini-3.5-flash"):
         if m not in pool:
             pool.append(m)
     return pool
@@ -168,8 +189,11 @@ def _learning_video_storyboard_error_hint(exc: BaseException) -> str:
 MATH_LAYOUT_INSTRUCTIONS = """
 MARKDOWN- UND LATEX-LAYOUT (verbindlich):
 - Display-Mathe IMMER auf eigenen Zeilen: Leerzeile, dann $$, Formel, $$, Leerzeile. Niemals $$ mitten in einem Fließtext-Satz und niemals #### oder --- INNEN in einer $$...$$-Umgebung.
+- Jede Display-Formel SOFORT mit $$ schließen. Niemals Fließtext, Markdown (**fett**), Aufgabenköpfe („Gegeben:“) oder Überschriften INNERHALB von $...$ / $$...$$.
+- Sterne in Exponenten als ^{*}, niemals ^{**}. Markdown-Fett (**…**) gehört NUR außerhalb von Math.
 - Überschriften (##, ###, ####) und Trennlinien (---) stehen allein am Zeilenanfang.
 - Doppelbrüche, \\sum, \\oint, \\int IMMER als Blockformel $$...$$, nie inline $...$.
+- Bevorzuge $...$ / $$...$$; wenn \\[ \\] / \\( \\) vorkommen, müssen sie korrekt geschlossen sein.
 - KEINE ASCII-Kunst und kein PlantUML.
 - PAPs / Flussdiagramme / Algorithmen: NUR als Mermaid:
   ```mermaid
@@ -234,6 +258,140 @@ def _strip_inline_toc_and_empty_bullets(text: str) -> str:
     return t.strip()
 
 
+_MATH_PROSE_LEAK_RE = re.compile(
+    r"^(?:#{1,6}\s|\*\*[A-Za-zÄÖÜäöü]|\*\*(?:Task|Aufgabe|Gegeben|Gesucht|Ansatz|Lösung))"
+    r"|\b(?:gegeben|gesucht|ansatz|lösung(?:sweg)?)\s*:",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def _looks_like_math_prose_leak(body: str) -> bool:
+    """True if a 'math' body clearly contains markdown/prose that broke KaTeX."""
+    b = body or ""
+    if len(b) > 800:
+        return True
+    if _MATH_PROSE_LEAK_RE.search(b):
+        return True
+    if b.count("**") >= 2:
+        return True
+    if b.count("\n") >= 8 and re.search(r"(?i)\b(und|oder|damit|somit|berechn)\b", b):
+        return True
+    return False
+
+
+def _split_leaked_math_body(body: str) -> tuple[str, str]:
+    """Keep a short leading formula; move leaked prose after the math close."""
+    lines = (body or "").split("\n")
+    keep: list[str] = []
+    rest_start = len(lines)
+    for i, line in enumerate(lines):
+        if i > 0 and (
+            _MATH_PROSE_LEAK_RE.search(line)
+            or re.match(r"^\s*\*\*", line)
+            or re.match(r"^\s*#{1,6}\s", line)
+        ):
+            rest_start = i
+            break
+        keep.append(line)
+        # Cap kept formula lines
+        if len("\n".join(keep)) > 400:
+            rest_start = i + 1
+            break
+    formula = "\n".join(keep).strip()
+    rest = "\n".join(lines[rest_start:]).strip()
+    return formula, rest
+
+
+def _repair_math_delimiters(text: str) -> str:
+    """
+    Heal common LLM math damage that makes KaTeX paint whole chapters red:
+    \\[ \\] / \\( \\), odd $$, prose leaked into display math, ^{**} artifacts.
+    """
+    t = (text or "").replace("\r\n", "\n")
+
+    # \[ ... \] → $$ ... $$  and  \( ... \) → $ ... $
+    t = re.sub(r"\\\[([\s\S]*?)\\\]", lambda m: "\n$$\n" + m.group(1).strip() + "\n$$\n", t)
+    t = re.sub(r"\\\(([\s\S]*?)\\\)", lambda m: "$" + m.group(1).strip() + "$", t)
+
+    # Markdown-bold stars wrongly used as exponents: L^{**} → L^{*}
+    t = re.sub(r"\^\{\*\*\}", "^{*}", t)
+    t = re.sub(r"\^\*\*(?![*{])", "^{*}", t)
+    # \text{mm$}^{2} → \text{mm}^{2} (KaTeX red-error source)
+    t = heal_broken_unit_powers(t)
+    # Simple \text{ers} → \mathrm{ers} (stabler in subscripts / with Markdown _)
+    t = re.sub(r"\\text\{([A-Za-z0-9.,+\-]{1,24})\}", r"\\mathrm{\1}", t)
+
+    # Close unclosed display math before a heading / task marker, else at EOF
+    if t.count("$$") % 2 == 1:
+        # Find last opener
+        last = t.rfind("$$")
+        after = t[last + 2 :]
+        m = re.search(
+            r"(?m)^(?:#{1,6}\s|\*\*(?:Task|Aufgabe|Gegeben|Gesucht)|\*\*[A-Za-zÄÖÜäöü])",
+            after,
+        )
+        if m:
+            cut = last + 2 + m.start()
+            t = t[:cut].rstrip() + "\n$$\n\n" + t[cut:]
+        else:
+            t = t.rstrip() + "\n$$\n"
+
+    def _fix_display(m: re.Match) -> str:
+        body = m.group(1)
+        body = re.sub(r"\^\{\*\*\}", "^{*}", body)
+        if not _looks_like_math_prose_leak(body):
+            return "\n$$\n" + body.strip() + "\n$$\n"
+        formula, rest = _split_leaked_math_body(body)
+        if formula and rest:
+            return "\n$$\n" + formula + "\n$$\n\n" + rest + "\n"
+        if formula:
+            return "\n$$\n" + formula + "\n$$\n"
+        # Entire body is prose — drop the math wrappers
+        return "\n\n" + body.strip() + "\n\n"
+
+    t = re.sub(r"\$\$([\s\S]*?)\$\$", _fix_display, t)
+
+    # Pair single-line $...$; drop runaway math that swallowed **markdown**; escape leftover $
+    parts: list[str] = []
+    pos = 0
+    while True:
+        start = t.find("$$", pos)
+        if start < 0:
+            parts.append(_repair_inline_dollar_segment(t[pos:]))
+            break
+        parts.append(_repair_inline_dollar_segment(t[pos:start]))
+        end = t.find("$$", start + 2)
+        if end < 0:
+            parts.append(_repair_inline_dollar_segment(t[start:]))
+            break
+        parts.append(t[start : end + 2])
+        pos = end + 2
+    return "".join(parts)
+
+
+def _repair_inline_dollar_segment(segment: str) -> str:
+    """Outside $$…$$: keep sane $…$, strip prose-leaked pairs, escape lone $."""
+    kept: list[str] = []
+
+    def _keep(m: re.Match) -> str:
+        body = m.group(1)
+        if (
+            len(body) > 400
+            or "**" in body
+            or re.search(r"(?m)^\s*#{1,6}\s", body)
+            or re.search(r"(?i)(gegeben|gesucht|ansatz)\s*:", body)
+        ):
+            return body
+        fixed = re.sub(r"\\text\{([A-Za-z0-9.,+\-]{1,24})\}", r"\\mathrm{\1}", body)
+        kept.append(f"${fixed}$")
+        return f"\ue010{len(kept) - 1}\ue011"
+
+    out = re.sub(r"\$([^$\n]+?)\$", _keep, segment)
+    out = re.sub(r"(?<!\\)\$(?!\$)", r"\$", out)
+    out = re.sub(r"\ue010(\d+)\ue011", lambda m: kept[int(m.group(1))], out)
+    return out
+
+
 def _normalize_markdown_math_layout(text: str) -> str:
     """Force $$ and headings onto their own lines so KaTeX does not swallow a whole chapter."""
     t = (text or "").replace("\r\n", "\n")
@@ -244,6 +402,7 @@ def _normalize_markdown_math_layout(text: str) -> str:
         return f"\ue000{len(fences) - 1}\ue001"
 
     t = re.sub(r"```[\s\S]*?```", _stash_fence, t)
+    t = _repair_math_delimiters(t)
     t = re.sub(r"\$\$([\s\S]*?)\$\$", lambda m: "\n$$\n" + m.group(1).strip() + "\n$$\n", t)
     t = re.sub(r"([^\n])\$\$", r"\1\n$$", t)
     t = re.sub(r"\$\$([^\n])", r"$$\n\1", t)
@@ -678,7 +837,7 @@ Regeln:
                 print(f"Could not validate preferred model '{preferred}': {e}")
 
         if fast_only:
-            for candidate in ("gemini-3.7-flash", "claude-sonnet-5.5", "gemini-2.5-flash", "gemini-2.5-flash-lite"):
+            for candidate in ("gemini-3.7-flash", "claude-sonnet-5.5", "gemini-3.5-flash", "gemini-2.5-flash-lite"):
                 picked = get_best_model(candidate)
                 if picked == candidate:
                     return picked
@@ -3505,7 +3664,7 @@ Hier ist das Quellenmaterial:
 
         primary = model_for_task("elaboration", model_preference, content=content)
         candidates = [primary]
-        for fallback in ("gemini-3.7-flash", "gemini-2.5-flash"):
+        for fallback in ("gemini-3.7-flash", "gemini-3.5-flash"):
             if fallback not in candidates:
                 candidates.append(fallback)
 
@@ -3619,7 +3778,7 @@ Quellenmaterial (nur zur Orientierung):
 
         primary = model_for_task("elaboration", model_preference, content=input_parts)
         candidates = [primary]
-        for fallback in ("gemini-3.7-flash", "gemini-2.5-flash"):
+        for fallback in ("gemini-3.7-flash", "gemini-3.5-flash"):
             if fallback not in candidates:
                 candidates.append(fallback)
 

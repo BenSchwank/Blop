@@ -323,9 +323,11 @@ export default function Settings() {
                     <h2 className="text-xl font-semibold text-white mb-4">KI-Modell (Standard)</h2>
                     <div className="bg-[#252526] border border-[#333] rounded-2xl p-6 space-y-4">
                         <p className="text-sm text-gray-400">
-                            Im Modus „Automatisch“ wählt Blop Study pro Aufgabe ein passendes Modell — abhängig von
-                            Materialumfang, Aufgabentyp und deinem Abo (Free / Pro / Premium). Feste Modelle oder
-                            eigene OpenRouter-IDs überschreiben das für alle KI-Funktionen.
+                            <strong className="text-gray-300">Empfohlen</strong> wechselt pro Job zwischen mehreren
+                            OpenRouter-Modellen — nach Aufgabentyp, Materialumfang, Abo und deinem Rest-Tokenstand
+                            (bei wenig Tokens eher Lite/Flash). <strong className="text-gray-300">Sparsam</strong>{" "}
+                            priorisiert niedrigen Verbrauch; <strong className="text-gray-300">Qualität</strong>{" "}
+                            nimmt stärkere Modelle, solange Tokens reichen. Ein festes Modell gilt immer gleich.
                         </p>
                         <AiModelSelector
                             value={preferredModel}
@@ -334,7 +336,7 @@ export default function Settings() {
                             showCustomHint={false}
                         />
                         <p className="text-xs text-gray-500">
-                            Teurere Modelle (Claude, GPT, Pro) verbrauchen mehr Study-Tokens. Flash-Varianten sind sparsamer.
+                            Teurere Modelle (Claude, GPT, Pro) verbrauchen mehr Study-Tokens. Flash-/Lite-Varianten sind sparsamer.
                         </p>
                         <button
                             onClick={savePreferredModel}
