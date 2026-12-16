@@ -31,6 +31,8 @@ public:
 
 signals:
   void fullEditorRequested();
+  /// Rest-Einstellungen gehoeren ins "Seite & Notiz"-Overlay (Werkzeuge-Tab).
+  void settingsOverlayRequested();
 
 protected:
   void paintEvent(QPaintEvent *event) override;

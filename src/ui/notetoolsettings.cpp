@@ -148,6 +148,25 @@ Model modelFor(ToolMode mode) {
   return m;
 }
 
+Model quickModelFor(ToolMode mode) {
+  Model full = modelFor(mode);
+  Model m;
+  m.title = full.title;
+  for (const Group &g : full.groups)
+    if (g.kind == Kind::Color || g.kind == Kind::Size)
+      m.groups.append(g);
+  m.empty = m.groups.isEmpty();
+  return m;
+}
+
+QVector<Group> overlayGroupsFor(ToolMode mode) {
+  QVector<Group> out;
+  for (const Group &g : modelFor(mode).groups)
+    if (g.kind != Kind::Color && g.kind != Kind::Size)
+      out.append(g);
+  return out;
+}
+
 int selectedIndex(const Group &g, const ToolConfig &cfg) {
   for (int i = 0; i < g.opts.size(); ++i) {
     const Opt &o = g.opts[i];
@@ -223,7 +242,7 @@ QColor currentColor(ToolMode mode) {
 
 bool hasFullEditor(ToolMode mode) {
   return mode == ToolMode::Pen || mode == ToolMode::Pencil ||
-         mode == ToolMode::Highlighter || mode == ToolMode::Eraser;
+         mode == ToolMode::Highlighter;
 }
 
 } // namespace NoteToolSettings

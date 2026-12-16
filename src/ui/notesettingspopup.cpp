@@ -44,12 +44,12 @@ NoteSettingsPopup::NoteSettingsPopup(QWidget *parent)
             if (mode == m_mode)
               return;
             // Dem Werkzeugwechsel folgen; leere Modelle schliessen das Panel.
-            if (NoteToolSettings::modelFor(mode).empty) {
+            if (NoteToolSettings::quickModelFor(mode).empty) {
               closePopup();
               return;
             }
             m_mode = mode;
-            m_model = NoteToolSettings::modelFor(mode);
+            m_model = NoteToolSettings::quickModelFor(mode);
             rebuild();
             update();
           });
@@ -57,7 +57,7 @@ NoteSettingsPopup::NoteSettingsPopup(QWidget *parent)
 
 void NoteSettingsPopup::openFor(ToolMode mode, const QPoint &globalAnchor) {
   m_mode = mode;
-  m_model = NoteToolSettings::modelFor(mode);
+  m_model = NoteToolSettings::quickModelFor(mode);
   rebuild();
   m_open = true;
   // Horizontal auf den Anker zentrieren, darunter aufklappen, im Bildschirm
@@ -136,11 +136,10 @@ void NoteSettingsPopup::rebuild() {
     maxRowW = qMax(maxRowW, w - chipGap);
   }
 
-  const bool editor = NoteToolSettings::hasFullEditor(m_mode);
   const qreal contentW = labelW + qMax(maxRowW, qreal(90 * s));
   const qreal w = pad * 2 + contentW;
-  qreal h = pad + headerH + m_model.groups.size() * (rowH + 4 * s) +
-            (editor ? 30 * s : 0) + pad;
+  qreal h = pad + headerH + m_model.groups.size() * (rowH + 4 * s) + 30 * s +
+            pad;
   setFixedSize(int(w + 2 * kShadowPad * s), int(h + 2 * kShadowPad * s));
 
   qreal y = kShadowPad * s + pad + headerH;
@@ -163,7 +162,7 @@ void NoteSettingsPopup::rebuild() {
     }
     y += rowH + 4 * s;
   }
-  if (editor) {
+  {
     Chip c;
     c.rect = QRectF(kShadowPad * s + pad, y + 2 * s, contentW, 26 * s);
     c.editor = true;
@@ -241,30 +240,7 @@ void NoteSettingsPopup::paintEvent(QPaintEvent *) {
     p.setOpacity(k);
   }
 
-  // Weicher Schatten.
-  p.setPen(Qt::NoPen);
-  for (int i = 6; i >= 1; --i) {
-    p.setBrush(QColor(0, 0, 0, dark ? 9 : 6));
-    p.drawRoundedRect(card.translated(0, i * 0.8 * s), rad + i * 0.4,
-                      rad + i * 0.4);
-  }
-  // Satin-Karte wie das Rad: Verlauf, Kante, obere Fase.
-  QLinearGradient g(card.topLeft(), card.bottomLeft());
-  if (dark) {
-    g.setColorAt(0.0, QColor(0x38, 0x39, 0x3E));
-    g.setColorAt(1.0, QColor(0x26, 0x27, 0x2B));
-  } else {
-    g.setColorAt(0.0, QColor(0xFF, 0xFF, 0xFF));
-    g.setColorAt(1.0, QColor(0xEC, 0xED, 0xF0));
-  }
-  p.setBrush(g);
-  p.drawRoundedRect(card, rad, rad);
-  p.setPen(QPen(dark ? QColor(0, 0, 0, 120) : QColor(0, 0, 0, 40), 1));
-  p.setBrush(Qt::NoBrush);
-  p.drawRoundedRect(card, rad, rad);
-  p.setPen(QPen(dark ? QColor(255, 255, 255, 40) : QColor(255, 255, 255, 230),
-                1));
-  p.drawRoundedRect(card.adjusted(1, 1, -1, -1.6 * s), rad - 1, rad - 1);
+  NoteChrome::paintSatinPopupCard(p, card, rad, s);
 
   const QColor ink = dark ? QColor(0xEC, 0xED, 0xF0) : QColor(0x26, 0x28, 0x2E);
   const QColor muted = dark ? QColor(0x8E, 0x93, 0x9E) : QColor(0x7C, 0x80, 0x8A);
@@ -327,7 +303,7 @@ void NoteSettingsPopup::paintEvent(QPaintEvent *) {
       p.setFont(chipF);
       p.setPen(NoteChrome::accent());
       p.drawText(c.rect, Qt::AlignCenter,
-                 QStringLiteral("Alle Einstellungen …"));
+                 QStringLiteral("Weitere Einstellungen …"));
       continue;
     }
     const Group &grp = m_model.groups[c.group];
@@ -403,7 +379,10 @@ void NoteSettingsPopup::mouseReleaseEvent(QMouseEvent *e) {
     if (c.close) {
       closePopup();
     } else if (c.editor) {
-      emit fullEditorRequested();
+      if (NoteToolSettings::hasFullEditor(m_mode))
+        emit fullEditorRequested();
+      else
+        emit settingsOverlayRequested();
     } else {
       NoteToolSettings::apply(m_mode, m_model.groups[c.group], c.opt);
     }

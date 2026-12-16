@@ -39,6 +39,14 @@ struct Model {
 /// Popover.
 Model modelFor(ToolMode mode);
 
+/// Schnell-Modell: nur Farbe/Staerke. Alles andere lebt im "Seite & Notiz"-
+/// Overlay (Werkzeuge-Tab). empty=true bei Werkzeugen ohne Color/Size-Gruppe.
+Model quickModelFor(ToolMode mode);
+
+/// Gruppen, die nicht im Schnell-Modell stehen (Choice-Optionen wie
+/// Radierer-Modus, Spitze, Auswahl-Form) — Inhalt des Overlay-Tabs.
+QVector<Group> overlayGroupsFor(ToolMode mode);
+
 /// Index der aktuell gewaehlten Option in der Gruppe (-1 = keine passt exakt).
 int selectedIndex(const Group &g, const ToolConfig &cfg);
 

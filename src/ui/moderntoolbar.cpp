@@ -1,4 +1,5 @@
 #include "moderntoolbar.h"
+#include "lucideicons.h"
 #include "blop_theme.h"
 #include "blop_dialogs.h"
 #include "blopripple.h"
@@ -86,6 +87,9 @@ void drawToolbarGlyph64(QPainter *p, const QString &name, const QColor &color) {
   const QColor primary =
       color.isValid() ? color
                       : (NoteChrome::isDark() ? defaultOnDark : defaultOnLight);
+  // Lucide set (single stroked path per icon — no overlap artifacts).
+  if (blopDrawLucideGlyph64(p, name, primary))
+    return;
   const QColor tip = primary;
   const QColor accent = tip;
   QColor accentSoft = tip;

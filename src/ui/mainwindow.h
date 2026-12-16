@@ -330,6 +330,15 @@ private slots:
   void onTabChanged(int index);
 
   void setPageSettingsOverlayVisible(bool show);
+  /// Oeffnet das "Seite & Notiz"-Overlay und waehlt direkt einen Tab
+  /// (0 = Optionen, 1 = Werkzeuge, 2 = Tags).
+  void showPageSettingsTab(int index);
+  /// Sichtbarkeit des Eigenschaften-Panels (Properties-Panel) setzen.
+  void setToolPropertiesVisible(bool on);
+  /// Checked-Zustaende der toolOpt:*-Buttons im Werkzeuge-Tab neu lesen.
+  void refreshToolOptionButtons();
+  /// Dev harness (BLOP_UI_SNAPSHOT, Schritt 19): Werkzeuge-Tab + ⋯-Panel.
+  void debugSnapshotToolOverlay(const QString &dir);
   void syncPageSettingsPanelFromEditor();
   void onTogglePageManager();
   void onEditorNoteOverflowMenu();
@@ -921,8 +930,10 @@ private:
   /// Large Seite & Notiz modal: left nav + stacked content (not QTabWidget).
   class QStackedWidget *m_pageSettingsTabs{nullptr};
   QWidget *m_pageSettingsTabOptions{nullptr};
+  QWidget *m_pageSettingsTabTools{nullptr};
   QWidget *m_pageSettingsTabTags{nullptr};
   QPushButton *m_pageSettingsNavOptions{nullptr};
+  QPushButton *m_pageSettingsNavTools{nullptr};
   QPushButton *m_pageSettingsNavTags{nullptr};
 
   // Quick-Tags Sidebar

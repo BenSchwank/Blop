@@ -3586,9 +3586,13 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
       savedCfg.insert(int(vm), mgr.configFor(vm));
     int vpass = 0, vfail = 0;
     for (ToolMode vm : vtools) {
-      const NoteToolSettings::Model model = NoteToolSettings::modelFor(vm);
-      if (model.empty)
+      const NoteToolSettings::Model model =
+          NoteToolSettings::quickModelFor(vm);
+      if (model.empty) {
+        log(QStringLiteral("18 mode=%1: skipped (empty quick model)")
+                .arg(int(vm)));
         continue;
+      }
       noteActivateTool(vm);
       wait(200);
       int toolTile = -1;

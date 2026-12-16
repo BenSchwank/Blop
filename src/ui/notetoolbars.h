@@ -74,6 +74,8 @@ signals:
   void penStudioRequested();
   /// Kontext-Einstellungen des aktiven Werkzeugs an diesem Punkt oeffnen.
   void settingsPopupRequested(const QPoint &globalPos);
+  /// "Seite & Notiz"-Overlay, Werkzeuge-Tab oeffnen (Rest-Einstellungen).
+  void toolSettingsOverlayRequested();
 
 protected:
   virtual void rebuildTiles() = 0;
@@ -86,6 +88,9 @@ protected:
   bool tileActive(const NoteToolTile &t) const;
   int tileAt(const QPointF &pos) const;
   virtual void activate(int index);
+  /// Schnell-Einstellungen des aktiven Werkzeugs: Popup wenn es Color/Size-
+  /// Gruppen hat, sonst das "Seite & Notiz"-Overlay (Werkzeuge-Tab).
+  void openToolSettings(const QPoint &globalPos);
   void paintGlyphAt(QPainter &p, const QString &icon, const QPointF &center,
                     qreal size, const QColor &color) const;
   void paintTileContent(QPainter &p, const NoteToolTile &t,
@@ -138,8 +143,6 @@ public:
   void wakeChrome();
   /// Activate a tool that lives in the More overflow (and open its studio).
   void activateOverflowTool(ToolMode mode, int shapeKind = -1);
-  /// Volles Radierer-Menue (inkl. "Seite leeren") — Full-Editor des Radierers.
-  void showEraserPopover(const QPoint &globalAnchor);
 
 protected:
   void rebuildTiles() override;
@@ -243,17 +246,22 @@ public:
 
   /// Dev harness: das aktuell offene Einstellungs-Panel (oder nullptr).
   QWidget *settingsPopup() const;
+  /// Dev harness: das geoeffnete "Weitere Werkzeuge"-Panel (oder nullptr).
+  QWidget *toolMenuPopup() const;
+  /// MINT-Werkzeuge (Formel usw.) in den Leisten ein-/ausblenden.
+  void setMintToolsVisible(bool on);
 
 signals:
   void undoRequested();
   void redoRequested();
   void toolOptionsRequested();
   void penStudioRequested();
+  void toolSettingsOverlayRequested();
   void styleChanged();
 
 private:
   QWidget *activeWidget() const;
-  void showStyleMenu(const QPoint &globalPos);
+  void showToolMenu(const QPoint &globalPos);
 
   QPointer<QWidget> m_surface;
   NoteBarToolbar *m_bar{nullptr};
@@ -262,6 +270,7 @@ private:
   NoteScienceToolbar *m_science{nullptr};
   NotePenWidthChip *m_chip{nullptr};
   class NoteSettingsPopup *m_settingsPopup{nullptr};
+  class NoteToolMenuPopup *m_toolMenu{nullptr};
   bool m_visible{false};
   int m_topInset{0};
 };

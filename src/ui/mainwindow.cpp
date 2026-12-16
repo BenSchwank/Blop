@@ -41,6 +41,8 @@
 #include "noteleftrail.h"
 #include "radialtoolbarfab.h"
 #include "notetoolbars.h"
+#include "notetoolmenu.h"
+#include "notetoolsettings.h"
 #include "penstudiopopover.h"
 #include "penpresetbar.h"
 #include "newnotedialog.h"
@@ -104,6 +106,7 @@
 #include <QCheckBox>
 #include <QRadioButton>
 #include <QAbstractButton>
+#include <QRegularExpression>
 #include <QAbstractItemView>
 #include <QAbstractSlider>
 #include <QBoxLayout>
@@ -2792,8 +2795,9 @@ MainWindow::MainWindow(QWidget *parent)
         poll->deleteLater();
         log(QStringLiteral("view=%1 tries=%2").arg(v != nullptr).arg(*tries));
         if (v) {
-          QTimer::singleShot(1200, v, [v, dir, log]() {
+          QTimer::singleShot(1200, v, [this, v, dir, log]() {
             v->debugSnapshotTools(dir);
+            debugSnapshotToolOverlay(dir);
             v->debugSnapshotPagesBar(dir);
             log(QStringLiteral("snapshot done"));
             QTimer::singleShot(300, qApp, &QCoreApplication::quit);
@@ -9247,16 +9251,10 @@ void MainWindow::setupUi() {
     });
     connect(m_noteToolbars, &NoteToolbarHost::toolOptionsRequested, this,
             [this]() {
-              m_toolPropertiesVisible = !m_toolPropertiesVisible;
-              if (m_toolPropertiesPanel) {
-                m_toolPropertiesPanel->setVisible(m_toolPropertiesVisible);
-                if (m_toolPropertiesVisible)
-                  m_toolPropertiesPanel->syncFromToolManager();
-              }
-              positionNoteChrome();
-              if (m_toolPropertiesPanel && m_toolPropertiesVisible)
-                m_toolPropertiesPanel->raise();
+              setToolPropertiesVisible(!m_toolPropertiesVisible);
             });
+    connect(m_noteToolbars, &NoteToolbarHost::toolSettingsOverlayRequested,
+            this, [this]() { showPageSettingsTab(1); });
     connect(m_noteToolbars, &NoteToolbarHost::styleChanged, this,
             [this]() { positionNoteChrome(); });
     {
@@ -15798,13 +15796,16 @@ void MainWindow::setupRightSidebar() {
     return b;
   };
   m_pageSettingsNavOptions = makeNav(QStringLiteral("Optionen"));
+  m_pageSettingsNavTools = makeNav(QStringLiteral("Werkzeuge"));
   m_pageSettingsNavTags = makeNav(QStringLiteral("Tags"));
   m_pageSettingsNavOptions->setChecked(true);
   auto *navGroup = new QButtonGroup(this);
   navGroup->setExclusive(true);
   navGroup->addButton(m_pageSettingsNavOptions, 0);
-  navGroup->addButton(m_pageSettingsNavTags, 1);
+  navGroup->addButton(m_pageSettingsNavTools, 1);
+  navGroup->addButton(m_pageSettingsNavTags, 2);
   navLay->addWidget(m_pageSettingsNavOptions);
+  navLay->addWidget(m_pageSettingsNavTools);
   navLay->addWidget(m_pageSettingsNavTags);
   navLay->addStretch(1);
   bodyLay->addWidget(navRail);
@@ -16094,94 +16095,6 @@ void MainWindow::setupRightSidebar() {
   inputLay->addWidget(m_btnInputTouch);
   optLayout->addWidget(inputRow);
 
-  // Note toolbar style + scale. Phone bottom-pill hides both.
-  const bool phoneToolbarActive =
-      qobject_cast<AndroidPhoneToolbar *>(m_floatingTools) != nullptr;
-  QLabel *lblToolbarStyle =
-      new QLabel(QStringLiteral("Werkzeugleisten-Layout:"), optContent);
-  lblToolbarStyle->setObjectName(QStringLiteral("pageSettingsToolbarLabel"));
-  optLayout->addWidget(lblToolbarStyle);
-
-  // Keep combo for Android profile parity / refreshPageSettingsTheme styling,
-  // but hide it on desktop in favor of the segment picker.
-  m_comboToolbarStyle = new QComboBox();
-  m_comboToolbarStyle->addItems(
-      {QStringLiteral("Klassisch"), QStringLiteral("A Labels"),
-       QStringLiteral("B Flach"), QStringLiteral("C Radial"),
-       QStringLiteral("D Vertikal")});
-  m_comboToolbarStyle->setCursor(Qt::PointingHandCursor);
-  m_comboToolbarStyle->hide();
-
-#ifndef Q_OS_ANDROID
-  auto *variantRow = new QWidget(optContent);
-  variantRow->setObjectName(QStringLiteral("pageSettingsStudioVariantRow"));
-  auto *variantLay = new QHBoxLayout(variantRow);
-  variantLay->setContentsMargins(0, 0, 0, 0);
-  variantLay->setSpacing(UiScale::dp(6));
-  auto *bgVariant = new QButtonGroup(this);
-  bgVariant->setExclusive(true);
-  // Desktop: pick the note toolbar that is actually rendered
-  // (NoteToolbarHost), same options as Settings > Aussehen.
-  const int savedVariant = static_cast<int>(noteToolbarStyle());
-  const QList<QPair<int, QString>> opts = {
-      {0, QStringLiteral("Balken")},
-      {1, QStringLiteral("Floating")},
-      {2, QStringLiteral("Radiant")},
-      {3, QStringLiteral("Wiss.")},
-  };
-  for (const auto &o : opts) {
-    auto *b = new QPushButton(o.second, variantRow);
-    b->setCheckable(true);
-    b->setCursor(Qt::PointingHandCursor);
-    b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
-    b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    b->setStyleSheet(BlopStyle::paperSegmentQss());
-    bgVariant->addButton(b, o.first);
-    if (o.first == savedVariant)
-      b->setChecked(true);
-    variantLay->addWidget(b);
-  }
-  connect(bgVariant, &QButtonGroup::idClicked, this, [this](int id) {
-    setNoteToolbarStyle(static_cast<NoteToolbarStyle>(id));
-    if (m_noteToolbars) {
-      m_noteToolbars->applyStyle();
-      positionNoteToolbars();
-      syncNoteToolbarUndoState();
-    }
-  });
-  optLayout->addWidget(variantRow);
-#else
-  connect(m_comboToolbarStyle, &QComboBox::currentIndexChanged,
-          [this](int index) {
-            ModernToolbar *tb = qobject_cast<ModernToolbar *>(m_floatingTools);
-            if (!tb)
-              return;
-            if (index <= 0) {
-              tb->setStyle(ModernToolbar::Normal);
-              if (m_radialFab)
-                m_radialFab->hide();
-            } else {
-              tb->setStyle(ModernToolbar::Radial);
-              tb->setRadialType(index == 1 ? ModernToolbar::FullCircle
-                                           : ModernToolbar::HalfEdge);
-              if (m_radialFab)
-                m_radialFab->setVisible(true);
-            }
-            positionNoteChrome();
-          });
-  optLayout->addWidget(m_comboToolbarStyle);
-#endif
-  if (phoneToolbarActive) {
-    lblToolbarStyle->hide();
-#ifndef Q_OS_ANDROID
-    if (auto *row = optContent->findChild<QWidget *>(
-            QStringLiteral("pageSettingsStudioVariantRow")))
-      row->hide();
-#endif
-    if (m_comboToolbarStyle)
-      m_comboToolbarStyle->hide();
-  }
-
   optLayout->addWidget(
       new QLabel(QStringLiteral("UI-Profil:"), optContent));
   m_comboProfiles = new QComboBox();
@@ -16208,6 +16121,9 @@ void MainWindow::setupRightSidebar() {
   });
   optLayout->addWidget(m_comboProfiles);
 
+  // Phone bottom-pill hides toolbar-scale controls.
+  const bool phoneToolbarActive =
+      qobject_cast<AndroidPhoneToolbar *>(m_floatingTools) != nullptr;
   QLabel *lblToolbarSize = new QLabel(QStringLiteral("Toolbar-Größe:"), optContent);
   optLayout->addWidget(lblToolbarSize);
   m_sliderToolbarScale = new QSlider(Qt::Horizontal);
@@ -16237,7 +16153,254 @@ void MainWindow::setupRightSidebar() {
 
 
   // -------------------------------------------------------------------------
-  // PAGE 1: TAGS & META
+  // PAGE 1: WERKZEUGE (toolbar layout + Rest-Einstellungen der Werkzeuge)
+  // -------------------------------------------------------------------------
+  QWidget *tabTools = new QWidget();
+  m_pageSettingsTabTools = tabTools;
+  QVBoxLayout *toolsLayoutMain = new QVBoxLayout(tabTools);
+  toolsLayoutMain->setContentsMargins(0, 0, 0, 0);
+
+  QScrollArea *toolsScroll = new QScrollArea(tabTools);
+  toolsScroll->setWidgetResizable(true);
+  toolsScroll->setFrameShape(QFrame::NoFrame);
+  toolsScroll->setStyleSheet(
+      "QScrollArea { background: transparent; border: none; }");
+  OverlayScrollIndicator::install(toolsScroll);
+
+  QWidget *toolsContent = new QWidget();
+  toolsContent->setStyleSheet("background: transparent;");
+  // Never let the content force a horizontal scrollbar inside the sheet;
+  // rows must always fit the visible column width.
+  toolsContent->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  QVBoxLayout *toolsLayout = new QVBoxLayout(toolsContent);
+  toolsLayout->setContentsMargins(UiScale::dp(24), UiScale::dp(20),
+                                  UiScale::dp(24), UiScale::dp(20));
+  toolsLayout->setSpacing(UiScale::dp(BlopStyle::sectionGapDp()));
+
+  toolsLayout->addWidget(
+      sectionLabel(QStringLiteral("WERKZEUGLEISTE"), toolsContent));
+
+  // Note toolbar style + scale. Phone bottom-pill hides both.
+  const bool phoneToolbarActiveTools =
+      qobject_cast<AndroidPhoneToolbar *>(m_floatingTools) != nullptr;
+  QLabel *lblToolbarStyle =
+      new QLabel(QStringLiteral("Werkzeugleisten-Layout:"), toolsContent);
+  lblToolbarStyle->setObjectName(QStringLiteral("pageSettingsToolbarLabel"));
+  toolsLayout->addWidget(lblToolbarStyle);
+
+  // Keep combo for Android profile parity / refreshPageSettingsTheme styling,
+  // but hide it on desktop in favor of the segment picker.
+  m_comboToolbarStyle = new QComboBox();
+  m_comboToolbarStyle->addItems(
+      {QStringLiteral("Klassisch"), QStringLiteral("A Labels"),
+       QStringLiteral("B Flach"), QStringLiteral("C Radial"),
+       QStringLiteral("D Vertikal")});
+  m_comboToolbarStyle->setCursor(Qt::PointingHandCursor);
+  m_comboToolbarStyle->hide();
+
+  // Narrow side padding so all segments keep their full labels in the
+  // available column width.
+  const QString toolSegQss =
+      BlopStyle::paperSegmentQss() +
+      QStringLiteral(
+          "QPushButton { padding-left: 4px; padding-right: 4px; }");
+
+#ifndef Q_OS_ANDROID
+  auto *variantRow = new QWidget(toolsContent);
+  variantRow->setObjectName(QStringLiteral("pageSettingsStudioVariantRow"));
+  auto *variantLay = new QHBoxLayout(variantRow);
+  variantLay->setContentsMargins(0, 0, 0, 0);
+  variantLay->setSpacing(UiScale::dp(6));
+  auto *bgVariant = new QButtonGroup(this);
+  bgVariant->setExclusive(true);
+  // Desktop: pick the note toolbar that is actually rendered
+  // (NoteToolbarHost), same options as Settings > Aussehen.
+  const int savedVariant = static_cast<int>(noteToolbarStyle());
+  const QList<QPair<int, QString>> opts = {
+      {0, QStringLiteral("Balken")},
+      {1, QStringLiteral("Floating")},
+      {2, QStringLiteral("Radiant")},
+      {3, QStringLiteral("Wiss.")},
+  };
+  for (const auto &o : opts) {
+    auto *b = new QPushButton(o.second, variantRow);
+    b->setCheckable(true);
+    b->setCursor(Qt::PointingHandCursor);
+    b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
+    b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    b->setMinimumWidth(0);
+    b->setStyleSheet(toolSegQss);
+    bgVariant->addButton(b, o.first);
+    if (o.first == savedVariant)
+      b->setChecked(true);
+    variantLay->addWidget(b);
+  }
+  connect(bgVariant, &QButtonGroup::idClicked, this, [this](int id) {
+    setNoteToolbarStyle(static_cast<NoteToolbarStyle>(id));
+    if (m_noteToolbars) {
+      m_noteToolbars->applyStyle();
+      positionNoteToolbars();
+      syncNoteToolbarUndoState();
+    }
+  });
+  toolsLayout->addWidget(variantRow);
+#else
+  connect(m_comboToolbarStyle, &QComboBox::currentIndexChanged,
+          [this](int index) {
+            ModernToolbar *tb = qobject_cast<ModernToolbar *>(m_floatingTools);
+            if (!tb)
+              return;
+            if (index <= 0) {
+              tb->setStyle(ModernToolbar::Normal);
+              if (m_radialFab)
+                m_radialFab->hide();
+            } else {
+              tb->setStyle(ModernToolbar::Radial);
+              tb->setRadialType(index == 1 ? ModernToolbar::FullCircle
+                                           : ModernToolbar::HalfEdge);
+              if (m_radialFab)
+                m_radialFab->setVisible(true);
+            }
+            positionNoteChrome();
+          });
+  toolsLayout->addWidget(m_comboToolbarStyle);
+#endif
+  if (phoneToolbarActiveTools) {
+    lblToolbarStyle->hide();
+#ifndef Q_OS_ANDROID
+    if (auto *row = toolsContent->findChild<QWidget *>(
+            QStringLiteral("pageSettingsStudioVariantRow")))
+      row->hide();
+#endif
+    if (m_comboToolbarStyle)
+      m_comboToolbarStyle->hide();
+  }
+
+  // Aus/An-Segmentzeile (K/J-Sprache wie der Rest des Sheets).
+  auto makeToggleRow = [&](const QString &label, bool on,
+                           QWidget *parent) -> QPair<QPushButton *, QPushButton *> {
+    QLabel *lbl = new QLabel(label, parent);
+    lbl->setStyleSheet(QStringLiteral(
+        "color: %1; font-size: 11px; background: transparent;")
+                           .arg(BlopStyle::paperInkMuted().name(
+                               QColor::HexRgb)));
+    toolsLayout->addWidget(lbl);
+    auto *row = new QWidget(parent);
+    auto *lay = new QHBoxLayout(row);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(UiScale::dp(6));
+    auto *bOff = new QPushButton(QStringLiteral("Aus"), row);
+    auto *bOn = new QPushButton(QStringLiteral("An"), row);
+    auto *bg = new QButtonGroup(row);
+    bg->setExclusive(true);
+    bg->addButton(bOff, 0);
+    bg->addButton(bOn, 1);
+    for (QPushButton *b : {bOff, bOn}) {
+      b->setCheckable(true);
+      b->setCursor(Qt::PointingHandCursor);
+      b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
+      b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+      b->setMinimumWidth(0);
+      b->setStyleSheet(toolSegQss);
+      lay->addWidget(b);
+    }
+    (on ? bOn : bOff)->setChecked(true);
+    toolsLayout->addWidget(row);
+    return {bOff, bOn};
+  };
+
+  {
+    const auto pair =
+        makeToggleRow(QStringLiteral("MINT-Werkzeuge"),
+                      noteMintToolsVisible(), toolsContent);
+    connect(pair.second, &QPushButton::clicked, this, [this]() {
+      if (m_noteToolbars)
+        m_noteToolbars->setMintToolsVisible(true);
+      else
+        setNoteMintToolsVisible(true);
+    });
+    connect(pair.first, &QPushButton::clicked, this, [this]() {
+      if (m_noteToolbars)
+        m_noteToolbars->setMintToolsVisible(false);
+      else
+        setNoteMintToolsVisible(false);
+    });
+  }
+  {
+    const auto pair =
+        makeToggleRow(QStringLiteral("Eigenschaften-Panel"),
+                      m_toolPropertiesVisible, toolsContent);
+    connect(pair.second, &QPushButton::clicked, this,
+            [this]() { setToolPropertiesVisible(true); });
+    connect(pair.first, &QPushButton::clicked, this,
+            [this]() { setToolPropertiesVisible(false); });
+  }
+
+  // Rest-Einstellungen pro Werkzeug (alles ausser Farbe/Staerke — die
+  // leben im Schnell-Panel der Leisten).
+  const ToolMode toolModes[] = {ToolMode::Pen,        ToolMode::Pencil,
+                                ToolMode::Highlighter, ToolMode::Eraser,
+                                ToolMode::Lasso,       ToolMode::Text,
+                                ToolMode::StickyNote};
+  for (const ToolMode mode : toolModes) {
+    const QVector<NoteToolSettings::Group> groups =
+        NoteToolSettings::overlayGroupsFor(mode);
+    if (groups.isEmpty())
+      continue;
+    toolsLayout->addWidget(sectionLabel(
+        NoteToolSettings::modelFor(mode).title.toUpper(), toolsContent));
+    for (const NoteToolSettings::Group &g : groups) {
+      QLabel *lbl = new QLabel(g.title, toolsContent);
+      lbl->setStyleSheet(QStringLiteral(
+          "color: %1; font-size: 11px; background: transparent;")
+                             .arg(BlopStyle::paperInkMuted().name(
+                                 QColor::HexRgb)));
+      toolsLayout->addWidget(lbl);
+      auto *row = new QWidget(toolsContent);
+      auto *lay = new QHBoxLayout(row);
+      lay->setContentsMargins(0, 0, 0, 0);
+      lay->setSpacing(UiScale::dp(6));
+      auto *bg = new QButtonGroup(row);
+      bg->setExclusive(true);
+      const int sel = NoteToolSettings::selectedIndex(
+          g, ToolManager::instance().configFor(mode));
+      for (int i = 0; i < g.opts.size(); ++i) {
+        auto *b = new QPushButton(g.opts[i].label, row);
+        b->setObjectName(QStringLiteral("toolOpt:%1:%2:%3")
+                             .arg(int(mode))
+                             .arg(g.key)
+                             .arg(i));
+        b->setCheckable(true);
+        b->setCursor(Qt::PointingHandCursor);
+        b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
+        b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        b->setMinimumWidth(0);
+        b->setStyleSheet(toolSegQss);
+        bg->addButton(b, i);
+        if (i == sel)
+          b->setChecked(true);
+        lay->addWidget(b);
+        connect(b, &QPushButton::clicked, this,
+                [mode, g, i]() { NoteToolSettings::apply(mode, g, i); });
+      }
+      toolsLayout->addWidget(row);
+    }
+  }
+
+  toolsLayout->addStretch();
+  toolsScroll->setWidget(toolsContent);
+  toolsLayoutMain->addWidget(toolsScroll);
+  BlopScroll::enableFingerScroll(toolsScroll);
+  settingsStack->addWidget(tabTools);
+
+  // Nach Wechsel der Werkzeug-Optionen (Schnell-Panel, Ringe, …) die
+  // Checked-Zustaende dieses Tabs nachziehen.
+  connect(&ToolManager::instance(), &ToolManager::configChanged, this,
+          [this](const ToolConfig &) { refreshToolOptionButtons(); });
+
+
+  // -------------------------------------------------------------------------
+  // PAGE 2: TAGS & META
   // -------------------------------------------------------------------------
   QWidget *tabTags = new QWidget();
   m_pageSettingsTabTags = tabTags;
@@ -16394,11 +16557,16 @@ void MainWindow::refreshPageSettingsTheme() {
   const QString navQss = BlopStyle::paperSideNavQss();
   if (m_pageSettingsNavOptions)
     m_pageSettingsNavOptions->setStyleSheet(navQss);
+  if (m_pageSettingsNavTools)
+    m_pageSettingsNavTools->setStyleSheet(navQss);
   if (m_pageSettingsNavTags)
     m_pageSettingsNavTags->setStyleSheet(navQss);
 
   if (m_pageSettingsTabOptions)
     m_pageSettingsTabOptions->setStyleSheet(
+        QStringLiteral("background: %1;").arg(surfaceBg));
+  if (m_pageSettingsTabTools)
+    m_pageSettingsTabTools->setStyleSheet(
         QStringLiteral("background: %1;").arg(surfaceBg));
   if (m_pageSettingsTabTags)
     m_pageSettingsTabTags->setStyleSheet(
@@ -16434,8 +16602,12 @@ void MainWindow::refreshPageSettingsTheme() {
   if (m_btnInputTouch) m_btnInputTouch->setStyleSheet(inputBtnQss);
   if (auto *variantRow = m_pageSettingsCard->findChild<QWidget *>(
           QStringLiteral("pageSettingsStudioVariantRow"))) {
+    const QString toolSegQss =
+        segmentBtnQss + QStringLiteral(
+                            "QPushButton { padding-left: 4px;"
+                            " padding-right: 4px; }");
     for (auto *b : variantRow->findChildren<QPushButton *>())
-      b->setStyleSheet(segmentBtnQss);
+      b->setStyleSheet(toolSegQss);
   }
 
   if (m_btnColorWhite && m_btnColorDark) {
@@ -17441,6 +17613,18 @@ void MainWindow::updateSidebarState() {
   syncPhoneShell();
 }
 
+void MainWindow::setToolPropertiesVisible(bool on) {
+  m_toolPropertiesVisible = on;
+  if (m_toolPropertiesPanel) {
+    m_toolPropertiesPanel->setVisible(m_toolPropertiesVisible);
+    if (m_toolPropertiesVisible)
+      m_toolPropertiesPanel->syncFromToolManager();
+  }
+  positionNoteChrome();
+  if (m_toolPropertiesPanel && m_toolPropertiesVisible)
+    m_toolPropertiesPanel->raise();
+}
+
 void MainWindow::setPageSettingsOverlayVisible(bool show) {
   // v3.17.0: route through BlopModal. On Android phones this gives us a
   // proper bottom-sheet (rounded top corners, drag-to-dismiss); on desktop
@@ -17455,6 +17639,7 @@ void MainWindow::setPageSettingsOverlayVisible(bool show) {
       return; // already presented
     syncPageSettingsPanelFromEditor();
     rebuildPageSettingsTags();
+    refreshToolOptionButtons();
     // BlopModal sizes the card; keep a 520dp floor so content does not clip.
     m_pageSettingsCard->setMinimumWidth(UiScale::dp(520));
     m_pageSettingsCard->setMaximumWidth(QWIDGETSIZE_MAX);
@@ -17494,6 +17679,145 @@ void MainWindow::setPageSettingsOverlayVisible(bool show) {
     if (m_pageSettingsModal) {
       m_pageSettingsModal->dismiss();
     }
+  }
+}
+
+void MainWindow::showPageSettingsTab(int index) {
+  if (!m_pageSettingsTabs)
+    return;
+  index = qBound(0, index, m_pageSettingsTabs->count() - 1);
+  setPageSettingsOverlayVisible(true);
+  m_pageSettingsTabs->setCurrentIndex(index);
+  if (m_pageSettingsNavOptions)
+    m_pageSettingsNavOptions->setChecked(index == 0);
+  if (m_pageSettingsNavTools)
+    m_pageSettingsNavTools->setChecked(index == 1);
+  if (m_pageSettingsNavTags)
+    m_pageSettingsNavTags->setChecked(index == 2);
+}
+
+void MainWindow::refreshToolOptionButtons() {
+  // toolOpt:<mode>:<group.key>:<optIndex> — Checked aus der ToolConfig lesen.
+  if (!m_pageSettingsCard)
+    return;
+  const auto buttons = m_pageSettingsCard->findChildren<QAbstractButton *>(
+      QRegularExpression(QStringLiteral("^toolOpt:")));
+  for (QAbstractButton *b : buttons) {
+    const QStringList parts = b->objectName().split(QLatin1Char(':'));
+    if (parts.size() != 4)
+      continue;
+    const ToolMode mode = static_cast<ToolMode>(parts[1].toInt());
+    const QString key = parts[2];
+    const int optIndex = parts[3].toInt();
+    for (const NoteToolSettings::Group &g :
+         NoteToolSettings::modelFor(mode).groups) {
+      if (g.key != key)
+        continue;
+      const int sel = NoteToolSettings::selectedIndex(
+          g, ToolManager::instance().configFor(mode));
+      QSignalBlocker blocker(b);
+      b->setChecked(sel == optIndex);
+      break;
+    }
+  }
+}
+
+void MainWindow::debugSnapshotToolOverlay(const QString &dir) {
+  auto log = [dir](const QString &msg) {
+    QFile f(QDir(dir).filePath(QStringLiteral("tools.log")));
+    if (f.open(QIODevice::Append | QIODevice::Text))
+      f.write((msg + QLatin1Char('\n')).toUtf8());
+  };
+  auto wait = [](int ms) {
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    loop.exec();
+  };
+  log(QStringLiteral("19 overlay-verify"));
+  showPageSettingsTab(1); // Werkzeuge
+  wait(400);
+  if (m_pageSettingsCard)
+    m_pageSettingsCard->grab().save(
+        QDir(dir).filePath(QStringLiteral("t19_overlay_tools.png")));
+
+  auto &mgr = ToolManager::instance();
+  const ToolMode vtools[] = {ToolMode::Pen,        ToolMode::Pencil,
+                             ToolMode::Highlighter, ToolMode::Eraser,
+                             ToolMode::Lasso,       ToolMode::Text,
+                             ToolMode::StickyNote};
+  QHash<int, ToolConfig> savedCfg;
+  for (ToolMode vm : vtools)
+    savedCfg.insert(int(vm), mgr.configFor(vm));
+  int vpass = 0, vfail = 0;
+  const QList<QAbstractButton *> btns =
+      m_pageSettingsCard
+          ? m_pageSettingsCard->findChildren<QAbstractButton *>(
+                QRegularExpression(QStringLiteral("^toolOpt:")))
+          : QList<QAbstractButton *>();
+  for (QAbstractButton *b : btns) {
+    const QStringList parts = b->objectName().split(QLatin1Char(':'));
+    if (parts.size() != 4)
+      continue;
+    const ToolMode mode = static_cast<ToolMode>(parts[1].toInt());
+    const QString key = parts[2];
+    const int opt = parts[3].toInt();
+    b->click();
+    wait(60);
+    bool ok = false;
+    for (const NoteToolSettings::Group &g :
+         NoteToolSettings::modelFor(mode).groups)
+      if (g.key == key) {
+        ok = NoteToolSettings::selectedIndex(g, mgr.configFor(mode)) == opt;
+        break;
+      }
+    if (ok)
+      ++vpass;
+    else {
+      ++vfail;
+      log(QStringLiteral("19 FAIL %1").arg(b->objectName()));
+    }
+  }
+  for (ToolMode vm : vtools) {
+    mgr.configFor(vm) = savedCfg.value(int(vm));
+    if (mgr.activeTool() && mgr.activeToolMode() == vm)
+      mgr.activeTool()->setConfig(savedCfg.value(int(vm)));
+  }
+  refreshToolOptionButtons();
+  log(QStringLiteral("19 overlay-verify done: pass=%1 fail=%2")
+          .arg(vpass)
+          .arg(vfail));
+  setPageSettingsOverlayVisible(false);
+  wait(200);
+
+  // ⋯-Tile anklicken und das NoteToolMenuPopup vermessen.
+  NoteToolbarBase *tb = nullptr;
+  for (NoteToolbarBase *c : findChildren<NoteToolbarBase *>())
+    if (c->isVisible())
+      tb = c;
+  int moreIdx = -1;
+  if (tb)
+    for (int i = 0; i < tb->debugTileCount(); ++i)
+      if (tb->debugTileInfo(i).startsWith(QLatin1String("More "))) {
+        moreIdx = i;
+        break;
+      }
+  if (moreIdx >= 0) {
+    tb->debugClickTile(moreIdx);
+    wait(450);
+  }
+  NoteToolMenuPopup *mp = nullptr;
+  for (QWidget *w : QApplication::topLevelWidgets())
+    if (NoteToolMenuPopup *cand = qobject_cast<NoteToolMenuPopup *>(w))
+      if (cand->isVisible()) {
+        mp = cand;
+        break;
+      }
+  if (mp) {
+    log(QStringLiteral("19 more-popup tiles=%1").arg(mp->debugTileCount()));
+    mp->grab().save(QDir(dir).filePath(QStringLiteral("t19_more_popup.png")));
+    mp->closePopup();
+  } else {
+    log(QStringLiteral("19 more-popup MISSING (tileIdx=%1)").arg(moreIdx));
   }
 }
 

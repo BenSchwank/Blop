@@ -148,6 +148,10 @@ qt_add_executable(Blop
     src/ui/notetoolbars.cpp
     src/ui/notetoolsettings.cpp
     src/ui/notetoolsettings.h
+    src/ui/lucideicons.cpp
+    src/ui/lucideicons.h
+    src/ui/notetoolmenu.cpp
+    src/ui/notetoolmenu.h
     src/ui/notesettingspopup.cpp
     src/ui/notesettingspopup.h
     src/ui/penstudiopopover.cpp
@@ -406,6 +410,21 @@ target_link_libraries(Blop PRIVATE
     Qt6::Multimedia
     Qt6::MultimediaWidgets
 )
+
+
+# lucide_check: dev-only pixel diff of our SVG-subset renderer vs QSvgRenderer.
+# EXCLUDE_FROM_ALL; Qt6::Svg is NEVER linked into Blop.
+find_package(Qt6 OPTIONAL_COMPONENTS Svg)
+if(TARGET Qt6::Svg)
+    add_executable(lucide_check EXCLUDE_FROM_ALL
+        tests/lucide_check.cpp
+        src/ui/lucideicons.cpp
+    )
+    target_include_directories(lucide_check PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/ui"
+    )
+    target_link_libraries(lucide_check PRIVATE Qt6::Gui Qt6::Svg)
+endif()
 
 
 # Export BLOP_VERSION_STR for runtime usage in mainwindow.cpp

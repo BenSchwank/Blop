@@ -2,12 +2,12 @@
 
 #include "ToolSettings.h"
 #include "blop_dialogs.h"
-#include "blop_inwindow_menu.h"
 #include "blop_theme.h"
 #include "blopstyle.h"
 #include "moderntoolbar.h"
 #include "notechrome.h"
 #include "notesettingspopup.h"
+#include "notetoolmenu.h"
 #include "notetoolsettings.h"
 #include "shapescatalogpopover.h"
 #include "tools/RulerTool.h"
@@ -261,7 +261,7 @@ namespace {
 ToolMode displayConfigMode() {
   auto &mgr = ToolManager::instance();
   const ToolMode mode = mgr.activeToolMode();
-  if (NoteToolSettings::modelFor(mode).empty)
+  if (NoteToolSettings::quickModelFor(mode).empty)
     return ToolMode::Pen;
   return mode;
 }
@@ -269,7 +269,7 @@ ToolMode displayConfigMode() {
 /// Bis zu 5 Farben der Farbgruppe des aktiven Werkzeugs (Fallback Stift).
 QVector<QColor> displayPalette() {
   const NoteToolSettings::Model m =
-      NoteToolSettings::modelFor(displayConfigMode());
+      NoteToolSettings::quickModelFor(displayConfigMode());
   QVector<QColor> pal;
   for (const NoteToolSettings::Group &g : m.groups) {
     if (g.key != QLatin1String("color"))
@@ -482,7 +482,7 @@ void NoteToolbarBase::activate(int index) {
   case NoteToolTile::Tool:
     if (tileActive(t)) {
       // Zweiter Klick aufs aktive Werkzeug: kontextabhaengige Einstellungen.
-      if (!NoteToolSettings::modelFor(t.mode).empty) {
+      if (!NoteToolSettings::quickModelFor(t.mode).empty) {
         const QPointF c = t.path.isEmpty() ? t.rect.center() : t.iconCenter;
         emit settingsPopupRequested(mapToGlobal(c.toPoint()));
         break;
@@ -498,7 +498,7 @@ void NoteToolbarBase::activate(int index) {
   case NoteToolTile::Width: {
     // Groessen-Chip: kontext-Einstellungen des aktiven Werkzeugs oeffnen.
     const QPointF c = t.path.isEmpty() ? t.rect.center() : t.iconCenter;
-    emit settingsPopupRequested(mapToGlobal(c.toPoint()));
+    openToolSettings(mapToGlobal(c.toPoint()));
     break;
   }
   case NoteToolTile::Swatch: {
@@ -506,10 +506,10 @@ void NoteToolbarBase::activate(int index) {
     // Farbgruppe hat, sonst in den Stift.
     auto &mgr = ToolManager::instance();
     ToolMode mode = mgr.activeToolMode();
-    if (NoteToolSettings::modelFor(mode).empty ||
+    if (NoteToolSettings::quickModelFor(mode).empty ||
         mode == ToolMode::Hand || mode == ToolMode::Image)
       mode = ToolMode::Pen;
-    const NoteToolSettings::Model m = NoteToolSettings::modelFor(mode);
+    const NoteToolSettings::Model m = NoteToolSettings::quickModelFor(mode);
     bool applied = false;
     for (const NoteToolSettings::Group &g : m.groups) {
       if (g.key != QLatin1String("color"))
@@ -551,7 +551,7 @@ void NoteToolbarBase::activate(int index) {
   case NoteToolTile::Color: {
     // Farb-Puck: oeffnet die kontext-Einstellungen (Farbauswahl des Werkzeugs).
     const QPointF c = t.path.isEmpty() ? t.rect.center() : t.iconCenter;
-    emit settingsPopupRequested(mapToGlobal(c.toPoint()));
+    openToolSettings(mapToGlobal(c.toPoint()));
     break;
   }
   case NoteToolTile::Wheel:
@@ -559,7 +559,7 @@ void NoteToolbarBase::activate(int index) {
   case NoteToolTile::Options: {
     // Zahnrad = kontext-Einstellungen des aktiven Werkzeugs.
     const QPointF c = t.path.isEmpty() ? t.rect.center() : t.iconCenter;
-    emit settingsPopupRequested(mapToGlobal(c.toPoint()));
+    openToolSettings(mapToGlobal(c.toPoint()));
     break;
   }
   case NoteToolTile::Center:
@@ -567,6 +567,16 @@ void NoteToolbarBase::activate(int index) {
     break;
   }
   update();
+}
+
+void NoteToolbarBase::openToolSettings(const QPoint &globalPos) {
+  // Werkzeuge ohne Schnell-Modell (kein Farbe/Staerke) springen direkt in
+  // den Werkzeuge-Tab des "Seite & Notiz"-Overlays.
+  if (NoteToolSettings::quickModelFor(
+          ToolManager::instance().activeToolMode()).empty)
+    emit toolSettingsOverlayRequested();
+  else
+    emit settingsPopupRequested(globalPos);
 }
 
 void NoteToolbarBase::paintGlyphAt(QPainter &p, const QString &icon,
@@ -627,7 +637,7 @@ void NoteToolbarBase::paintTileContent(QPainter &p, const NoteToolTile &t,
     col = t.tint;
   if ((t.action == NoteToolTile::Undo && !m_canUndo) ||
       (t.action == NoteToolTile::Redo && !m_canRedo))
-    col.setAlpha(40); // overdrawn 5x in paintGlyphAt -> reads as ~35 %
+    col.setAlpha(95); // glyphs draw in a single pass now
   paintGlyphAt(p, t.icon, c, t.iconSize, col);
 }
 
@@ -928,7 +938,7 @@ void NoteFloatToolbar::activateOverflowTool(ToolMode mode, int shapeKind) {
     showShapesPopover(anchor);
   else if (mode == ToolMode::Ruler)
     showMeasurePopover(anchor);
-  else if (!NoteToolSettings::modelFor(mode).empty)
+  else if (!NoteToolSettings::quickModelFor(mode).empty)
     emit settingsPopupRequested(anchor);
 }
 
@@ -1224,7 +1234,7 @@ void NoteFloatToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index) 
     QColor glyph = active ? QColor(255, 255, 255) : idleGlyph();
     if ((t.action == NoteToolTile::Undo && !m_canUndo) ||
         (t.action == NoteToolTile::Redo && !m_canRedo))
-      glyph.setAlpha(40);
+      glyph.setAlpha(95);
     paintTileContent(p, t, glyph);
     p.restore();
     return;
@@ -1239,7 +1249,7 @@ void NoteFloatToolbar::mousePressEvent(QMouseEvent *event) {
     const NoteToolTile &t = m_tiles[idx];
     if (t.action == NoteToolTile::Width) {
       // Der Groessen-Chip oeffnet das Kontext-Panel des aktiven Werkzeugs.
-      emit settingsPopupRequested(
+      openToolSettings(
           mapToGlobal(QPoint(t.rect.center().x(), height())));
       event->accept();
       return;
@@ -1265,136 +1275,6 @@ void NoteFloatToolbar::mousePressEvent(QMouseEvent *event) {
   NoteToolbarBase::mousePressEvent(event);
 }
 
-void NoteFloatToolbar::showEraserPopover(const QPoint &globalAnchor) {
-  QWidget *host = parentWidget() ? parentWidget() : window();
-  auto *pop = new QFrame(host, Qt::Popup | Qt::FramelessWindowHint |
-                                   Qt::NoDropShadowWindowHint);
-  pop->setAttribute(Qt::WA_DeleteOnClose);
-  NoteChrome::prepareStudioPopup(pop, QStringLiteral("StudioEraserPopover"));
-  pop->setFixedWidth(UiScale::dp(300));
-  auto *lay = new QVBoxLayout(pop);
-  lay->setContentsMargins(16, 16, 16, 16);
-  lay->setSpacing(10);
-  // Aufbau wie das Kuli-Menue: Abschnitts-Label, Karten, Regler mit Wert.
-  lay->addWidget(new QLabel(QStringLiteral("Modus"), pop));
-  auto *stroke = new QPushButton(QStringLiteral("Ganzer Strich"), pop);
-  auto *pixel = new QPushButton(QStringLiteral("Pixelgenau"), pop);
-  stroke->setToolTip(QStringLiteral("Löscht das berührte Objekt komplett"));
-  pixel->setToolTip(QStringLiteral("Radiert nur unter dem Radierer"));
-  auto *grp = new QButtonGroup(pop);
-  grp->setExclusive(true);
-  auto *modeRow = new QHBoxLayout;
-  modeRow->setSpacing(6);
-  for (QPushButton *b : {stroke, pixel}) {
-    b->setCheckable(true);
-    b->setCursor(Qt::PointingHandCursor);
-    b->setFocusPolicy(Qt::NoFocus);
-    b->setFixedHeight(UiScale::dp(32));
-    grp->addButton(b);
-    modeRow->addWidget(b, 1);
-  }
-  lay->addLayout(modeRow);
-  const ToolConfig cfg = ToolManager::instance().configFor(ToolMode::Eraser);
-  stroke->setChecked(cfg.eraserMode == EraserMode::Object);
-  pixel->setChecked(cfg.eraserMode != EraserMode::Object);
-  lay->addWidget(new QLabel(QStringLiteral("Größe"), pop));
-  auto *sizeRow = new QHBoxLayout;
-  auto *slider = new QSlider(Qt::Horizontal, pop);
-  slider->setRange(1, 40);
-  slider->setValue(qBound(1, cfg.penWidth, 40));
-  slider->setFocusPolicy(Qt::NoFocus);
-  auto *sizeVal = new QLabel(QStringLiteral("%1 px").arg(slider->value()), pop);
-  sizeVal->setObjectName(QStringLiteral("StudioValue"));
-  sizeVal->setFixedWidth(48);
-  sizeVal->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-  sizeRow->addWidget(slider, 1);
-  sizeRow->addWidget(sizeVal);
-  lay->addLayout(sizeRow);
-  connect(slider, &QSlider::valueChanged, sizeVal, [sizeVal](int v) {
-    sizeVal->setText(QStringLiteral("%1 px").arg(v));
-  });
-  auto *keepHl = new QCheckBox(QStringLiteral("Nur Textmarker löschen"), pop);
-  keepHl->setChecked(cfg.eraserKeepInk);
-  lay->addWidget(keepHl);
-  connect(keepHl, &QCheckBox::toggled, pop, [](bool on) {
-    auto &mgr = ToolManager::instance();
-    ToolConfig c = mgr.configFor(ToolMode::Eraser);
-    c.eraserKeepInk = on;
-    mgr.configFor(ToolMode::Eraser) = c;
-    if (mgr.activeTool() && mgr.activeToolMode() == ToolMode::Eraser)
-      mgr.activeTool()->setConfig(c);
-  });
-  auto *clearBtn = new QPushButton(QStringLiteral("Aktuelle Seite leeren"), pop);
-  clearBtn->setStyleSheet(NoteChrome::studioDangerButtonStyle());
-  clearBtn->setCursor(Qt::PointingHandCursor);
-  clearBtn->setFocusPolicy(Qt::NoFocus);
-  lay->addWidget(clearBtn);
-
-  auto applyMode = [](EraserMode mode) {
-    auto &mgr = ToolManager::instance();
-    ToolConfig c = mgr.configFor(ToolMode::Eraser);
-    c.eraserMode = mode;
-    mgr.configFor(ToolMode::Eraser) = c;
-    mgr.selectTool(ToolMode::Eraser);
-    if (mgr.activeTool())
-      mgr.activeTool()->setConfig(c);
-  };
-  connect(stroke, &QPushButton::toggled, pop, [applyMode](bool on) {
-    if (on)
-      applyMode(EraserMode::Object);
-  });
-  connect(pixel, &QPushButton::toggled, pop, [applyMode](bool on) {
-    if (on)
-      applyMode(EraserMode::Pixel);
-  });
-  connect(slider, &QSlider::valueChanged, pop, [](int v) {
-    noteApplyPenWidth(v);
-    auto &mgr = ToolManager::instance();
-    ToolConfig c = mgr.configFor(ToolMode::Eraser);
-    c.penWidth = v;
-    mgr.configFor(ToolMode::Eraser) = c;
-    if (mgr.activeTool() && mgr.activeToolMode() == ToolMode::Eraser)
-      mgr.activeTool()->setConfig(c);
-  });
-  connect(clearBtn, &QPushButton::clicked, pop, [pop]() {
-    if (!BlopDialogs::confirm(pop, QStringLiteral("Seite leeren"),
-                              QStringLiteral("Alles auf dieser Seite löschen?"),
-                              QStringLiteral("Löschen"),
-                              QStringLiteral("Abbrechen")))
-      return;
-    QGraphicsView *view = nullptr;
-    if (QWidget *fw = QApplication::focusWidget()) {
-      view = qobject_cast<QGraphicsView *>(fw);
-      if (!view)
-        view = fw->findChild<QGraphicsView *>();
-      if (!view)
-        if (QWidget *win = fw->window())
-          view = win->findChild<QGraphicsView *>();
-    }
-    if (!view) {
-      for (QWidget *tl : QApplication::topLevelWidgets()) {
-        view = tl->findChild<QGraphicsView *>();
-        if (view)
-          break;
-      }
-    }
-    if (view && view->scene()) {
-      const QList<QGraphicsItem *> items = view->scene()->items();
-      for (QGraphicsItem *item : items) {
-        if (dynamic_cast<QGraphicsPathItem *>(item)) {
-          view->scene()->removeItem(item);
-          delete item;
-        }
-      }
-      view->viewport()->update();
-    }
-    pop->close();
-  });
-
-  pop->adjustSize();
-  NoteChrome::clampPopupToHost(pop, globalAnchor + QPoint(0, 6), host);
-  pop->show();
-}
 
 void NoteFloatToolbar::showShapesPopover(const QPoint &globalAnchor) {
   QWidget *host = parentWidget() ? parentWidget() : window();
@@ -1694,17 +1574,35 @@ void NoteRadiantToolbar::activate(int index) {
   if (t.ring > 0) {
     // shapeKind = Gruppen-Index, value = Options-Index im Kontext-Modell.
     const ToolMode mode = ringTargetMode();
-    const NoteToolSettings::Model m = NoteToolSettings::modelFor(mode);
+    const NoteToolSettings::Model m = NoteToolSettings::quickModelFor(mode);
     if (t.shapeKind >= 0 && t.shapeKind < m.groups.size())
       NoteToolSettings::apply(mode, m.groups[t.shapeKind], t.value);
     update();
     return;
   }
-  const bool hasModel = !NoteToolSettings::modelFor(t.mode).empty;
+  const bool hasModel = !NoteToolSettings::quickModelFor(t.mode).empty;
+  const bool activeQuickEmpty = t.action == NoteToolTile::Tool &&
+                                tileActive(t) &&
+                                NoteToolSettings::quickModelFor(
+                                    ToolManager::instance().activeToolMode())
+                                    .empty;
   // Width chip, die Mitte oder ein erneuter Tipp aufs aktive Werkzeug
   // oeffnet die Einstellungsringe — aber nur, wenn das Werkzeug welche hat.
-  if (t.action == NoteToolTile::Width || t.action == NoteToolTile::Center ||
-      (t.action == NoteToolTile::Tool && hasModel && tileActive(t))) {
+  // Ohne Schnell-Modell geht es ins "Seite & Notiz"-Overlay.
+  if (t.action == NoteToolTile::Width || t.action == NoteToolTile::Center) {
+    if (NoteToolSettings::quickModelFor(
+            ToolManager::instance().activeToolMode()).empty) {
+      emit toolSettingsOverlayRequested();
+      return;
+    }
+    setSettingsOpen(!m_settingsOpen);
+    return;
+  }
+  if (t.action == NoteToolTile::Tool && tileActive(t) && activeQuickEmpty) {
+    // Zweiter Tipp aufs aktive Werkzeug ohne Schnell-Modell: nichts extra.
+    return;
+  }
+  if (t.action == NoteToolTile::Tool && hasModel && tileActive(t)) {
     setSettingsOpen(!m_settingsOpen);
     return;
   }
@@ -1779,7 +1677,7 @@ void NoteRadiantToolbar::rebuildTiles() {
   // beim Marker, Notiz-Farben beim Sticky usw.), sonst der Stift-Palette.
   {
     const NoteToolSettings::Model dm =
-        NoteToolSettings::modelFor(ringTargetMode());
+        NoteToolSettings::quickModelFor(ringTargetMode());
     QVector<QColor> pal;
     for (const NoteToolSettings::Group &g : dm.groups) {
       if (g.key == QLatin1String("color")) {
@@ -1807,7 +1705,7 @@ void NoteRadiantToolbar::rebuildTiles() {
   // waehrend der Schluss-Animation bestehen, damit sie mitfaden.
   if (m_settingsOpen || m_ringProgress > 0.01) {
     const NoteToolSettings::Model m =
-        NoteToolSettings::modelFor(ringTargetMode());
+        NoteToolSettings::quickModelFor(ringTargetMode());
     const int nRings = qMin(kMaxRings, m.groups.size());
     for (int gi = 0; gi < nRings; ++gi) {
       const NoteToolSettings::Group &grp = m.groups[gi];
@@ -1986,7 +1884,7 @@ void NoteRadiantToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index
     p.setOpacity(qBound(0.0, k, 1.0));
     // Kontext-Modell: Gruppe/Option des Tiles.
     const ToolMode mode = ringTargetMode();
-    const NoteToolSettings::Model model = NoteToolSettings::modelFor(mode);
+    const NoteToolSettings::Model model = NoteToolSettings::quickModelFor(mode);
     if (t.shapeKind < 0 || t.shapeKind >= model.groups.size()) {
       p.restore();
       return;
@@ -2346,14 +2244,16 @@ NoteToolbarHost::NoteToolbarHost(QWidget *surface)
     connect(tb, &NoteToolbarBase::penStudioRequested, this,
             &NoteToolbarHost::penStudioRequested);
     connect(tb, &NoteToolbarBase::moreRequested, this,
-            [this](const QPoint &g) { showStyleMenu(g); });
+            [this](const QPoint &g) { showToolMenu(g); });
+    connect(tb, &NoteToolbarBase::toolSettingsOverlayRequested, this,
+            &NoteToolbarHost::toolSettingsOverlayRequested);
     connect(tb, &NoteToolbarBase::settingsPopupRequested, this,
             [this](const QPoint &g) {
               if (!m_settingsPopup)
                 return;
               auto &mgr = ToolManager::instance();
               ToolMode mode = mgr.activeToolMode();
-              if (NoteToolSettings::modelFor(mode).empty)
+              if (NoteToolSettings::quickModelFor(mode).empty)
                 mode = ToolMode::Pen;
               if (m_settingsPopup->open() && m_settingsPopup->mode() == mode) {
                 m_settingsPopup->closePopup();
@@ -2367,18 +2267,39 @@ NoteToolbarHost::NoteToolbarHost(QWidget *surface)
           [this]() {
             if (!m_settingsPopup)
               return;
-            const ToolMode mode = m_settingsPopup->mode();
-            const QPoint anchor = m_settingsPopup->pos();
             m_settingsPopup->closePopup();
-            if (mode == ToolMode::Eraser && m_float)
-              m_float->showEraserPopover(anchor);
-            else
-              emit penStudioRequested();
+            emit penStudioRequested();
           });
+  connect(m_settingsPopup, &NoteSettingsPopup::settingsOverlayRequested, this,
+          [this]() {
+            if (m_settingsPopup)
+              m_settingsPopup->closePopup();
+            emit toolSettingsOverlayRequested();
+          });
+  m_toolMenu = new NoteToolMenuPopup(surface);
+  connect(m_toolMenu, &NoteToolMenuPopup::toolActivated, this,
+          [this](ToolMode mode, int shapeKind) {
+            if (m_float && m_float->isVisible())
+              m_float->activateOverflowTool(mode, shapeKind);
+            else
+              noteActivateTool(mode, shapeKind);
+          });
+  connect(m_toolMenu, &NoteToolMenuPopup::settingsOverlayRequested, this,
+          &NoteToolbarHost::toolSettingsOverlayRequested);
   m_chip->hide();
 }
 
 QWidget *NoteToolbarHost::settingsPopup() const { return m_settingsPopup; }
+
+QWidget *NoteToolbarHost::toolMenuPopup() const { return m_toolMenu; }
+
+void NoteToolbarHost::setMintToolsVisible(bool on) {
+  setNoteMintToolsVisible(on);
+  if (m_float)
+    m_float->refreshTiles();
+  applyStyle();
+  emit styleChanged();
+}
 
 NoteToolbarStyle NoteToolbarHost::style() const { return noteToolbarStyle(); }
 
@@ -2464,72 +2385,15 @@ bool NoteToolbarHost::studioOpensBelow() const {
   return m_float && m_float->isVisible();
 }
 
-void NoteToolbarHost::showStyleMenu(const QPoint &globalPos) {
+void NoteToolbarHost::showToolMenu(const QPoint &globalPos) {
   QWidget *anchor = activeWidget();
-  if (!anchor)
+  if (!anchor || !m_toolMenu)
     return;
   if (m_float)
     m_float->wakeChrome();
-  const NoteToolbarStyle cur = noteToolbarStyle();
-  QList<BlopInWindowMenu::Item> items;
-
-  // Overflow tools (kept off the idle float pill).
-  auto addTool = [&](const QString &label, ToolMode mode, int shape = -1) {
-    BlopInWindowMenu::Item it;
-    const bool on = ToolManager::instance().activeToolMode() == mode;
-    it.label = (on ? QStringLiteral("●  ") : QStringLiteral("○  ")) + label;
-    it.handler = [this, mode, shape]() {
-      if (m_float && m_float->isVisible())
-        m_float->activateOverflowTool(mode, shape);
-      else
-        noteActivateTool(mode, shape);
-    };
-    items.append(it);
-  };
-  addTool(QStringLiteral("Formen"), ToolMode::Shape,
-          static_cast<int>(ShapeToolKind::Line));
-  addTool(QStringLiteral("Text"), ToolMode::Text);
-  addTool(QStringLiteral("Lineal / Messen"), ToolMode::Ruler);
-  addTool(QStringLiteral("Laser"), ToolMode::Laser);
-  if (noteMintToolsVisible())
-    addTool(QStringLiteral("Formel"), ToolMode::Formula);
-  BlopInWindowMenu::Item sepTools;
-  sepTools.separator = true;
-  items.append(sepTools);
-
-  auto add = [&](NoteToolbarStyle st) {
-    BlopInWindowMenu::Item it;
-    it.label = (st == cur ? QStringLiteral("●  ") : QStringLiteral("○  ")) +
-               noteToolbarStyleLabel(st);
-    it.handler = [this, st]() {
-      setNoteToolbarStyle(st);
-      applyStyle();
-      emit styleChanged();
-    };
-    items.append(it);
-  };
-  add(NoteToolbarStyle::Bar);
-  add(NoteToolbarStyle::Floating);
-  add(NoteToolbarStyle::Radiant);
-  add(NoteToolbarStyle::Science);
-  BlopInWindowMenu::Item sep;
-  sep.separator = true;
-  items.append(sep);
-  const bool mintOn = noteMintToolsVisible();
-  BlopInWindowMenu::Item mint;
-  mint.label = (mintOn ? QStringLiteral("●  ") : QStringLiteral("○  ")) +
-               QStringLiteral("MINT-Werkzeuge anzeigen");
-  mint.handler = [this]() {
-    setNoteMintToolsVisible(!noteMintToolsVisible());
-    if (m_float)
-      m_float->refreshTiles();
-    applyStyle();
-    emit styleChanged();
-  };
-  items.append(mint);
-  BlopInWindowMenu::Item opts;
-  opts.label = QStringLiteral("Werkzeugoptionen");
-  opts.handler = [this]() { emit toolOptionsRequested(); };
-  items.append(opts);
-  BlopInWindowMenu::show(anchor, globalPos, items);
+  if (m_toolMenu->open()) {
+    m_toolMenu->closePopup();
+    return;
+  }
+  m_toolMenu->openFor(globalPos);
 }
