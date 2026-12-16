@@ -2731,11 +2731,16 @@ MainWindow::MainWindow(QWidget *parent)
 
   // First-run wizard before reopening the last note (modal, blocks). The flag
   // is set up-front so the deferred startup tasks below wait for the wizard.
-  m_onboardingOpen =
-      !QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
-           .value(QStringLiteral("ui/onboardingDone"), false)
-           .toBool();
-  QTimer::singleShot(0, this, [this]() { showOnboardingWizard(false); });
+  // Snapshot/smoke must see the canvas — never park on Willkommen.
+  if (qEnvironmentVariableIsSet("BLOP_UI_SNAPSHOT")) {
+    m_onboardingOpen = false;
+  } else {
+    m_onboardingOpen =
+        !QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+             .value(QStringLiteral("ui/onboardingDone"), false)
+             .toBool();
+    QTimer::singleShot(0, this, [this]() { showOnboardingWizard(false); });
+  }
 
   // Optional: reopen last note after UI is ready.
   QTimer::singleShot(0, this, [this]() {
@@ -2784,10 +2789,22 @@ MainWindow::MainWindow(QWidget *parent)
         log(QStringLiteral("view=%1 tries=%2").arg(v != nullptr).arg(*tries));
         if (v) {
           QTimer::singleShot(1200, v, [v, dir, log]() {
-            v->debugSnapshotTools(dir);
-            v->debugSnapshotPagesBar(dir);
-            log(QStringLiteral("snapshot done"));
-            QTimer::singleShot(300, qApp, &QCoreApplication::quit);
+            if (qEnvironmentVariableIsSet("BLOP_UI_SNAPSHOT_GRAPH")) {
+              if (QWidget *w = v->window()) {
+                w->show();
+                w->raise();
+                w->activateWindow();
+              }
+              v->debugSnapshotGraphRootsSlow(dir);
+              log(QStringLiteral("graph roots slow done"));
+              // Extra Pause, damit man den Endzustand noch sieht.
+              QTimer::singleShot(4000, qApp, &QCoreApplication::quit);
+            } else {
+              v->debugSnapshotTools(dir);
+              v->debugSnapshotPagesBar(dir);
+              log(QStringLiteral("snapshot done"));
+              QTimer::singleShot(300, qApp, &QCoreApplication::quit);
+            }
           });
         } else {
           QTimer::singleShot(300, qApp, &QCoreApplication::quit);

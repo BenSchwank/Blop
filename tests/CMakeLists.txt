@@ -34,6 +34,8 @@ if(Qt6Widgets_FOUND)
       "${CMAKE_SOURCE_DIR}/tools/math/NumericAnalysis.cpp"
       "${CMAKE_SOURCE_DIR}/tools/math/MathEvaluator.cpp"
       "${CMAKE_SOURCE_DIR}/tools/math/LatexToBlopConverter.cpp"
+      "${CMAKE_SOURCE_DIR}/tools/math/MathInkRecognizer.cpp"
+      "${CMAKE_SOURCE_DIR}/tools/math/MathInkRecognitionService.cpp"
       "${CMAKE_SOURCE_DIR}/src/core/UIStyles.cpp"
       "${CMAKE_SOURCE_DIR}/src/ui/blop_theme.cpp"
       "${CMAKE_SOURCE_DIR}/src/ui/blopstyle.cpp"
@@ -52,6 +54,7 @@ if(Qt6Widgets_FOUND)
       "${CMAKE_SOURCE_DIR}/tools/ToolManager.h"
       "${CMAKE_SOURCE_DIR}/tools/GraphCanvasItem.h"
       "${CMAKE_SOURCE_DIR}/tools/GraphFormulaZone.h"
+      "${CMAKE_SOURCE_DIR}/tools/math/MathInkRecognitionService.h"
   )
   set_target_properties(blop_tool_tests PROPERTIES AUTOMOC ON WIN32_EXECUTABLE OFF)
   target_include_directories(blop_tool_tests PRIVATE

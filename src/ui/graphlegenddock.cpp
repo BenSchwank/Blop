@@ -89,7 +89,7 @@ GraphLegendDock::GraphLegendDock(QWidget *parent) : QWidget(parent) {
 
     m_btnAddFunction = new QPushButton(QStringLiteral("+ Funktion"), m_footer);
     m_btnAddFunction->setObjectName(QStringLiteral("GraphLegendPrimary"));
-    m_btnAddFunction->setToolTip(QStringLiteral("Auf die Linie schreiben"));
+    m_btnAddFunction->setToolTip(QStringLiteral("Funktion hinzufuegen (tippen oder zeichnen)"));
     m_btnAddFunction->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     footerLay->addWidget(m_btnAddFunction);
 
@@ -169,10 +169,14 @@ void GraphLegendDock::clearRowLayouts() {
         for (QAbstractButton *b : oldBtns)
             m_fnGroup->removeButton(b);
     }
+    // Immediate delete — deleteLater left empty-state labels stacked on new chips.
     QLayoutItem *child = nullptr;
     while ((child = m_rowLayout->takeAt(0)) != nullptr) {
-        if (child->widget())
-            child->widget()->deleteLater();
+        if (QWidget *w = child->widget()) {
+            w->hide();
+            w->setParent(nullptr);
+            delete w;
+        }
         delete child;
     }
 }
@@ -246,22 +250,41 @@ void GraphLegendDock::bind(GraphCanvasItem *item) {
     const auto &d = item->data();
     m_selectedIdx = d.selectedFunction;
 
+    const int previewIdx = item->livePreviewIndex();
+    int visibleRows = 0;
     {
         const QSignalBlocker blocker(m_fnGroup);
-        for (int i = 0; i < d.functions.size(); ++i)
-            addFunctionRow(i, d.functions[i].expression, i == d.selectedFunction, d.functions[i].color);
-        if (m_selectedIdx >= 0 && m_selectedIdx < d.functions.size()) {
+        for (int i = 0; i < d.functions.size(); ++i) {
+            // Live-preview is transient — never list it as a committed chip.
+            if (i == previewIdx)
+                continue;
+            addFunctionRow(i, d.functions[i].expression, i == d.selectedFunction,
+                           d.functions[i].color);
+            ++visibleRows;
+        }
+        if (m_selectedIdx >= 0 && m_selectedIdx != previewIdx &&
+            m_selectedIdx < d.functions.size()) {
             if (auto *b = m_fnGroup->button(m_selectedIdx))
                 b->setChecked(true);
-        } else if (!d.functions.isEmpty()) {
-            if (auto *b = m_fnGroup->button(0))
-                b->setChecked(true);
+        } else if (visibleRows > 0) {
+            // Prefer first non-preview button.
+            for (QAbstractButton *b : m_fnGroup->buttons()) {
+                if (b) {
+                    b->setChecked(true);
+                    break;
+                }
+            }
         }
     }
 
-    if (d.functions.isEmpty()) {
-        auto *empty = new QLabel(QStringLiteral("Auf die Linie schreiben"), m_listInset);
-        empty->setStyleSheet(QStringLiteral("QLabel { color: %1; font-style: italic; font-size: 11px; padding: 6px 4px; }")
+    if (visibleRows == 0) {
+        auto *empty = new QLabel(QStringLiteral("Noch keine Funktion — mit + hinzufuegen"),
+                                 m_listInset);
+        empty->setObjectName(QStringLiteral("GraphLegendEmpty"));
+        empty->setWordWrap(true);
+        empty->setStyleSheet(QStringLiteral(
+                                 "QLabel { color: %1; font-style: italic; font-size: 11px; "
+                                 "padding: 6px 4px; background: transparent; border: none; }")
                                  .arg(NoteChrome::textSecondary().name(QColor::HexRgb)));
         m_rowLayout->addWidget(empty);
     }

@@ -1,4 +1,5 @@
 #include "GraphCanvasItem.h"
+#include "notechrome.h"
 #include "uiscale.h"
 #include "math/MathEvaluator.h"
 #include "math/MathExpressionParser.h"
@@ -335,6 +336,15 @@ void GraphCanvasItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidge
             src = NumericAnalysis::substituteParam(src, f.paramName, f.paramValue);
         return MathExpressionParser::parseFunctionExpression(src);
     };
+    // Plotted y(x): for Ableitungskurven that is f', not the stored source f.
+    auto asCurveExpr = [](const GraphFunction &f, const ParsedExpression &expr) -> ParsedExpression {
+        if (!f.isDerivativeCurve)
+            return expr;
+        ParsedExpression curve;
+        curve.ok = true;
+        curve.fn = [expr](double x) { return NumericAnalysis::derivativeCentral(expr, x); };
+        return curve;
+    };
 
     for (int i = 0; i < m_data.functions.size(); ++i) {
         const auto& f = m_data.functions[i];
@@ -343,15 +353,15 @@ void GraphCanvasItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidge
         const ParsedExpression expr = resolveExpr(f);
         if (!expr.ok)
             continue;
-        const bool isActiveFn = (i == m_data.selectedFunction);
+        const ParsedExpression curve = asCurveExpr(f, expr);
+        const bool isPreview = (i == m_livePreviewIndex);
+        const bool isActiveFn = (i == m_data.selectedFunction) && !isPreview;
         QPainterPath path;
         bool started = false;
         constexpr int N = 260;
         for (int k = 0; k <= N; ++k) {
             const double x = m_data.xMin + (m_data.xMax - m_data.xMin) * (static_cast<double>(k) / N);
-            const double y = f.isDerivativeCurve
-                ? NumericAnalysis::derivativeCentral(expr, x)
-                : MathEvaluator::evalAt(expr, x);
+            const double y = MathEvaluator::evalAt(curve, x);
             if (!qIsFinite(y)) {
                 started = false;
                 continue;
@@ -366,7 +376,12 @@ void GraphCanvasItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidge
             p->setPen(QPen(glow, 7.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             p->drawPath(path);
         }
-        p->setPen(QPen(f.color, isActiveFn ? 3.4 : 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        QColor stroke = f.color;
+        if (isPreview && stroke.alpha() > 160)
+            stroke.setAlpha(160);
+        const qreal width = isPreview ? 1.7 : (isActiveFn ? 3.4 : 1.35);
+        const Qt::PenStyle style = isPreview ? Qt::DashLine : Qt::SolidLine;
+        p->setPen(QPen(stroke, width, style, Qt::RoundCap, Qt::RoundJoin));
         p->drawPath(path);
 
         if (f.showIntegral && !f.isDerivativeCurve) {
@@ -409,7 +424,10 @@ void GraphCanvasItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidge
             bool dStarted = false;
             for (int k = 0; k <= N; ++k) {
                 const double x = m_data.xMin + (m_data.xMax - m_data.xMin) * (static_cast<double>(k) / N);
-                const double y = NumericAnalysis::derivativeCentral(expr, x);
+                // Overlay of the curve's derivative: f' for normal, f'' for Ableitungskurve.
+                const double y = f.isDerivativeCurve
+                    ? NumericAnalysis::secondDerivativeCentral(expr, x)
+                    : NumericAnalysis::derivativeCentral(expr, x);
                 if (!qIsFinite(y)) {
                     dStarted = false;
                     continue;
@@ -421,7 +439,8 @@ void GraphCanvasItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidge
             p->drawPath(dPath);
         }
 
-        if (f.showSecondDerivative) {
+        // Second-derivative overlay only for base curves (no 3rd derivative helper yet).
+        if (f.showSecondDerivative && !f.isDerivativeCurve) {
             p->setPen(QPen(f.color.lighter(180), 1.1, Qt::DotLine));
             QPainterPath d2Path;
             bool d2Started = false;
@@ -441,8 +460,10 @@ void GraphCanvasItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidge
 
         if (f.showTangent) {
             const double x0f = qBound(m_data.xMin, f.tangentX, m_data.xMax);
-            const double y0f = MathEvaluator::evalAt(expr, x0f);
-            const double mf = NumericAnalysis::derivativeCentral(expr, x0f);
+            const double y0f = MathEvaluator::evalAt(curve, x0f);
+            const double mf = f.isDerivativeCurve
+                ? NumericAnalysis::secondDerivativeCentral(expr, x0f)
+                : NumericAnalysis::derivativeCentral(expr, x0f);
             if (qIsFinite(y0f) && qIsFinite(mf)) {
                 p->setPen(QPen(f.color.darker(110), 1.1, Qt::DashDotLine));
                 QPainterPath tPath;
@@ -467,7 +488,8 @@ void GraphCanvasItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidge
 
         if (f.showRoots) {
             const QColor rootColor = f.rootMarkerColor;
-            const QVector<double> roots = NumericAnalysis::findRootsBisection(expr, m_data.xMin, m_data.xMax, 300);
+            const QVector<double> roots =
+                NumericAnalysis::findRootsBisection(curve, m_data.xMin, m_data.xMax, 300);
             const bool selected = (i == m_data.selectedFunction);
             const bool drawLabels = m_data.showAnalysisLabels && selected;
             for (double rx : roots) {
@@ -496,9 +518,10 @@ void GraphCanvasItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidge
             p->setPen(Qt::NoPen);
             const QColor extColor = f.extremaMarkerColor;
             p->setBrush(extColor);
-            const QVector<double> ex = NumericAnalysis::findExtrema(expr, m_data.xMin, m_data.xMax, 300);
+            const QVector<double> ex =
+                NumericAnalysis::findExtrema(curve, m_data.xMin, m_data.xMax, 300);
             for (double exx : ex) {
-                const double y = MathEvaluator::evalAt(expr, exx);
+                const double y = MathEvaluator::evalAt(curve, exx);
                 if (!qIsFinite(y))
                     continue;
                 const QPointF c(mapX(exx), mapY(y));
@@ -564,21 +587,23 @@ void GraphCanvasItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidge
 
     if (isSelected() && !m_plusSuppressed) {
         const QRectF plusRect = plusButtonLocalRect();
-        p->setPen(QPen(QColor(53, 81, 129), 1.1));
-        p->setBrush(QColor(220, 231, 249, 245));
+        const QColor acc = NoteChrome::accent();
+        p->setPen(QPen(acc.darker(130), 1.1));
+        p->setBrush(NoteChrome::accentSoft());
         p->drawEllipse(plusRect);
-        p->setPen(QPen(QColor(24, 45, 85), 1.6));
+        p->setPen(QPen(acc.darker(150), 1.6));
         const QPointF c = plusRect.center();
         p->drawLine(QPointF(c.x() - 4.0, c.y()), QPointF(c.x() + 4.0, c.y()));
         p->drawLine(QPointF(c.x(), c.y() - 4.0), QPointF(c.x(), c.y() + 4.0));
     }
 
     if (isSelected()) {
-        p->setPen(QPen(QColor(75, 65, 210), 2.2, Qt::DashLine));
+        const QColor acc = NoteChrome::accent();
+        p->setPen(QPen(acc, 2.0, Qt::DashLine));
         p->setBrush(Qt::NoBrush);
         p->drawRoundedRect(m_rect.adjusted(-2, -2, 2, 2), 8, 8);
         p->setPen(Qt::NoPen);
-        p->setBrush(QColor(75, 65, 210));
+        p->setBrush(acc);
         p->drawRect(QRectF(m_rect.right() - 8, m_rect.bottom() - 8, 8, 8));
     }
 }
@@ -595,14 +620,25 @@ void GraphCanvasItem::fromData(const GraphObject& d) {
     setPos(d.rect.topLeft());
     m_rect = QRectF(0, 0, qMax(80.0, d.rect.width()), qMax(60.0, d.rect.height()));
     m_data.rect = m_rect;
+    // Hydrate = committed curves only.
+    m_livePreviewIndex = -1;
     update();
 }
 
-void GraphCanvasItem::updateFunctions(const QVector<GraphFunction>& fns, int selectedFn) {
+void GraphCanvasItem::updateFunctions(const QVector<GraphFunction>& fns, int selectedFn,
+                                      int previewFn) {
     m_data.functions = fns;
     m_data.selectedFunction = selectedFn;
+    m_livePreviewIndex = previewFn;
     update();
     emit graphChanged();
+}
+
+void GraphCanvasItem::setLivePreviewIndex(int idx) {
+    if (m_livePreviewIndex == idx)
+        return;
+    m_livePreviewIndex = idx;
+    update();
 }
 
 void GraphCanvasItem::notifyGraphChanged() {
@@ -636,15 +672,18 @@ QVector<double> GraphCanvasItem::selectedRoots() const {
     if (m_data.selectedFunction < 0 || m_data.selectedFunction >= m_data.functions.size())
         return {};
     const auto &f = m_data.functions[m_data.selectedFunction];
-    if (f.isDerivativeCurve)
-        return {};
-    QString src = f.expression;
+    QString src = f.isDerivativeCurve ? f.sourceExpression : f.expression;
     if (!f.paramName.isEmpty())
         src = NumericAnalysis::substituteParam(src, f.paramName, f.paramValue);
     const ParsedExpression expr = MathExpressionParser::parseFunctionExpression(src);
     if (!expr.ok)
         return {};
-    return NumericAnalysis::findRootsBisection(expr, m_data.xMin, m_data.xMax, 360);
+    if (!f.isDerivativeCurve)
+        return NumericAnalysis::findRootsBisection(expr, m_data.xMin, m_data.xMax, 360);
+    ParsedExpression curve;
+    curve.ok = true;
+    curve.fn = [expr](double x) { return NumericAnalysis::derivativeCentral(expr, x); };
+    return NumericAnalysis::findRootsBisection(curve, m_data.xMin, m_data.xMax, 360);
 }
 
 int GraphCanvasItem::hitRootHandleAtScene(const QPointF &scenePos, double *outRootX) const {

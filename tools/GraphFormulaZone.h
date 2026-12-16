@@ -8,8 +8,7 @@
 #include <QLineEdit>
 
 class GraphCanvasItem;
-class QNetworkAccessManager;
-class QNetworkReply;
+class MathInkRecognitionService;
 
 /// A single formula input "line" positioned to the right of a GraphCanvasItem.
 ///
@@ -81,6 +80,11 @@ public:
     /// Closes the inline editor (if open), applying the typed text.
     void closeInlineEditor();
 
+    /// Visible status under the baseline (e.g. parse failure). Cleared on
+    /// successful recognition / clearZone.
+    void setStatusFeedback(const QString &message, bool isError = true);
+    void clearStatusFeedback();
+
 signals:
     /// Emitted when a new expression was recognized (preview curve).
     void expressionRecognized(const QString &expr);
@@ -99,8 +103,7 @@ private:
     void cancelTimers();
     void updateSize();
     QImage renderStrokesToImage() const;
-    void startBackendRecognition(const QImage &img);
-    QString recognizeLocalCandidates() const;
+    void applyRecognitionResult(const QString &expr, const QString &source);
 
     // ── Data ─────────────────────────────────────────────────────────
     int m_slotIndex{0};
@@ -115,11 +118,12 @@ private:
 
     QString m_recognizedExpr;
     bool    m_previewActive{false};
+    QString m_statusMessage;
+    bool    m_statusIsError{false};
 
     QTimer  m_recognizeTimer;    // 600 ms after last stroke → run OCR
 
-    QNetworkAccessManager *m_nam{nullptr};
-    QNetworkReply *m_pendingReply{nullptr};
+    MathInkRecognitionService *m_recog{nullptr};
 
     // ── Inline expression editor ─────────────────────────────────────
     QGraphicsProxyWidget *m_editorProxy{nullptr};

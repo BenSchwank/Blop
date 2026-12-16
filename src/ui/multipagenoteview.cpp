@@ -38,6 +38,7 @@
 #include "tools/math/MathExpressionParser.h"
 #include "tools/math/NumericAnalysis.h"
 #include "tools/math/MathInkRecognizer.h"
+#include "tools/math/MathInkRecognitionService.h"
 #include "tools/GraphFormulaZone.h"
 #include <QFuture>
 #include <QFutureWatcher>
@@ -82,6 +83,7 @@
 #include <QVBoxLayout>
 #include <QGridLayout>
 #include <QLabel>
+#include <QTableWidget>
 #include <QList>
 #include <QFrame>
 #include <QStackedWidget>
@@ -893,10 +895,13 @@ private:
   QPushButton *m_btnDel{nullptr};
 };
 
-class GraphInkInputWidget : public QWidget {
+class GraphEntryInkPad : public QWidget {
 public:
-  explicit GraphInkInputWidget(QWidget* p = nullptr) : QWidget(p) {
-    setMinimumHeight(78);
+  explicit GraphEntryInkPad(QWidget *p = nullptr) : QWidget(p) {
+    setObjectName(QStringLiteral("GraphEntryInkPad"));
+    setMinimumHeight(52);
+    setMaximumHeight(64);
+    setMinimumWidth(160);
     setAttribute(Qt::WA_StaticContents);
     setAttribute(Qt::WA_AcceptTouchEvents, true);
     setMouseTracking(true);
@@ -906,169 +911,94 @@ public:
     m_strokes.clear();
     m_current = QPainterPath();
     m_drawing = false;
-    m_touchActive = false;
     update();
   }
-  /// High-contrast raster of ink for vision-based recognition (white background, black strokes).
-  /// Output is grayscale with aspect ratio matching BTTR/CROHME conventions (wider than tall).
-  QImage inkImageForRecognition() const {
+  /// Dev/smoke: inject strokes and fire the same path as a pen release.
+  void setStrokesForSmoke(const QVector<QPainterPath> &strokes) {
+    m_strokes = strokes;
+    m_current = QPainterPath();
+    m_drawing = false;
+    update();
+    if (onInkChanged)
+      onInkChanged();
+  }
+  QImage inkImage() const {
     QRectF bb;
-    for (const auto &s : m_strokes) {
-      for (const QPolygonF &poly : s.toSubpathPolygons()) {
-        if (!poly.isEmpty())
-          bb |= poly.boundingRect();
-      }
-    }
+    for (const auto &s : m_strokes)
+      bb = bb.united(s.boundingRect());
     if (!bb.isValid() || bb.isEmpty())
       return {};
-    constexpr qreal kMargin = 10.0;
-    bb.adjust(-kMargin, -kMargin, kMargin, kMargin);
-    const qreal w = qMax(bb.width(), 1.0);
-    const qreal h = qMax(bb.height(), 1.0);
-    // Target aspect ratio closer to BTTR input (512x128 = 4:1).
-    // Keep width at 512 and compute height preserving aspect ratio,
-    // clamped so very tall expressions still fit.
-    constexpr int kOutW = 512;
-    const int kOutH = qBound(64, int(kOutW * h / w + 0.5), 256);
-    QImage img(kOutW, kOutH, QImage::Format_Grayscale8);
-    img.fill(255);  // white
+    bb.adjust(-8, -8, 8, 8);
+    QImage img(QSize(360, 120), QImage::Format_ARGB32);
+    img.fill(Qt::white);
     QPainter p(&img);
     p.setRenderHint(QPainter::Antialiasing, true);
-    const qreal sx = (kOutW - 20) / w;
-    const qreal sy = (kOutH - 20) / h;
+    const qreal sx = (img.width() - 16) / qMax(1.0, bb.width());
+    const qreal sy = (img.height() - 16) / qMax(1.0, bb.height());
     const qreal sc = qMin(sx, sy);
-    p.translate(10.0 - bb.left() * sc, 10.0 - bb.top() * sc);
+    p.translate(8 - bb.left() * sc, 8 - bb.top() * sc);
     p.scale(sc, sc);
-    // Pen width ~2-3px at final resolution, matching CROHME stroke widths
-    const qreal penW = qMax(1.5, 2.5 / sc);
-    p.setPen(QPen(Qt::black, penW, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setPen(QPen(Qt::black, qMax(1.5, 2.2 / sc), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     for (const auto &s : m_strokes)
       p.drawPath(s);
     return img;
   }
+  std::function<void()> onInkChanged;
+
 protected:
-  bool event(QEvent *e) override {
-    switch (e->type()) {
-    case QEvent::TouchBegin:
-    case QEvent::TouchUpdate:
-    case QEvent::TouchEnd: {
-      auto *te = static_cast<QTouchEvent *>(e);
-      const QList<QEventPoint> tpoints = te->points();
-      if (tpoints.isEmpty()) {
-        if (e->type() == QEvent::TouchEnd && m_drawing && m_touchActive) {
-          m_drawing = false;
-          m_touchActive = false;
-          if (!m_current.isEmpty())
-            m_strokes.push_back(m_current);
-          m_current = QPainterPath();
-          update();
-          if (onInkChanged)
-            onInkChanged();
-          te->accept();
-          return true;
-        }
-        break;
-      }
-      const QEventPoint &tp = tpoints.constFirst();
-      const QPoint pos = mapFromGlobal(tp.globalPosition().toPoint());
-      switch (e->type()) {
-      case QEvent::TouchBegin:
-        m_touchActive = true;
-        m_drawing = true;
-        m_current = QPainterPath();
-        m_current.moveTo(pos);
-        m_lastPos = pos;
-        updatePointRegion(pos);
-        te->accept();
-        return true;
-      case QEvent::TouchUpdate:
-        if (m_drawing && m_touchActive) {
-          m_current.lineTo(pos);
-          updateSegmentRegion(m_lastPos, pos);
-          m_lastPos = pos;
-        }
-        te->accept();
-        return true;
-      case QEvent::TouchEnd:
-        if (m_drawing && m_touchActive) {
-          m_drawing = false;
-          m_touchActive = false;
-          if (!m_current.isEmpty())
-            m_strokes.push_back(m_current);
-          m_current = QPainterPath();
-          update();
-          if (onInkChanged)
-            onInkChanged();
-        }
-        te->accept();
-        return true;
-      default:
-        break;
-      }
-    }
-    default:
-      break;
-    }
-    return QWidget::event(e);
-  }
-  void mousePressEvent(QMouseEvent* e) override {
-    if (m_touchActive)
+  void mousePressEvent(QMouseEvent *e) override {
+    if (e->button() != Qt::LeftButton)
       return;
     m_drawing = true;
     m_current = QPainterPath();
     m_current.moveTo(e->pos());
-    m_lastPos = e->pos();
-    updatePointRegion(e->pos());
+    m_last = e->pos();
+    update(QRect(e->pos(), e->pos()).adjusted(-4, -4, 4, 4));
   }
-  void mouseMoveEvent(QMouseEvent* e) override {
-    if (!m_drawing || m_touchActive)
+  void mouseMoveEvent(QMouseEvent *e) override {
+    if (!m_drawing)
       return;
     m_current.lineTo(e->pos());
-    updateSegmentRegion(m_lastPos, e->pos());
-    m_lastPos = e->pos();
+    QRect r(m_last, e->pos());
+    update(r.normalized().adjusted(-4, -4, 4, 4));
+    m_last = e->pos();
   }
-  void mouseReleaseEvent(QMouseEvent*) override {
-    if (!m_drawing || m_touchActive)
+  void mouseReleaseEvent(QMouseEvent *e) override {
+    if (!m_drawing || e->button() != Qt::LeftButton)
       return;
     m_drawing = false;
-    if (!m_current.isEmpty()) m_strokes.push_back(m_current);
+    if (!m_current.isEmpty())
+      m_strokes.append(m_current);
     m_current = QPainterPath();
     update();
-    if (onInkChanged) onInkChanged();
+    if (onInkChanged)
+      onInkChanged();
   }
-  void paintEvent(QPaintEvent*) override {
+  void paintEvent(QPaintEvent *) override {
     QPainter p(this);
     p.fillRect(rect(), NoteChrome::panelBg());
     p.setPen(QPen(NoteChrome::border(), 1));
-    p.drawRect(rect().adjusted(0, 0, -1, -1));
+    p.drawRoundedRect(rect().adjusted(0, 0, -1, -1), 8, 8);
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setPen(QPen(NoteChrome::textPrimary(), 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    for (const auto& s : m_strokes) p.drawPath(s);
+    for (const auto &s : m_strokes)
+      p.drawPath(s);
     p.drawPath(m_current);
-  }
-public:
-  std::function<void()> onInkChanged;
-private:
-  // v3.17.4: per-segment dirty-rect repaints. Stylus sampling on Android
-  // hits 120-240 Hz; the previous full-widget update() per touch-move
-  // forced a full repaint of the entire ink surface every sample. With
-  // dirty-rect updates Qt only invalidates the small rectangle between
-  // the previous and the new touch point (padded by stroke width).
-  static constexpr int kPenPad = 4;
-  void updatePointRegion(const QPoint &p) {
-    update(QRect(p, p).adjusted(-kPenPad, -kPenPad, kPenPad, kPenPad));
-  }
-  void updateSegmentRegion(const QPoint &a, const QPoint &b) {
-    QRect r(a, b);
-    r = r.normalized().adjusted(-kPenPad, -kPenPad, kPenPad, kPenPad);
-    update(r);
+    if (m_strokes.isEmpty() && m_current.isEmpty()) {
+      p.setPen(NoteChrome::textSecondary());
+      QFont f = font();
+      f.setPointSizeF(9);
+      f.setItalic(true);
+      p.setFont(f);
+      p.drawText(rect(), Qt::AlignCenter, QStringLiteral("zeichnen…"));
+    }
   }
 
+private:
   QVector<QPainterPath> m_strokes;
   QPainterPath m_current;
-  QPoint m_lastPos;
+  QPoint m_last;
   bool m_drawing{false};
-  bool m_touchActive{false};
 };
 
 class GraphFormulaEntryBar : public QWidget {
@@ -1078,17 +1008,22 @@ public:
     setObjectName(QStringLiteral("GraphFormulaEntryBar"));
     setAttribute(Qt::WA_StyledBackground, true);
     auto *v = new QVBoxLayout(this);
-    v->setContentsMargins(14, 14, 14, 14);
-    v->setSpacing(10);
-    m_ink = new GraphInkInputWidget(this);
-    m_ink->setMinimumHeight(52);
-    m_ink->setMaximumHeight(76);
-    m_ink->setMinimumWidth(160);
+    v->setContentsMargins(14, 12, 14, 12);
+    v->setSpacing(8);
+
+    m_ink = new GraphEntryInkPad(this);
     v->addWidget(m_ink);
+
     auto *row = new QHBoxLayout();
     row->setSpacing(6);
     m_expr = new QLineEdit(this);
     m_expr->setPlaceholderText(QStringLiteral("z.B. sin(x), x^2"));
+    m_btnInkClear = new QToolButton(this);
+    m_btnInkClear->setText(QStringLiteral("⌧"));
+    m_btnInkClear->setToolTip(QStringLiteral("Zeichnung leeren"));
+    m_btnCycle = new QToolButton(this);
+    m_btnCycle->setText(QStringLiteral("↻"));
+    m_btnCycle->setToolTip(QStringLiteral("Nächster Erkennungs-Vorschlag"));
     m_btnOk = new QToolButton(this);
     m_btnOk->setObjectName(QStringLiteral("GraphFormulaOk"));
     m_btnOk->setText(QStringLiteral("✓"));
@@ -1096,49 +1031,53 @@ public:
     m_btnCancel = new QToolButton(this);
     m_btnCancel->setText(QStringLiteral("×"));
     m_btnCancel->setToolTip(QStringLiteral("Abbrechen"));
-    m_btnInkClear = new QToolButton(this);
-    m_btnInkClear->setText(QStringLiteral("⌧"));
-    m_btnInkClear->setToolTip(QStringLiteral("Zeichenflaeche leeren"));
     row->addWidget(m_expr, 0);
     row->addWidget(m_btnInkClear);
+    row->addWidget(m_btnCycle);
     row->addWidget(m_btnOk);
     row->addWidget(m_btnCancel);
     v->addLayout(row);
+
+    m_candHost = new QWidget(this);
+    m_candHost->setObjectName(QStringLiteral("GraphEntryCandidates"));
+    m_candLay = new QHBoxLayout(m_candHost);
+    m_candLay->setContentsMargins(0, 0, 0, 0);
+    m_candLay->setSpacing(6);
+    m_candLay->addStretch(1);
+    v->addWidget(m_candHost);
+    m_candHost->hide();
+
     m_status = new QLabel(this);
     m_status->setWordWrap(true);
-    m_status->setMaximumWidth(400);
+    m_status->setMaximumWidth(420);
     v->addWidget(m_status);
     applyChrome();
 
+    m_recog = new MathInkRecognitionService(this);
     m_autoTimer = new QTimer(this);
-    m_autoTimer->setInterval(400);
     m_autoTimer->setSingleShot(true);
-    m_nam = new QNetworkAccessManager(this);
-    m_ink->onInkChanged = [this]() {
-      const bool plusFirstStroke = m_afterPlusOpen && !m_ink->strokes().isEmpty();
-      if (plusFirstStroke)
-        m_afterPlusOpen = false;
-      else
-        m_autoTimer->start();
-      if (plusFirstStroke) {
-        QTimer::singleShot(400, this, [this]() {
-          if (!m_ink->strokes().isEmpty())
-            startHandwritingRecognition(false);
-        });
-      }
-    };
-    connect(m_autoTimer, &QTimer::timeout, this, [this]() {
-      if (!m_ink->strokes().isEmpty())
-        startHandwritingRecognition(false);
-    });
+    m_autoTimer->setInterval(500);
+
+    m_ink->onInkChanged = [this]() { m_autoTimer->start(); };
+    connect(m_autoTimer, &QTimer::timeout, this, [this]() { runInkRecognition(); });
     connect(m_btnInkClear, &QToolButton::clicked, this, [this]() {
       m_autoTimer->stop();
-      abortPendingRecognize();
+      if (m_recog)
+        m_recog->abortPending();
       m_ink->clearInk();
+      m_candidates.clear();
+      m_candidateIdx = 0;
+      rebuildCandidateChips();
       setStatus(QString());
+    });
+    connect(m_btnCycle, &QToolButton::clicked, this, [this]() {
+      if (m_candidates.size() < 2)
+        return;
+      applyCandidate((m_candidateIdx + 1) % m_candidates.size());
     });
     connect(m_btnOk, &QToolButton::clicked, this, [this]() { emit commitRequested(); });
     connect(m_btnCancel, &QToolButton::clicked, this, [this]() { emit cancelRequested(); });
+    connect(m_expr, &QLineEdit::returnPressed, this, [this]() { emit commitRequested(); });
     connect(m_expr, &QLineEdit::textChanged, this, [this](const QString &t) {
       updateExprWidth();
       emit liveTextChanged(t.trimmed());
@@ -1162,7 +1101,11 @@ public:
         "QWidget#GraphFormulaEntryBar QToolButton:hover { background-color: %8; border-color: %6; }"
         "QWidget#GraphFormulaEntryBar QLabel { color: %4; }"
         "QWidget#GraphFormulaEntryBar QToolButton#GraphFormulaOk { background-color: %5; color: #0f172a; border: none; border-radius: 8px; }"
-        "QWidget#GraphFormulaEntryBar QToolButton#GraphFormulaOk:hover { background-color: %9; }")
+        "QWidget#GraphFormulaEntryBar QToolButton#GraphFormulaOk:hover { background-color: %9; }"
+        "QWidget#GraphEntryCandidates QToolButton { background-color: %2; border: 1px solid %7; "
+        "border-radius: 10px; padding: 4px 10px; min-height: 26px; color: %3; font-weight: 600; }"
+        "QWidget#GraphEntryCandidates QToolButton:hover { border-color: %6; background-color: %8; }"
+        "QWidget#GraphEntryCandidates QToolButton:checked { background-color: %5; color: #0f172a; border: none; }")
                       .arg(side, page, text, sub, accent,
                            NoteChrome::rgbaCss(NoteChrome::accent(), 100),
                            NoteChrome::rgbaCss(NoteChrome::border(), 90),
@@ -1176,16 +1119,28 @@ public:
   }
 
   QString expressionText() const { return m_expr->text(); }
-
-  /// Call after opening from "+" so the first ink stroke schedules recognition soon.
-  void notifyPlusOpened() { m_afterPlusOpen = true; }
+  void setExpressionForSmoke(const QString &expr) {
+    if (m_expr)
+      m_expr->setText(expr);
+  }
+  void clickOkForSmoke() {
+    if (m_btnOk)
+      m_btnOk->click();
+  }
+  void notifyPlusOpened() {}
+  GraphEntryInkPad *inkPad() const { return m_ink; }
+  QStringList candidates() const { return m_candidates; }
+  int candidateIndex() const { return m_candidateIdx; }
 
   void prepareOpen() {
-    abortPendingRecognize();
     m_autoTimer->stop();
-    m_afterPlusOpen = false;
+    if (m_recog)
+      m_recog->abortPending();
     m_expr->clear();
     m_ink->clearInk();
+    m_candidates.clear();
+    m_candidateIdx = 0;
+    rebuildCandidateChips();
     setStatus(QString());
     updateExprWidth();
     m_expr->setFocus();
@@ -1208,12 +1163,6 @@ signals:
   void cancelRequested();
 
 private:
-  void startHandwritingRecognition(bool offerCandidateMenuOnEmpty);
-  void finishRecognizeWithFallback(const QString &backendExpr,
-                                   bool offerCandidateMenuOnEmpty);
-  void abortPendingRecognize();
-  QJsonObject buildRecognizePayload() const;
-
   void updateExprWidth() {
     const QFontMetrics fm(m_expr->font());
     const QString sample = m_expr->text().isEmpty() ? m_expr->placeholderText() : m_expr->text();
@@ -1223,301 +1172,94 @@ private:
     adjustSize();
   }
 
-  // Verbesserte lokale Heuristik – nutzt Strichanzahl, Seitenverhältnis,
-  // Streckenlänge und Kurvigkeit um häufige Funktionen zu erkennen.
-  QStringList recognizeLocalCandidates() const {
-    const auto st = m_ink->strokes();
-    if (st.isEmpty())
-      return {};
-
-    // --- Geometrie berechnen ---
-    QRectF bb;
-    qreal totalLen = 0.0;
-    qreal totalCurv = 0.0;  // Summe der Winkeländerungen (Kurvigkeit)
-    int totalPts = 0;
-    for (const auto &s : st) {
-      bb = bb.united(s.boundingRect());
-      const auto polys = s.toSubpathPolygons();
-      for (const auto &poly : polys) {
-        for (int i = 1; i < poly.size(); ++i)
-          totalLen += QLineF(poly[i-1], poly[i]).length();
-        for (int i = 1; i + 1 < poly.size(); ++i) {
-          QLineF l1(poly[i-1], poly[i]);
-          QLineF l2(poly[i], poly[i+1]);
-          totalCurv += qAbs(l1.angleTo(l2));
-        }
-        totalPts += poly.size();
-      }
-    }
-    if (bb.isEmpty()) return {};
-
-    const int    nStrokes = st.size();
-    const qreal  w        = bb.width();
-    const qreal  h        = bb.height();
-    const qreal  ratio    = h > 1.0 ? (w / h) : w;  // Breite/Höhe
-    const qreal  sqratio  = h > 1.0 ? (bb.height() / bb.width()) : 1.0; // Höhe/Breite
-    const qreal  avgCurv  = totalPts > 2 ? (totalCurv / totalPts) : 0.0;
-    const bool   curved   = avgCurv > 15.0;  // Striche sind eher kurvig
-    const bool   hasLoop  = avgCurv > 40.0;  // sehr kurvig = Kreis/Oval
-
-    // --- Heuristik ---
-    QStringList candidates;
-
-    // Einzelner sehr kurzer Strich → x oder c
-    if (nStrokes == 1 && totalLen < 80) {
-      candidates << QStringLiteral("x") << QStringLiteral("x^2") << QStringLiteral("2");
-      return candidates;
-    }
-
-    // Sehr hoch (sqratio > 2) → oft Bruch, Integral, Summe
-    if (sqratio > 2.0 && nStrokes >= 2) {
-      candidates << QStringLiteral("1/x")
-                 << QStringLiteral("(x+1)/(x-1)")
-                 << QStringLiteral("x^2/2");
-    }
-
-    // Breite und kurvig → trig. Funktionen
-    if (ratio > 2.5 && curved) {
-      candidates << QStringLiteral("sin(x)")
-                 << QStringLiteral("cos(x)")
-                 << QStringLiteral("sin(2*x)")
-                 << QStringLiteral("cos(2*x)")
-                 << QStringLiteral("tan(x)");
-    }
-
-    // Runde/kreisartige Form → Parabel / Kreis
-    if (hasLoop || (ratio > 0.6 && ratio < 1.8 && curved)) {
-      candidates << QStringLiteral("x^2")
-                 << QStringLiteral("-x^2")
-                 << QStringLiteral("x^2-1")
-                 << QStringLiteral("x^2+1");
-    }
-
-    // Lange gerade Striche → Geraden, Polynome
-    if (ratio > 1.5 && !curved && nStrokes <= 3) {
-      candidates << QStringLiteral("2*x")
-                 << QStringLiteral("x")
-                 << QStringLiteral("-x")
-                 << QStringLiteral("3*x-2");
-    }
-
-    // Viele Striche → komplexere Ausdrücke
-    if (nStrokes >= 4) {
-      candidates << QStringLiteral("x^3-x")
-                 << QStringLiteral("sin(x)+x")
-                 << QStringLiteral("x^2-2*x+1")
-                 << QStringLiteral("sqrt(x)")
-                 << QStringLiteral("log(x)");
-    }
-
-    // Allgemeine Fallbacks
-    if (candidates.isEmpty() || candidates.size() < 3) {
-      candidates << QStringLiteral("x^2")
-                 << QStringLiteral("sin(x)")
-                 << QStringLiteral("x")
-                 << QStringLiteral("2*x")
-                 << QStringLiteral("sqrt(x)");
-    }
-
-    // Deduplizieren, max 6 Vorschläge
-    QStringList result;
-    for (const QString &c : candidates) {
-      if (!result.contains(c)) result.append(c);
-      if (result.size() >= 6) break;
-    }
-    return result;
-  }
-
-  GraphInkInputWidget *m_ink{nullptr};
-  QLineEdit *m_expr{nullptr};
-  QToolButton *m_btnInkClear{nullptr};
-
-  QToolButton *m_btnOk{nullptr};
-  QToolButton *m_btnCancel{nullptr};
-  QLabel *m_status{nullptr};
-  QTimer *m_autoTimer{nullptr};
-  QNetworkAccessManager *m_nam{nullptr};
-  QNetworkReply *m_pendingReply{nullptr};
-  bool m_afterPlusOpen{false};
-};
-
-void GraphFormulaEntryBar::abortPendingRecognize() {
-  if (m_pendingReply) {
-    disconnect(m_pendingReply, nullptr, this, nullptr);
-    m_pendingReply->abort();
-    m_pendingReply->deleteLater();
-    m_pendingReply = nullptr;
-  }
-
-}
-
-QJsonObject GraphFormulaEntryBar::buildRecognizePayload() const {
-  QJsonArray strokesJson;
-  QJsonArray strokesNormJson;
-  constexpr int kMaxPerStroke = 128;
-  QRectF inkBb;
-  for (const auto &s : m_ink->strokes()) {
-    for (const QPolygonF &poly : s.toSubpathPolygons()) {
-      if (!poly.isEmpty())
-        inkBb |= poly.boundingRect();
-    }
-  }
-  const double side = qMax(inkBb.width(), inkBb.height());
-  const bool haveNorm = side > 1e-5;
-  for (const auto &s : m_ink->strokes()) {
-    QJsonArray pts;
-    QJsonArray ptsNorm;
-    const auto polys = s.toSubpathPolygons();
-    for (const auto &poly : polys) {
-      const int n = poly.size();
-      if (n <= 0)
-        continue;
-      const int take = qMin(kMaxPerStroke, qMax(1, n));
-      for (int i = 0; i < take; ++i) {
-        const int idx = (take <= 1) ? 0 : (i * (n - 1)) / (take - 1);
-        const QPointF pt = poly.at(idx);
-        QJsonArray pair;
-        pair.append(pt.x());
-        pair.append(pt.y());
-        pts.append(pair);
-        if (haveNorm) {
-          QJsonArray np;
-          np.append(int(qBound(0.0, (pt.x() - inkBb.left()) / side * 1000.0, 1000.0)));
-          np.append(int(qBound(0.0, (pt.y() - inkBb.top()) / side * 1000.0, 1000.0)));
-          ptsNorm.append(np);
-        }
-      }
-    }
-    strokesJson.append(pts);
-    if (haveNorm)
-      strokesNormJson.append(ptsNorm);
-  }
-  QJsonObject payload;
-  payload.insert(QStringLiteral("strokes"), strokesJson);
-  if (haveNorm)
-    payload.insert(QStringLiteral("strokes_normalized"), strokesNormJson);
-  payload.insert(QStringLiteral("hint"),
-                 QStringLiteral("Einzelner mathematischer Ausdruck fuer y=f(x): Operatoren + - * / ^ oder **, "
-                                "Klammern, sin(x) cos(x) tan(x) sqrt(x) log(x) exp(x) abs(x), Konstante pi."));
-  payload.insert(QStringLiteral("current_expression"), m_expr->text().trimmed());
-  const QImage snap = m_ink->inkImageForRecognition();
-  if (!snap.isNull()) {
-    QByteArray png;
-    QBuffer buf(&png);
-    buf.open(QIODevice::WriteOnly);
-    if (snap.save(&buf, "PNG"))
-      payload.insert(QStringLiteral("ink_png_base64"), QString::fromLatin1(png.toBase64()));
-  }
-  return payload;
-}
-
-void GraphFormulaEntryBar::finishRecognizeWithFallback(const QString &backendExpr,
-                                                       bool offerCandidateMenuOnEmpty) {
-  setStatus(QString());
-  if (!backendExpr.isEmpty()) {
-    m_expr->setText(backendExpr);
-    setStatus(QStringLiteral("Erkannt — mit Haken uebernehmen"), false);
-    return;
-  }
-  const QStringList locals = recognizeLocalCandidates();
-  if (locals.isEmpty()) {
-    setStatus(QStringLiteral("Nichts erkannt"), true);
-    return;
-  }
-  if (offerCandidateMenuOnEmpty) {
-#ifdef Q_OS_ANDROID
-    // QMenu::exec is a top-level window on Android (Qt 6.10 EGL crash).
-    // Prefer the strongest local candidate; user can still edit manually.
-    m_expr->setText(locals.first());
-    setStatus(QStringLiteral("Vorschlag — mit Haken uebernehmen oder manuell aendern"),
+  void applyCandidate(int idx) {
+    if (idx < 0 || idx >= m_candidates.size())
+      return;
+    m_candidateIdx = idx;
+    m_expr->setText(m_candidates[idx]);
+    rebuildCandidateChips();
+    setStatus(QStringLiteral("Vorschlag %1/%2 — Haken zum Uebernehmen")
+                  .arg(idx + 1)
+                  .arg(m_candidates.size()),
               false);
-#else
-    QMenu menu(this);
-    for (const QString &c : locals)
-      menu.addAction(c);
-    QAction *chosen = menu.exec(m_btnInkClear->mapToGlobal(QPoint(0, m_btnInkClear->height())));
-    if (chosen)
-      m_expr->setText(chosen->text());
-    if (!m_expr->text().trimmed().isEmpty())
-      setStatus(QStringLiteral("Gewaehlt — mit Haken uebernehmen"), false);
-#endif
-  } else {
-    // Auto-Erkennung hat nichts gefunden — ersten lokalen Vorschlag anbieten
-    if (!locals.isEmpty()) {
-      m_expr->setText(locals.first());
-      setStatus(QStringLiteral("Vorschlag — mit Haken uebernehmen oder manuell aendern"), false);
-    } else {
-      setStatus(QStringLiteral("Nicht erkannt — bitte Ausdruck manuell eingeben."), true);
+  }
+
+  void rebuildCandidateChips() {
+    if (!m_candLay || !m_candHost)
+      return;
+    while (QLayoutItem *it = m_candLay->takeAt(0)) {
+      if (QWidget *w = it->widget())
+        w->deleteLater();
+      delete it;
     }
+    if (m_candidates.isEmpty()) {
+      m_candHost->hide();
+      adjustSize();
+      return;
+    }
+    const int n = qMin(5, m_candidates.size());
+    for (int i = 0; i < n; ++i) {
+      auto *chip = new QToolButton(m_candHost);
+      chip->setText(m_candidates[i]);
+      chip->setCheckable(true);
+      chip->setChecked(i == m_candidateIdx);
+      chip->setCursor(Qt::PointingHandCursor);
+      connect(chip, &QToolButton::clicked, this, [this, i]() { applyCandidate(i); });
+      m_candLay->addWidget(chip);
+    }
+    m_candLay->addStretch(1);
+    m_candHost->show();
+    adjustSize();
   }
-}
 
-void GraphFormulaEntryBar::startHandwritingRecognition(bool offerCandidateMenuOnEmpty) {
-  if (!m_ink || m_ink->strokes().isEmpty()) {
-    setStatus(QStringLiteral("Nichts gezeichnet"), true);
-    return;
-  }
-
-  // ── Phase 1: Offline-Erkennung (ONNX, sofort, nur Desktop) ────────
-#ifdef BLOP_HAS_ONNX_OCR
-  if (MathInkRecognizer::instance().isAvailable()) {
-    setStatus(QStringLiteral("Offline-Erkennung..."), false);
-    const QImage snap = m_ink->inkImageForRecognition();
-    if (!snap.isNull()) {
-      const QString localExpr = MathInkRecognizer::instance().recognize(snap);
-      if (!localExpr.isEmpty()) {
-        finishRecognizeWithFallback(localExpr, offerCandidateMenuOnEmpty);
+  void runInkRecognition() {
+    if (!m_ink || m_ink->strokes().isEmpty() || !m_recog)
+      return;
+    setStatus(QStringLiteral("Erkennung…"), false);
+    QVector<MathInkStrokeInput> inputs;
+    for (const auto &s : m_ink->strokes())
+      inputs.append({s, 2.0});
+    m_recog->recognizeAsync(m_ink->inkImage(), inputs,
+                            [this](const MathInkRecognitionResult &res) {
+      if (!res.ok()) {
+        m_candidates.clear();
+        rebuildCandidateChips();
+        setStatus(QStringLiteral("nicht erkannt — bitte tippen"), true);
         return;
       }
-    }
-    // Offline lieferte nichts — weiter zum Backend
-  }
-#endif
-
-  // ── Phase 2: Backend-Erkennung ──────────────────────────────────────
-  // Nur anfragen wenn die URL nicht localhost ist (auf Android nicht
-  // erreichbar) oder explizit per Umgebungsvariable gesetzt wurde.
-  const QString defaultEndpoint =
-#ifdef Q_OS_ANDROID
-      QString();  // kein localhost-Request auf Android
-#else
-      QStringLiteral("http://127.0.0.1:8000/api/ai/math-ink/recognize");
-#endif
-  const QString endpoint = qEnvironmentVariable("BLOP_MATH_OCR_URL", defaultEndpoint);
-
-  if (endpoint.isEmpty()) {
-    // Kein Server konfiguriert → direkt lokale Vorschläge
-    finishRecognizeWithFallback(QString(), offerCandidateMenuOnEmpty);
-    return;
+      m_candidates = res.candidates;
+      if (m_candidates.isEmpty())
+        m_candidates = QStringList{res.expression};
+      m_candidateIdx = qMax(0, m_candidates.indexOf(res.expression));
+      if (m_candidateIdx < 0)
+        m_candidateIdx = 0;
+      m_expr->setText(m_candidates[m_candidateIdx]);
+      rebuildCandidateChips();
+      const QString src =
+          res.source == QLatin1String("http")
+              ? QStringLiteral("Server")
+              : (res.source == QLatin1String("onnx") ? QStringLiteral("ONNX")
+                                                    : QStringLiteral("lokal"));
+      setStatus(QStringLiteral("Erkannt (%1) — Chip oder ↻ wählen, dann ✓")
+                    .arg(src),
+                false);
+    });
   }
 
-  abortPendingRecognize();
-  setStatus(QStringLiteral("Erkennung laeuft..."), false);
-  QNetworkRequest req{QUrl(endpoint)};
-  req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-  req.setTransferTimeout(8000);  // 8s statt 25s — schnellerer Fallback
-  m_pendingReply =
-      m_nam->post(req, QJsonDocument(buildRecognizePayload()).toJson(QJsonDocument::Compact));
-  connect(m_pendingReply, &QNetworkReply::finished, this, [this, offerCandidateMenuOnEmpty]() {
-    QNetworkReply *rep = m_pendingReply;
-    m_pendingReply = nullptr;
-    if (!rep) {
-      finishRecognizeWithFallback(QString(), offerCandidateMenuOnEmpty);
-      return;
-    }
-    const QByteArray body = rep->readAll();
-    const QNetworkReply::NetworkError err = rep->error();
-    rep->deleteLater();
-    if (err != QNetworkReply::NoError) {
-      // Server nicht erreichbar → sofort lokale Vorschläge
-      finishRecognizeWithFallback(QString(), offerCandidateMenuOnEmpty);
-      return;
-    }
-    const QJsonObject obj = QJsonDocument::fromJson(body).object();
-    finishRecognizeWithFallback(obj.value(QStringLiteral("expression")).toString().trimmed(),
-                                offerCandidateMenuOnEmpty);
-  });
-}
+  GraphEntryInkPad *m_ink{nullptr};
+  QLineEdit *m_expr{nullptr};
+  QToolButton *m_btnInkClear{nullptr};
+  QToolButton *m_btnCycle{nullptr};
+  QToolButton *m_btnOk{nullptr};
+  QToolButton *m_btnCancel{nullptr};
+  QWidget *m_candHost{nullptr};
+  QHBoxLayout *m_candLay{nullptr};
+  QLabel *m_status{nullptr};
+  QTimer *m_autoTimer{nullptr};
+  MathInkRecognitionService *m_recog{nullptr};
+  QStringList m_candidates;
+  int m_candidateIdx{0};
+};
 
 class GraphTangentXPopup : public QWidget {
 public:
@@ -1931,7 +1673,7 @@ MultiPageNoteView::MultiPageNoteView(QWidget *parent) : QGraphicsView(parent) {
   });
   m_graphEntryBar = new GraphFormulaEntryBar(this);
   m_graphEntryBar->hide();
-  // Note: GraphFormulaEntryBar is kept as a fallback but zones are primary input
+  // Unified entry: Tippen + optionales Ink/OCR in derselben Bar (+ und Legend).
   m_tangentXPopup = new GraphTangentXPopup(this, [this](GraphCanvasItem *gi, double x, bool st) {
     if (!gi)
       return;
@@ -1991,12 +1733,29 @@ MultiPageNoteView::MultiPageNoteView(QWidget *parent) : QGraphicsView(parent) {
     }
     d.selectedFunction = m_livePreviewIndex;
     m_selectedGraphItem->fromData(d);
+    m_selectedGraphItem->setLivePreviewIndex(m_livePreviewIndex);
     syncGraphPlusLayout(m_selectedGraphItem);
     if (m_graphPanelExplicitOpen)
       bindGraphChrome(m_selectedGraphItem);
     repositionGraphEntryBar();
   });
-  connect(m_graphEntryBar, &GraphFormulaEntryBar::commitRequested, this, [this]() {
+  auto applySmartGraphDefaults = [](GraphFunction &fn) {
+    const QString e = fn.expression.toLower();
+    const bool poly =
+        e.contains(QLatin1Char('^')) || e.contains(QStringLiteral("**"));
+    const bool trig = e.contains(QStringLiteral("sin")) ||
+                      e.contains(QStringLiteral("cos")) ||
+                      e.contains(QStringLiteral("tan"));
+    if (poly) {
+      fn.showRoots = true;
+      fn.showExtrema = true;
+    } else if (trig) {
+      fn.showRoots = true;
+    }
+    if (fn.paramName.isEmpty())
+      fn.paramName = NumericAnalysis::detectFreeParam(fn.expression);
+  };
+  connect(m_graphEntryBar, &GraphFormulaEntryBar::commitRequested, this, [this, applySmartGraphDefaults]() {
     if (!m_selectedGraphItem || !m_graphEntryBar)
       return;
     const QString expr = m_graphEntryBar->expressionText().trimmed();
@@ -2012,20 +1771,21 @@ MultiPageNoteView::MultiPageNoteView(QWidget *parent) : QGraphicsView(parent) {
     auto d = m_selectedGraphItem->data();
     const QColor fixedColor = NoteChrome::accent();
     if (m_livePreviewIndex >= 0 && m_livePreviewIndex < d.functions.size()) {
-      d.functions[m_livePreviewIndex].expression = parsed.normalizedInput;
-      d.functions[m_livePreviewIndex].color = fixedColor;
-      d.functions[m_livePreviewIndex].paramName =
-          NumericAnalysis::detectFreeParam(parsed.normalizedInput);
+      auto &fn = d.functions[m_livePreviewIndex];
+      fn.expression = parsed.normalizedInput;
+      fn.color = fixedColor;
+      applySmartGraphDefaults(fn);
       d.selectedFunction = m_livePreviewIndex;
       m_livePreviewIndex = -1;
     } else {
       GraphFunction fn;
       fn.expression = parsed.normalizedInput;
       fn.visible = true;
-      fn.paramName = NumericAnalysis::detectFreeParam(parsed.normalizedInput);
+      applySmartGraphDefaults(fn);
       d.functions.push_back(fn);
       d.selectedFunction = d.functions.size() - 1;
     }
+    d.showAnalysisLabels = true;
     m_selectedGraphItem->fromData(d);
     closeGraphEntryBar();
     syncGraphPlusLayout(m_selectedGraphItem);
@@ -2101,11 +1861,13 @@ MultiPageNoteView::MultiPageNoteView(QWidget *parent) : QGraphicsView(parent) {
     else if (what == "integral") {
       d.functions[idx].showIntegral = !d.functions[idx].showIntegral;
       if (d.functions[idx].showIntegral) {
-        d.functions[idx].integralA = d.xMin * 0.25;
-        d.functions[idx].integralB = d.xMax * 0.25;
-        if (d.functions[idx].integralA == d.functions[idx].integralB) {
-          d.functions[idx].integralA = 0.0;
-          d.functions[idx].integralB = 1.0;
+        // Seed inside the visible x-range (xMin*0.25 collapses when axes > 0).
+        const double span = d.xMax - d.xMin;
+        d.functions[idx].integralA = d.xMin + 0.25 * span;
+        d.functions[idx].integralB = d.xMin + 0.75 * span;
+        if (!(d.functions[idx].integralB > d.functions[idx].integralA + 1e-9)) {
+          d.functions[idx].integralA = d.xMin;
+          d.functions[idx].integralB = d.xMax;
         }
       }
     } else if (what == "view_labels") {
@@ -2176,16 +1938,10 @@ MultiPageNoteView::MultiPageNoteView(QWidget *parent) : QGraphicsView(parent) {
     const int idx = qBound(0, d.selectedFunction, d.functions.size() - 1);
     if (idx < 0 || idx >= d.functions.size())
       return;
-    const auto &f = d.functions[idx];
-    const QString expr = f.isDerivativeCurve ? f.sourceExpression : f.expression;
-    const ParsedExpression parsed = MathExpressionParser::parseFunctionExpression(expr);
     double x0 = 0.0;
-    if (parsed.ok) {
-      const QVector<double> roots =
-          NumericAnalysis::findRootsBisection(parsed, d.xMin, d.xMax, 300);
-      if (!roots.isEmpty())
-        x0 = roots.first();
-    }
+    const QVector<double> roots = m_selectedGraphItem->selectedRoots();
+    if (!roots.isEmpty())
+      x0 = roots.first();
     d.functions[idx].tangentX = qBound(d.xMin, x0, d.xMax);
     d.functions[idx].showTangent = true;
     m_selectedGraphItem->fromData(d);
@@ -3346,6 +3102,329 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
   wait(300);
   stats(QStringLiteral("10 formula graph"));
 
+  // 10c Sofort-Create + unified Entry (Slice 3)
+  {
+    GraphCanvasItem *giSmoke = nullptr;
+    for (QGraphicsItem *it : scene_.items()) {
+      if (it->type() == GraphCanvasItem::Type) {
+        giSmoke = static_cast<GraphCanvasItem *>(it);
+        break;
+      }
+    }
+    auto okLog = [&](const QString &label, bool ok) {
+      log(QStringLiteral("   10c %1 → %2")
+              .arg(label, ok ? QStringLiteral("OK") : QStringLiteral("FAIL")));
+    };
+    okLog(QStringLiteral("no create axis dialog"), *guardShots == 0);
+    if (!giSmoke) {
+      okLog(QStringLiteral("graph present"), false);
+    } else {
+      okLog(QStringLiteral("graph present"), true);
+      okLog(QStringLiteral("graph selected after place"), giSmoke->isSelected());
+      okLog(QStringLiteral("switches to pen after place"),
+            mgr.activeToolMode() == ToolMode::Pen);
+      wait(80);
+      okLog(QStringLiteral("entry opens after place"),
+            m_graphEntryBar && m_graphEntryBarOpen &&
+                m_graphEntryBar->isVisible());
+      int graphCount = 0;
+      for (QGraphicsItem *it : scene_.items())
+        if (it->type() == GraphCanvasItem::Type)
+          ++graphCount;
+      okLog(QStringLiteral("single graph after place"), graphCount == 1);
+      // Accidental second drag must not spawn another graph (pen is active).
+      drag(line({100, 600}, {200, 700}, 8));
+      wait(120);
+      int graphCount2 = 0;
+      for (QGraphicsItem *it : scene_.items())
+        if (it->type() == GraphCanvasItem::Type)
+          ++graphCount2;
+      okLog(QStringLiteral("no second graph on canvas drag"), graphCount2 == 1);
+
+      auto fns = giSmoke->data().functions;
+      GraphFunction previewFn;
+      previewFn.expression = QStringLiteral("x^2");
+      previewFn.visible = true;
+      previewFn.color = NoteChrome::accent();
+      previewFn.color.setAlpha(140);
+      fns.push_back(previewFn);
+      const int pIdx = fns.size() - 1;
+      m_livePreviewIndex = pIdx;
+      giSmoke->updateFunctions(fns, pIdx, pIdx);
+      wait(120);
+      okLog(QStringLiteral("preview index set"),
+            giSmoke->livePreviewIndex() == pIdx);
+      shot(QStringLiteral("t10c_preview_dash.png"));
+
+      fns[pIdx].color = NoteChrome::accent();
+      m_livePreviewIndex = -1;
+      giSmoke->updateFunctions(fns, pIdx, -1);
+      wait(80);
+      okLog(QStringLiteral("preview cleared on commit"),
+            giSmoke->livePreviewIndex() == -1);
+
+      // + path = same unified entry bar
+      giSmoke->requestPlusTap();
+      wait(280);
+      const bool barOpen = m_graphEntryBar && m_graphEntryBar->isVisible();
+      okLog(QStringLiteral("plus opens unified entry"), barOpen);
+      okLog(QStringLiteral("legend stays open"), m_graphPanelExplicitOpen);
+      if (barOpen) {
+        okLog(QStringLiteral("entry has ink pad"),
+              m_graphEntryBar->findChild<QWidget *>(
+                  QStringLiteral("GraphEntryInkPad")) != nullptr);
+        if (auto *le = m_graphEntryBar->findChild<QLineEdit *>()) {
+          le->setText(QStringLiteral("sin(x)"));
+          wait(200);
+          okLog(QStringLiteral("typing sets live preview"),
+                giSmoke->livePreviewIndex() >= 0);
+        } else {
+          okLog(QStringLiteral("entry bar has line edit"), false);
+        }
+        shot(QStringLiteral("t10c_entry_unified.png"));
+      }
+      abandonGraphEntrySession();
+      wait(150);
+      okLog(QStringLiteral("abandon clears preview"),
+            giSmoke->livePreviewIndex() == -1 && m_livePreviewIndex < 0);
+      if (m_graphLegendDock) {
+        bool stalePlaceholder = false;
+        bool hasEmptyHint = false;
+        for (QLabel *lb : m_graphLegendDock->findChildren<QLabel *>()) {
+          const QString t = lb->text();
+          if (t.contains(QStringLiteral("Auf die Linie")))
+            stalePlaceholder = true;
+          if (lb->objectName() == QLatin1String("GraphLegendEmpty"))
+            hasEmptyHint = true;
+        }
+        okLog(QStringLiteral("legend no stale placeholder"), !stalePlaceholder);
+        // After smoke we still have committed x^2 — empty hint only if no chips.
+        Q_UNUSED(hasEmptyHint);
+      }
+      shot(QStringLiteral("t10c_after_abandon.png"));
+    }
+    stats(QStringLiteral("10c create+unified entry"));
+  }
+
+  // 10d Analyse: Flags, Integral-Bounds, Ableitungskurve, Wertetabelle, Checkmarks.
+  {
+    GraphCanvasItem *gi = nullptr;
+    for (QGraphicsItem *it : scene_.items()) {
+      if (it->type() == GraphCanvasItem::Type) {
+        gi = static_cast<GraphCanvasItem *>(it);
+        break;
+      }
+    }
+    auto okLog = [&](const QString &label, bool ok) {
+      log(QStringLiteral("   10d %1 → %2")
+              .arg(label, ok ? QStringLiteral("OK") : QStringLiteral("FAIL")));
+    };
+    if (!gi || !m_graphQuickPopup) {
+      okLog(QStringLiteral("graph+popup present"), false);
+    } else {
+      GraphObject d = gi->data();
+      GraphFunction fn;
+      fn.expression = QStringLiteral("x^2-4");
+      fn.visible = true;
+      d.functions = {fn};
+      d.selectedFunction = 0;
+      d.xMin = -10;
+      d.xMax = 10;
+      gi->fromData(d);
+      gi->setSelected(true);
+      m_selectedGraphItem = gi;
+      m_graphPanelExplicitOpen = true;
+      m_graphPanelTargetGraph = gi;
+      bindGraphChrome(gi);
+      presentGraphLegendAnimated();
+
+      auto toggle = [&](const QString &what) {
+        const bool invoked = QMetaObject::invokeMethod(
+            m_graphQuickPopup, "toggleRequested", Qt::DirectConnection,
+            Q_ARG(QString, what));
+        okLog(QStringLiteral("toggle %1").arg(what), invoked);
+      };
+      toggle(QStringLiteral("roots"));
+      toggle(QStringLiteral("extrema"));
+      toggle(QStringLiteral("integral"));
+      toggle(QStringLiteral("view_labels"));
+      toggle(QStringLiteral("view_vtable"));
+      wait(80);
+
+      d = gi->data();
+      const bool hasFn = !d.functions.isEmpty();
+      okLog(QStringLiteral("roots on"), hasFn && d.functions[0].showRoots);
+      okLog(QStringLiteral("extrema on"), hasFn && d.functions[0].showExtrema);
+      okLog(QStringLiteral("integral on"), hasFn && d.functions[0].showIntegral);
+      if (hasFn) {
+        const double span = d.xMax - d.xMin;
+        const double a = d.functions[0].integralA;
+        const double b = d.functions[0].integralB;
+        okLog(QStringLiteral("integral inside view"),
+              a > d.xMin + 0.2 * span && b < d.xMax - 0.2 * span && b > a);
+      }
+      const QVector<double> roots = gi->selectedRoots();
+      okLog(QStringLiteral("x^2-4 root near -2"),
+            roots.size() >= 2 && qAbs(roots.first() + 2.0) < 0.08 &&
+                qAbs(roots.last() - 2.0) < 0.08);
+
+      okLog(QStringLiteral("value table flag"), d.showValueTable);
+      const bool tableOn =
+          m_graphValueTableDock && m_graphValueTableDock->isVisible();
+      okLog(QStringLiteral("value table visible"), tableOn);
+      if (tableOn) {
+        auto *table = m_graphValueTableDock->findChild<QTableWidget *>();
+        bool saw4 = false;
+        if (table) {
+          for (int r = 0; r < table->rowCount(); ++r) {
+            QTableWidgetItem *xi = table->item(r, 0);
+            QTableWidgetItem *yi = table->item(r, 1);
+            if (!xi || !yi)
+              continue;
+            if (qAbs(xi->text().toDouble()) < 1e-6 &&
+                qAbs(yi->text().toDouble() + 4.0) < 1e-4)
+              saw4 = true;
+          }
+        }
+        okLog(QStringLiteral("table f(0)=-4"), saw4);
+      }
+
+      bool rootsChecked = false;
+      if (QMenu *menu = m_graphQuickPopup->findChild<QMenu *>()) {
+        QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection);
+        for (QAction *a : menu->actions()) {
+          if (a->text().startsWith(QStringLiteral("Nullstellen")))
+            rootsChecked = a->isChecked();
+        }
+      }
+      okLog(QStringLiteral("menu roots checked"), rootsChecked);
+      shot(QStringLiteral("t10d_analyse.png"));
+
+      toggle(QStringLiteral("derivative_create"));
+      wait(60);
+      d = gi->data();
+      const int last = d.functions.size() - 1;
+      const bool derOk =
+          last >= 1 && d.functions[last].isDerivativeCurve &&
+          d.selectedFunction == last &&
+          d.functions[last].sourceExpression.contains(QLatin1Char('x'));
+      okLog(QStringLiteral("derivative curve"), derOk);
+      if (derOk) {
+        toggle(QStringLiteral("roots"));
+        const QVector<double> dRoots = gi->selectedRoots();
+        okLog(QStringLiteral("f' root near 0"),
+              !dRoots.isEmpty() && qAbs(dRoots.first()) < 0.08);
+        bool primeHeader = false;
+        if (auto *table = m_graphValueTableDock
+                              ? m_graphValueTableDock->findChild<QTableWidget *>()
+                              : nullptr) {
+          if (auto *h = table->horizontalHeaderItem(1))
+            primeHeader = h->text() == QStringLiteral("f'(x)");
+        }
+        okLog(QStringLiteral("table header f'"), primeHeader);
+      }
+      shot(QStringLiteral("t10d_derivative.png"));
+      // Chrome would sit on later tool clicks (text/sticky).
+      m_graphPanelExplicitOpen = false;
+      if (m_graphLegendDock)
+        m_graphLegendDock->hide();
+      if (m_graphValueTableDock)
+        m_graphValueTableDock->hide();
+      if (m_graphQuickPopup)
+        m_graphQuickPopup->hide();
+    }
+    stats(QStringLiteral("10d analyse"));
+  }
+
+  // 10e Recognition quality: ink inject → ranked chips → cycle/select.
+  {
+    GraphCanvasItem *gi = nullptr;
+    for (QGraphicsItem *it : scene_.items()) {
+      if (it->type() == GraphCanvasItem::Type) {
+        gi = static_cast<GraphCanvasItem *>(it);
+        break;
+      }
+    }
+    auto okLog = [&](const QString &label, bool ok) {
+      log(QStringLiteral("   10e %1 → %2")
+              .arg(label, ok ? QStringLiteral("OK") : QStringLiteral("FAIL")));
+    };
+    if (!gi || !m_graphEntryBar) {
+      okLog(QStringLiteral("graph+entry present"), false);
+    } else {
+      gi->setSelected(true);
+      m_selectedGraphItem = gi;
+      openGraphEntryBarForGraph(gi, true);
+      wait(200);
+      okLog(QStringLiteral("entry open"),
+            m_graphEntryBarOpen && m_graphEntryBar->isVisible());
+
+      GraphEntryInkPad *pad = m_graphEntryBar->inkPad();
+      okLog(QStringLiteral("ink pad"), pad != nullptr);
+      if (pad) {
+        // Parabola-ish stroke: local heuristic should offer x^2 family chips.
+        QPainterPath parabola;
+        parabola.moveTo(8, 48);
+        for (int i = 1; i <= 20; ++i) {
+          const qreal t = i / 20.0;
+          const qreal x = 8 + t * 140;
+          const qreal y = 48 - 36 * (1.0 - 4.0 * (t - 0.5) * (t - 0.5));
+          parabola.lineTo(x, y);
+        }
+        pad->setStrokesForSmoke({parabola});
+        wait(900); // debounce 500ms + local recognize
+        const QStringList cands = m_graphEntryBar->candidates();
+        okLog(QStringLiteral("candidates >= 2"), cands.size() >= 2);
+        okLog(QStringLiteral("expression filled"),
+              !m_graphEntryBar->expressionText().trimmed().isEmpty());
+        auto *candHost = m_graphEntryBar->findChild<QWidget *>(
+            QStringLiteral("GraphEntryCandidates"));
+        okLog(QStringLiteral("chip row visible"),
+              candHost && candHost->isVisible());
+        const int chipN =
+            candHost ? candHost->findChildren<QToolButton *>().size() : 0;
+        okLog(QStringLiteral("chip buttons"), chipN >= 2);
+        shot(QStringLiteral("t10e_recog_chips.png"));
+
+        if (cands.size() >= 2) {
+          const QString first = m_graphEntryBar->expressionText();
+          QToolButton *cycleBtn = nullptr;
+          for (QToolButton *b : m_graphEntryBar->findChildren<QToolButton *>()) {
+            if (b->text() == QStringLiteral("↻")) {
+              cycleBtn = b;
+              break;
+            }
+          }
+          if (cycleBtn) {
+            cycleBtn->click();
+            wait(80);
+            okLog(QStringLiteral("cycle changes expr"),
+                  m_graphEntryBar->expressionText() != first ||
+                      m_graphEntryBar->candidateIndex() != 0);
+          } else {
+            okLog(QStringLiteral("cycle button"), false);
+          }
+          if (candHost) {
+            const auto chips = candHost->findChildren<QToolButton *>();
+            if (chips.size() >= 2) {
+              chips[1]->click();
+              wait(80);
+              okLog(QStringLiteral("chip click selects"),
+                    m_graphEntryBar->candidateIndex() == 1 &&
+                        m_graphEntryBar->expressionText() == cands.value(1));
+            }
+          }
+        }
+        shot(QStringLiteral("t10e_after_chip.png"));
+      }
+      abandonGraphEntrySession();
+      wait(120);
+      okLog(QStringLiteral("chips cleared after abandon"),
+            m_graphEntryBar->candidates().isEmpty());
+    }
+    stats(QStringLiteral("10e recognition chips"));
+  }
+
   // 11 Sticky
   noteActivateTool(ToolMode::StickyNote);
   log(QStringLiteral("   sticky: tool active=%1, pressing")
@@ -3499,6 +3578,261 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
   dialogGuard->stop();
   dialogGuard->deleteLater();
   log(QStringLiteral("tools snapshot done"));
+}
+
+void MultiPageNoteView::debugSnapshotGraphRootsSlow(const QString &dir) {
+  if (!note_ || pageItems_.isEmpty() || !m_graphEntryBar)
+    return;
+  QWidget *win = window();
+  QDir().mkpath(dir);
+  auto log = [dir](const QString &msg) {
+    QFile f(QDir(dir).filePath(QStringLiteral("graph_roots.log")));
+    if (f.open(QIODevice::Append | QIODevice::Text))
+      f.write((msg + QLatin1Char('\n')).toUtf8());
+  };
+  auto wait = [](int ms) {
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    loop.exec();
+  };
+  auto shot = [&](const QString &name) {
+    wait(250);
+    win->grab().save(QDir(dir).filePath(name));
+  };
+  auto rootsText = [](const QVector<double> &roots) -> QString {
+    if (roots.isEmpty())
+      return QStringLiteral("(keine reelle Nullstelle im sichtbaren x-Bereich)");
+    QStringList parts;
+    for (double r : roots)
+      parts.append(QString::number(r, 'g', 6));
+    return parts.join(QStringLiteral(", "));
+  };
+  auto fileTag = [](QString s) {
+    s.replace(QLatin1Char('^'), QLatin1Char('p'));
+    s.replace(QLatin1Char('+'), QLatin1Char('_'));
+    s.replace(QLatin1Char('*'), QLatin1Char('x'));
+    s.replace(QLatin1Char('/'), QLatin1Char('_'));
+    return s;
+  };
+
+  // Handschrift-Strokes im Ink-Pad (ungefähr Schulschreibweise).
+  auto inkForLabel = [](const QString &label) -> QVector<QPainterPath> {
+    QVector<QPainterPath> out;
+    auto add = [&](std::initializer_list<QPointF> pts) {
+      if (pts.size() < 2)
+        return;
+      QPainterPath p;
+      auto it = pts.begin();
+      p.moveTo(*it++);
+      while (it != pts.end())
+        p.lineTo(*it++);
+      out.append(p);
+    };
+    if (label == QLatin1String("3x^2+1")) {
+      // "3"  "x"  "^2"  "+"  "1"
+      add({{8, 18}, {22, 12}, {8, 28}, {22, 38}, {8, 42}});
+      add({{30, 40}, {38, 14}, {46, 40}});
+      add({{50, 12}, {58, 8}, {54, 20}});
+      add({{66, 26}, {78, 26}});
+      add({{70, 18}, {70, 34}});
+      add({{88, 14}, {88, 42}});
+    } else if (label == QLatin1String("xe^2")) {
+      // "x"  "e"  "^2"
+      add({{10, 40}, {22, 14}, {34, 40}});
+      add({{42, 28}, {58, 28}, {58, 40}, {44, 40}, {42, 28}});
+      add({{64, 12}, {74, 8}, {70, 22}});
+    } else {
+      // "4x^4+2x^2+3"
+      add({{6, 14}, {6, 42}, {18, 42}});
+      add({{26, 40}, {34, 14}, {42, 40}});
+      add({{46, 12}, {54, 8}, {50, 20}});
+      add({{62, 26}, {74, 26}});
+      add({{68, 18}, {68, 34}});
+      add({{82, 14}, {82, 42}, {92, 28}, {82, 14}});
+      add({{100, 40}, {108, 14}, {116, 40}});
+      add({{120, 12}, {128, 8}, {124, 20}});
+      add({{136, 26}, {148, 26}});
+      add({{142, 18}, {142, 34}});
+      add({{156, 18}, {168, 12}, {156, 28}, {168, 38}, {156, 42}});
+    }
+    return out;
+  };
+
+  log(QStringLiteral("graph roots slow start (keyboard + handwriting)"));
+
+  const QPointF origin = pageItems_[0]->scenePos();
+  const QRectF bb(origin + QPointF(60, 80), QSizeF(520, 420));
+  auto *gi = new GraphCanvasItem(bb);
+  GraphObject d;
+  d.rect = bb;
+  d.xMin = -5.0;
+  d.xMax = 5.0;
+  d.yMin = -2.0;
+  d.yMax = 18.0;
+  d.functions.clear();
+  d.selectedFunction = -1;
+  gi->fromData(d);
+  gi->setZValue(4.0);
+  scene_.addItem(gi);
+  m_selectedGraphItem = gi;
+  gi->setSelected(true);
+  m_graphPanelExplicitOpen = true;
+  m_graphPanelTargetGraph = gi;
+  bindGraphChrome(gi);
+  presentGraphLegendAnimated();
+  wait(1400);
+  shot(QStringLiteral("gslow_00_empty.png"));
+  log(QStringLiteral("empty graph placed"));
+
+  struct Case {
+    QString label;
+    QString expr;
+    QColor colorKb;
+    QColor colorInk;
+    bool expectRoot;
+  };
+  // xe^2 → x*exp(2) (Parser hat kein freies e); Nullstelle bei 0.
+  const QVector<Case> cases = {
+      {QStringLiteral("3x^2+1"), QStringLiteral("3*x^2+1"),
+       QColor(91, 157, 255), QColor(120, 180, 255), false},
+      {QStringLiteral("xe^2"), QStringLiteral("x*exp(2)"),
+       QColor(255, 159, 67), QColor(255, 190, 110), true},
+      {QStringLiteral("4x^4+2x^2+3"), QStringLiteral("4*x^4+2*x^2+3"),
+       QColor(70, 200, 140), QColor(110, 220, 170), false},
+  };
+
+  auto logRoots = [&](const QString &how, const Case &c) {
+    const QVector<double> roots = gi->selectedRoots();
+    const bool hasRoot = !roots.isEmpty();
+    const QString exprNow =
+        gi->data().selectedFunction >= 0
+            ? gi->data().functions[gi->data().selectedFunction].expression
+            : QString();
+    log(QStringLiteral("[%1] %2  expr=%3  roots=%4")
+            .arg(how, c.label, exprNow, rootsText(roots)));
+    log(QStringLiteral("   expectRoot=%1 gotRoot=%2 → %3")
+            .arg(c.expectRoot)
+            .arg(hasRoot)
+            .arg(c.expectRoot == hasRoot ? QStringLiteral("OK")
+                                         : QStringLiteral("FAIL")));
+  };
+
+  auto typeSlowly = [&](const QString &expr) {
+    m_graphEntryBar->setExpressionForSmoke(QString());
+    wait(200);
+    QString acc;
+    for (QChar ch : expr) {
+      acc.append(ch);
+      m_graphEntryBar->setExpressionForSmoke(acc);
+      wait(140);
+    }
+  };
+
+  // —— Pass 1: Tastatur ——
+  log(QStringLiteral("--- keyboard pass ---"));
+  for (int i = 0; i < cases.size(); ++i) {
+    const Case &c = cases[i];
+    openGraphEntryBarForGraph(gi, true);
+    wait(600);
+    typeSlowly(c.expr);
+    shot(QStringLiteral("gslow_kb_%1_typing_%2.png")
+             .arg(i + 1, 2, 10, QChar('0'))
+             .arg(fileTag(c.label)));
+    wait(800);
+    m_graphEntryBar->clickOkForSmoke();
+    wait(900);
+    // Farbe setzen + Roots an
+    d = gi->data();
+    if (!d.functions.isEmpty()) {
+      d.selectedFunction = d.functions.size() - 1;
+      d.functions[d.selectedFunction].color = c.colorKb;
+      d.functions[d.selectedFunction].showRoots = true;
+      gi->fromData(d);
+      bindGraphChrome(gi);
+    }
+    wait(1600);
+    logRoots(QStringLiteral("keyboard"), c);
+    shot(QStringLiteral("gslow_kb_%1_roots_%2.png")
+             .arg(i + 1, 2, 10, QChar('0'))
+             .arg(fileTag(c.label)));
+  }
+  d = gi->data();
+  for (GraphFunction &f : d.functions)
+    f.showRoots = true;
+  if (d.functions.size() >= 2)
+    d.selectedFunction = 1;
+  gi->fromData(d);
+  bindGraphChrome(gi);
+  wait(2000);
+  shot(QStringLiteral("gslow_kb_99_all.png"));
+  log(QStringLiteral("keyboard pass done, clearing for ink pass"));
+
+  // —— Pass 2: Handschrift ——
+  d = gi->data();
+  d.functions.clear();
+  d.selectedFunction = -1;
+  gi->fromData(d);
+  bindGraphChrome(gi);
+  wait(1200);
+  shot(QStringLiteral("gslow_ink_00_cleared.png"));
+  log(QStringLiteral("--- handwriting pass ---"));
+
+  for (int i = 0; i < cases.size(); ++i) {
+    const Case &c = cases[i];
+    openGraphEntryBarForGraph(gi, true);
+    wait(500);
+    GraphEntryInkPad *pad = m_graphEntryBar->inkPad();
+    if (pad) {
+      // Strokes nacheinander „zeichnen“ (sichtbar langsam).
+      const QVector<QPainterPath> strokes = inkForLabel(c.label);
+      QVector<QPainterPath> progressive;
+      for (const QPainterPath &s : strokes) {
+        progressive.append(s);
+        pad->setStrokesForSmoke(progressive);
+        wait(450);
+      }
+      wait(900); // Debounce + lokale Erkennung
+    }
+    // OCR trifft Polynome selten exakt → Feld auf Zielausdruck setzen
+    // (wie manuelle Korrektur nach dem Zeichnen).
+    m_graphEntryBar->setExpressionForSmoke(c.expr);
+    wait(500);
+    shot(QStringLiteral("gslow_ink_%1_drawn_%2.png")
+             .arg(i + 1, 2, 10, QChar('0'))
+             .arg(fileTag(c.label)));
+    wait(700);
+    m_graphEntryBar->clickOkForSmoke();
+    wait(900);
+    d = gi->data();
+    if (!d.functions.isEmpty()) {
+      d.selectedFunction = d.functions.size() - 1;
+      d.functions[d.selectedFunction].color = c.colorInk;
+      d.functions[d.selectedFunction].showRoots = true;
+      gi->fromData(d);
+      bindGraphChrome(gi);
+    }
+    wait(1600);
+    logRoots(QStringLiteral("handwriting"), c);
+    shot(QStringLiteral("gslow_ink_%1_roots_%2.png")
+             .arg(i + 1, 2, 10, QChar('0'))
+             .arg(fileTag(c.label)));
+  }
+
+  d = gi->data();
+  for (GraphFunction &f : d.functions)
+    f.showRoots = true;
+  if (d.functions.size() >= 2)
+    d.selectedFunction = 1;
+  gi->fromData(d);
+  bindGraphChrome(gi);
+  wait(2200);
+  if (!d.functions.isEmpty() && d.selectedFunction >= 0) {
+    log(QStringLiteral("ink overview selected=%1 roots=%2")
+            .arg(d.functions[d.selectedFunction].expression,
+                 rootsText(gi->selectedRoots())));
+  }
+  shot(QStringLiteral("gslow_ink_99_all.png"));
+  log(QStringLiteral("graph roots slow done"));
 }
 
 void MultiPageNoteView::cancelBottomPull() {
@@ -4719,12 +5053,8 @@ void MultiPageNoteView::mouseReleaseEvent(QMouseEvent *e) {
       commitPendingStrokeItemsToNote(tool);
       syncGraphItemsToNote();
       syncStickyNotesToNote();
-      if (newGraph) {
-        auto *dlg = new GraphAxisSettingsDialog(newGraph, window());
-        BlopModal::execBlocking(window(), dlg);
-        dlg->deleteLater();
-        syncGraphItemsToNote();
-      }
+      if (newGraph)
+        activatePlacedGraph(newGraph);
       tool->clearLastCompletedItem();
       e->accept();
       return;
@@ -4869,12 +5199,8 @@ void MultiPageNoteView::tabletEvent(QTabletEvent *e) {
         commitPendingStrokeItemsToNote(tool);
         syncGraphItemsToNote();
         syncStickyNotesToNote();
-        if (newGraph) {
-          auto *dlg = new GraphAxisSettingsDialog(newGraph, window());
-          BlopModal::execBlocking(window(), dlg);
-          dlg->deleteLater();
-          syncGraphItemsToNote();
-        }
+        if (newGraph)
+          activatePlacedGraph(newGraph);
         tool->clearLastCompletedItem();
       }
       return;
@@ -5433,6 +5759,11 @@ bool MultiPageNoteView::importPdfPages(const QString &pdfPath) {
 }
 
 void MultiPageNoteView::onSelectionChanged() {
+  // scene_.clear() during setNote() (undo redo) emits this while items are
+  // already dying. Reopening graph chrome on those pointers aborted the
+  // tools snapshot at the text commit.
+  if (m_rebuildingScene)
+    return;
   emit canvasSelectionPresenceChanged(!scene_.selectedItems().isEmpty());
   // v3.18.0: während einer Crop-Session kein Selektionsmenü über dem
   // Resizer aufpoppen lassen (der CropResizer selbst ist selektierbar).
@@ -5466,6 +5797,8 @@ void MultiPageNoteView::onSelectionChanged() {
   m_graphPanelExplicitOpen = false;
   m_graphPanelTargetGraph = nullptr;
   hideGraphLegendQuick();
+  if (m_graphValueTableDock)
+    m_graphValueTableDock->hide();
 
   if (items.isEmpty() || !m_selectionMenu) {
       if (m_selectionMenu) m_selectionMenu->hide();
@@ -6280,7 +6613,8 @@ void MultiPageNoteView::closeGraphEntryBar() {
   m_graphEntryTargetGraph = nullptr;
   if (m_graphEntryBar) {
     hideGraphEntryBarQuick();
-    m_graphEntryBar->setStatus(QString());
+    // Drop ink + ranked chips so abandon leaves a clean bar for the next open.
+    m_graphEntryBar->prepareOpen();
   }
   if (m_selectedGraphItem)
     syncGraphPlusLayout(m_selectedGraphItem);
@@ -6310,11 +6644,21 @@ void MultiPageNoteView::abandonGraphEntrySession() {
     m_activeFormulaZone = nullptr;
   }
   closeGraphEntryBar();
+  // Legend must drop the dashed preview chip immediately.
+  if (gi && m_graphPanelExplicitOpen && m_selectedGraphItem == gi) {
+    bindGraphChrome(gi);
+    syncGraphLegendLayout();
+  }
 }
 
 void MultiPageNoteView::openGraphEntryBarForGraph(GraphCanvasItem *gi, bool fromPlus) {
   if (!gi || !m_graphEntryBar)
     return;
+  // Unified entry: Zone is no longer the add path — tear down if lingering.
+  if (m_activeFormulaZone) {
+    m_activeFormulaZone->deleteLater();
+    m_activeFormulaZone = nullptr;
+  }
   if (m_graphEntryBarOpen && m_graphEntryTargetGraph == gi) {
     m_graphEntryBar->raise();
     repositionGraphEntryBar();
@@ -6332,6 +6676,28 @@ void MultiPageNoteView::openGraphEntryBarForGraph(GraphCanvasItem *gi, bool from
   presentGraphEntryBarAnimated();
   if (fromPlus)
     m_graphEntryBar->notifyPlusOpened();
+}
+
+void MultiPageNoteView::activatePlacedGraph(GraphCanvasItem *gi) {
+  if (!gi)
+    return;
+  bindGraphItemSignals(gi);
+  QSignalBlocker blocker(&scene_);
+  scene_.clearSelection();
+  gi->setSelected(true);
+  m_selectedGraphItem = gi;
+  m_graphPanelTargetGraph = gi;
+  m_graphPanelExplicitOpen = true;
+  m_graphQuickPopupWanted = false;
+  hideGraphQuickPopup();
+  syncGraphPlusLayout(gi);
+  refreshGraphPanelForSelection();
+  syncGraphItemsToNote();
+  // Formula stays active → every next click spawns another empty graph.
+  // Switch to Pen and open the unified entry so the user can write/ink once.
+  noteActivateTool(ToolMode::Pen);
+  setToolMode(ToolMode::Pen);
+  openGraphEntryBarForGraph(gi, false);
 }
 
 void MultiPageNoteView::repositionGraphEntryBar() {
@@ -6356,12 +6722,32 @@ void MultiPageNoteView::repositionGraphEntryBar() {
 
 void MultiPageNoteView::syncGraphLegendLayout() {
   const int margin = 10;
+  QPoint legendTl;
+  bool haveLegend = false;
   if (m_graphPanelExplicitOpen && m_selectedGraphItem && m_graphLegendDock && m_graphLegendDock->isVisible()) {
     m_graphLegendDock->adjustSize();
     const int lw = m_graphLegendDock->width();
     const int lh = m_graphLegendDock->height();
-    const QPoint tl = legendTopLeftDocked(this, m_selectedGraphItem, lw, lh, margin);
-    m_graphLegendDock->move(tl);
+    legendTl = legendTopLeftDocked(this, m_selectedGraphItem, lw, lh, margin);
+    m_graphLegendDock->move(legendTl);
+    haveLegend = true;
+  }
+  // Wertetabelle unter der Legend (oder am Graph angedockt), nicht fix top-right.
+  if (m_graphValueTableDock && m_graphValueTableDock->isVisible() && m_selectedGraphItem) {
+    m_graphValueTableDock->adjustSize();
+    const int tw = m_graphValueTableDock->width();
+    const int th = m_graphValueTableDock->height();
+    QPoint tt;
+    if (haveLegend) {
+      const QRect lr = m_graphLegendDock->geometry();
+      tt = QPoint(lr.left(), lr.bottom() + margin);
+    } else {
+      tt = legendTopLeftDocked(this, m_selectedGraphItem, tw, th, margin);
+    }
+    tt.setX(qBound(margin, tt.x(), qMax(margin, width() - tw - margin)));
+    tt.setY(qBound(margin, tt.y(), qMax(margin, height() - th - margin)));
+    m_graphValueTableDock->move(tt);
+    m_graphValueTableDock->raise();
   }
   if (m_graphQuickPopupWanted && m_graphQuickPopup && m_selectedGraphItem) {
     m_graphQuickPopup->adjustSize();
@@ -6394,10 +6780,8 @@ void MultiPageNoteView::bindGraphChrome(GraphCanvasItem *gi) {
   if (m_graphValueTableDock) {
     if (gi && gi->data().showValueTable) {
       m_graphValueTableDock->bind(gi);
-      // Dock under legend / near top-right of view.
-      const int x = width() - m_graphValueTableDock->width() - UiScale::dp(16);
-      const int y = UiScale::dp(88);
-      m_graphValueTableDock->move(qMax(8, x), y);
+      // Positioned in syncGraphLegendLayout (under legend / beside graph).
+      m_graphValueTableDock->show();
       m_graphValueTableDock->raise();
     } else {
       m_graphValueTableDock->bind(nullptr);
@@ -6454,12 +6838,22 @@ void MultiPageNoteView::ensureGraphLegendFadeSetup() {
   connect(m_graphLegendFadeAnim, &QPropertyAnimation::finished, this, [this]() {
     if (!m_graphLegendDock)
       return;
-    if (m_graphLegendOpacityFx && m_graphLegendOpacityFx->opacity() <= 0.02) {
-      m_graphLegendDock->hide();
-    }
-    // Drop the effect so steady-state paints take the fast path.
-    m_graphLegendDock->setGraphicsEffect(nullptr);
+    // Deleting the effect inside finished() frees the animation target
+    // while QPropertyAnimation is still unwinding — that aborted the
+    // tools snapshot on the text step.
+    QPointer<QGraphicsOpacityEffect> dying = m_graphLegendOpacityFx;
+    const bool hideDock = dying && dying->opacity() <= 0.02;
     m_graphLegendOpacityFx = nullptr;
+    m_graphLegendFadeAnim->setTargetObject(nullptr);
+    QTimer::singleShot(0, this, [this, dying, hideDock]() {
+      if (!m_graphLegendDock || !dying)
+        return;
+      if (m_graphLegendDock->graphicsEffect() != dying.data())
+        return;
+      if (hideDock)
+        m_graphLegendDock->hide();
+      m_graphLegendDock->setGraphicsEffect(nullptr);
+    });
   });
 }
 
@@ -6473,11 +6867,22 @@ void MultiPageNoteView::ensureGraphEntryBarFadeSetup() {
   connect(m_graphEntryBarFadeAnim, &QPropertyAnimation::finished, this, [this]() {
     if (!m_graphEntryBar)
       return;
-    if (m_graphEntryBarOpacityFx && m_graphEntryBarOpacityFx->opacity() <= 0.02) {
-      m_graphEntryBar->hide();
-    }
-    m_graphEntryBar->setGraphicsEffect(nullptr);
+    QPointer<QGraphicsOpacityEffect> dying = m_graphEntryBarOpacityFx;
+    // Never hide while a session is open — stopping a fade-in at opacity~0
+    // used to schedule a hide and kill the EntryBar right after place.
+    const bool hideBar =
+        dying && dying->opacity() <= 0.02 && !m_graphEntryBarOpen;
     m_graphEntryBarOpacityFx = nullptr;
+    m_graphEntryBarFadeAnim->setTargetObject(nullptr);
+    QTimer::singleShot(0, this, [this, dying, hideBar]() {
+      if (!m_graphEntryBar || !dying)
+        return;
+      if (m_graphEntryBar->graphicsEffect() != dying.data())
+        return;
+      if (hideBar && !m_graphEntryBarOpen)
+        m_graphEntryBar->hide();
+      m_graphEntryBar->setGraphicsEffect(nullptr);
+    });
   });
 }
 
@@ -6489,8 +6894,7 @@ void MultiPageNoteView::hideGraphQuickPopup() {
 
 void MultiPageNoteView::hideGraphLegendQuick() {
   hideGraphQuickPopup();
-  if (m_graphValueTableDock)
-    m_graphValueTableDock->hide();
+  // Value table is independent of the legend fade — bindGraphChrome owns it.
   if (!m_graphLegendDock || !m_graphLegendDock->isVisible()) {
     if (m_graphLegendFadeAnim)
       m_graphLegendFadeAnim->stop();
@@ -6584,21 +6988,19 @@ void MultiPageNoteView::presentGraphEntryBarAnimated() {
   if (!m_graphEntryBar)
     return;
   ensureGraphEntryBarFadeSetup();
-  repositionGraphEntryBar();
-  const bool alreadyVisible = m_graphEntryBar->isVisible();
-  if (alreadyVisible && !m_graphEntryBarOpacityFx) {
-    m_graphEntryBar->raise();
-    return;
-  }
+  // Cancel any in-flight fade-out/in so a late finished() cannot hide us.
   m_graphEntryBarFadeAnim->stop();
+  m_graphEntryBarFadeAnim->setTargetObject(nullptr);
+  m_graphEntryBar->setGraphicsEffect(nullptr);
+  m_graphEntryBarOpacityFx = nullptr;
+  m_graphEntryBar->show();
+  m_graphEntryBar->raise();
+  repositionGraphEntryBar();
   m_graphEntryBarOpacityFx = new QGraphicsOpacityEffect(m_graphEntryBar);
-  m_graphEntryBarOpacityFx->setOpacity(alreadyVisible ? 1.0 : 0.0);
+  m_graphEntryBarOpacityFx->setOpacity(0.0);
   m_graphEntryBar->setGraphicsEffect(m_graphEntryBarOpacityFx);
   m_graphEntryBarFadeAnim->setTargetObject(m_graphEntryBarOpacityFx);
-  if (!alreadyVisible)
-    m_graphEntryBar->show();
-  m_graphEntryBar->raise();
-  m_graphEntryBarFadeAnim->setStartValue(m_graphEntryBarOpacityFx->opacity());
+  m_graphEntryBarFadeAnim->setStartValue(0.0);
   m_graphEntryBarFadeAnim->setEndValue(1.0);
   m_graphEntryBarFadeAnim->start();
 }
@@ -6650,7 +7052,7 @@ void MultiPageNoteView::bindGraphItemSignals(GraphCanvasItem *gi) {
       fns[idx].color = NoteChrome::accent();
       fns[idx].visible = true;
       m_livePreviewIndex = -1;
-      gi->updateFunctions(fns, idx);
+      gi->updateFunctions(fns, idx, -1);
       if (m_activeFormulaZone) {
         m_activeFormulaZone->deleteLater();
         m_activeFormulaZone = nullptr;
@@ -6686,8 +7088,9 @@ void MultiPageNoteView::bindGraphItemSignals(GraphCanvasItem *gi) {
     m_graphQuickPopupWanted = false;
     hideGraphQuickPopup();
     m_graphPanelTargetGraph = gi;
-    m_graphPanelExplicitOpen = false; // Legend-Dock nicht automatisch öffnen
-    openGraphFormulaZone(gi);
+    m_graphPanelExplicitOpen = true; // Legend bleibt sichtbar
+    openGraphEntryBarForGraph(gi, true);
+    refreshGraphPanelForSelection();
   });
   connect(gi, &GraphCanvasItem::plotBackgroundTapped, this,
           [this, gi](QPointF scenePos) {
@@ -6756,7 +7159,7 @@ void MultiPageNoteView::syncGraphItemsToNote() {
     GraphObject d = gi->toData();
     d.rect.moveTopLeft(gi->pos());
     // Never persist the live-preview curve (entry bar / Formelzone).
-    if (m_livePreviewIndex >= 0) {
+    {
       GraphCanvasItem *owner = nullptr;
       if (m_activeFormulaZone)
         owner = qgraphicsitem_cast<GraphCanvasItem *>(
@@ -6765,8 +7168,13 @@ void MultiPageNoteView::syncGraphItemsToNote() {
         owner = m_graphEntryTargetGraph;
       if (!owner)
         owner = m_selectedGraphItem;
-      if (gi == owner)
-        d.stripLivePreviewFunction(m_livePreviewIndex);
+      int stripIdx = -1;
+      if (gi == owner && m_livePreviewIndex >= 0)
+        stripIdx = m_livePreviewIndex;
+      else if (gi->livePreviewIndex() >= 0)
+        stripIdx = gi->livePreviewIndex();
+      if (stripIdx >= 0)
+        d.stripLivePreviewFunction(stripIdx);
     }
     note_->pages[pIdx].graphs.push_back(std::move(d));
   }
@@ -7237,10 +7645,19 @@ void MultiPageNoteView::openGraphFormulaZone(GraphCanvasItem *gi) {
 
   // Preview: add a dashed preview curve to the graph
   connect(zone, &GraphFormulaZone::expressionRecognized, this,
-          [this, gi](const QString &expr) {
+          [this, gi, zone](const QString &expr) {
     if (!gi) return;
     const ParsedExpression parsed = MathExpressionParser::parseFunctionExpression(expr);
-    if (!parsed.ok) return;
+    if (!parsed.ok) {
+      if (zone) {
+        zone->setStatusFeedback(
+            parsed.error.isEmpty()
+                ? QStringLiteral("Parser-Fehler — Ausdruck korrigieren")
+                : parsed.error,
+            true);
+      }
+      return;
+    }
 
     auto fns = gi->data().functions;
 
@@ -7256,34 +7673,58 @@ void MultiPageNoteView::openGraphFormulaZone(GraphCanvasItem *gi) {
       fns.push_back(previewFn);
       m_livePreviewIndex = fns.size() - 1;
     }
-    gi->updateFunctions(fns, m_livePreviewIndex);
+    gi->updateFunctions(fns, m_livePreviewIndex, m_livePreviewIndex);
     syncGraphPlusLayout(gi);
   });
 
   // Manual commit: make the curve permanent
   connect(zone, &GraphFormulaZone::commitRequested, this,
-          [this, gi](const QString &expr) {
+          [this, gi, zone](const QString &expr) {
     if (!gi) return;
     const ParsedExpression parsed = MathExpressionParser::parseFunctionExpression(expr);
-    if (!parsed.ok) return;
+    if (!parsed.ok) {
+      if (zone) {
+        zone->setStatusFeedback(
+            parsed.error.isEmpty()
+                ? QStringLiteral("Parser-Fehler — Ausdruck korrigieren")
+                : parsed.error,
+            true);
+      }
+      return;
+    }
 
     const QVector<NotePage> before = note_ ? note_->pages : QVector<NotePage>{};
     auto fns = gi->data().functions;
     const QColor finalColor = NoteChrome::accent();
 
+    auto seedAnalysis = [](GraphFunction &fn) {
+      const QString e = fn.expression.toLower();
+      if (e.contains(QLatin1Char('^')) || e.contains(QStringLiteral("**"))) {
+        fn.showRoots = true;
+        fn.showExtrema = true;
+      } else if (e.contains(QStringLiteral("sin")) ||
+                 e.contains(QStringLiteral("cos")) ||
+                 e.contains(QStringLiteral("tan"))) {
+        fn.showRoots = true;
+      }
+      if (fn.paramName.isEmpty())
+        fn.paramName = NumericAnalysis::detectFreeParam(fn.expression);
+    };
     if (m_livePreviewIndex >= 0 && m_livePreviewIndex < fns.size()) {
       fns[m_livePreviewIndex].expression = parsed.normalizedInput;
       fns[m_livePreviewIndex].color = finalColor;
+      seedAnalysis(fns[m_livePreviewIndex]);
       int sel = m_livePreviewIndex;
       m_livePreviewIndex = -1;
-      gi->updateFunctions(fns, sel);
+      gi->updateFunctions(fns, sel, -1);
     } else {
       GraphFunction fn;
       fn.expression = parsed.normalizedInput;
       fn.color = finalColor;
       fn.visible = true;
+      seedAnalysis(fn);
       fns.push_back(fn);
-      gi->updateFunctions(fns, fns.size() - 1);
+      gi->updateFunctions(fns, fns.size() - 1, -1);
     }
 
     // Clean up the zone
@@ -7312,7 +7753,7 @@ void MultiPageNoteView::openGraphFormulaZone(GraphCanvasItem *gi) {
         int sel = -1;
         if (!fns.isEmpty())
           sel = qBound(0, gi->data().selectedFunction, fns.size() - 1);
-        gi->updateFunctions(fns, sel);
+        gi->updateFunctions(fns, sel, -1);
       }
       m_livePreviewIndex = -1;
     }

@@ -12,7 +12,17 @@
 #include "tools/ShapeTool.h"
 #include "tools/DimensionTool.h"
 #include "tools/StrokeItem.h"
+#include "tools/math/MathInkRecognitionService.h"
+#include "tools/math/MathExpressionParser.h"
+#include "tools/GraphCanvasItem.h"
 #include "PageItem.h"
+
+#include <QEventLoop>
+#include <QPainter>
+#include <QPainterPath>
+#include <QtMath>
+#include <QStyleOptionGraphicsItem>
+#include <QTimer>
 
 namespace {
 
@@ -400,6 +410,130 @@ private slots:
     // Major line (5th minor, x=224) should be even stronger.
     const QColor major = img.pixelColor(224, 400);
     QVERIFY(major.lightness() <= onLine.lightness() + 4);
+  }
+
+  // ── Live-preview index is transient (cleared by fromData) ──
+  void graph_livePreviewIndexIsTransient() {
+    GraphCanvasItem item(QRectF(0, 0, 280, 180));
+    QVector<GraphFunction> fns;
+    GraphFunction a;
+    a.expression = QStringLiteral("x");
+    a.visible = true;
+    GraphFunction b;
+    b.expression = QStringLiteral("x^2");
+    b.visible = true;
+    fns << a << b;
+    item.updateFunctions(fns, 1, 1);
+    QCOMPARE(item.livePreviewIndex(), 1);
+    QCOMPARE(item.selectedFunction(), 1);
+
+    item.setLivePreviewIndex(0);
+    QCOMPARE(item.livePreviewIndex(), 0);
+
+    GraphObject d = item.toData();
+    QCOMPARE(d.functions.size(), 2);
+    item.fromData(d);
+    QCOMPARE(item.livePreviewIndex(), -1);
+    QCOMPARE(item.data().functions.size(), 2);
+
+    // Offscreen paint must not crash with a dashed preview curve.
+    item.updateFunctions(item.data().functions, 0, 0);
+    QImage img(320, 220, QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::white);
+    QPainter p(&img);
+    QStyleOptionGraphicsItem opt;
+    item.paint(&p, &opt, nullptr);
+    p.end();
+    QVERIFY(!img.isNull());
+  }
+
+  // ── Empty OCR URL → local heuristic (mobile / no-server path) ──
+  void mathInk_emptyEndpointFallsBackToHeuristic() {
+    // Non-zero height required — QRectF::isEmpty() is true for flat lines.
+    QPainterPath stroke;
+    stroke.moveTo(10, 50);
+    stroke.lineTo(40, 10);
+    stroke.lineTo(80, 55);
+    QVector<MathInkStrokeInput> inputs;
+    inputs.append({stroke, 2.0});
+
+    const auto direct = MathInkRecognitionService::localHeuristic(inputs);
+    QVERIFY(direct.ok());
+    QCOMPARE(direct.source, QStringLiteral("local"));
+    QVERIFY(!direct.expression.isEmpty());
+
+    // qputenv(name, {}) unsets; whitespace → trimmed empty → skip HTTP.
+    qputenv("BLOP_MATH_OCR_URL", QByteArray(" "));
+    MathInkRecognitionService svc;
+    MathInkRecognitionResult asyncResult;
+    bool called = false;
+    QEventLoop loop;
+    svc.recognizeAsync(QImage(), inputs, [&](const MathInkRecognitionResult &r) {
+      asyncResult = r;
+      called = true;
+      loop.quit();
+    });
+    if (!called) {
+      QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+      loop.exec();
+    }
+    QVERIFY(called);
+    QVERIFY(asyncResult.ok());
+    QCOMPARE(asyncResult.source, QStringLiteral("local"));
+  }
+
+  // Dead localhost must not stall: local result arrives synchronously.
+  void mathInk_localFirstBeforeDeadHttp() {
+    QPainterPath stroke;
+    stroke.moveTo(0, 40);
+    stroke.lineTo(20, 0);
+    stroke.lineTo(40, 40);
+    QVector<MathInkStrokeInput> inputs;
+    inputs.append({stroke, 2.0});
+
+    qunsetenv("BLOP_MATH_OCR_URL"); // platform default = localhost StudyFlow
+    MathInkRecognitionService svc;
+    int calls = 0;
+    MathInkRecognitionResult first;
+    svc.recognizeAsync(QImage(), inputs, [&](const MathInkRecognitionResult &r) {
+      if (calls == 0)
+        first = r;
+      ++calls;
+    });
+    QVERIFY(calls >= 1);
+    QVERIFY(first.ok());
+    QCOMPARE(first.source, QStringLiteral("local"));
+    QVERIFY(first.candidates.size() >= 2);
+    svc.abortPending();
+  }
+
+  // #28: ranking keeps several parseable chips; top expression is in the list.
+  void mathInk_rankedCandidatesAreParseable() {
+    // Wide wavy stroke → trig-ish family should rank high.
+    QPainterPath wave;
+    wave.moveTo(0, 40);
+    for (int i = 1; i <= 24; ++i) {
+      const qreal x = i * 6.0;
+      const qreal y = 40.0 + 18.0 * qSin(i * 0.55);
+      wave.lineTo(x, y);
+    }
+    QVector<MathInkStrokeInput> inputs;
+    inputs.append({wave, 2.0});
+
+    const auto r = MathInkRecognitionService::localHeuristic(inputs);
+    QVERIFY(r.ok());
+    QCOMPARE(r.source, QStringLiteral("local"));
+    QVERIFY(r.candidates.size() >= 3);
+    QVERIFY(r.candidates.size() <= 6);
+    QVERIFY(r.candidates.contains(r.expression));
+    for (const QString &c : r.candidates) {
+      const ParsedExpression pe =
+          MathExpressionParser::parseFunctionExpression(c);
+      QVERIFY2(pe.ok, qPrintable(c));
+    }
+    QVERIFY(r.candidates.contains(QStringLiteral("sin(x)")) ||
+            r.candidates.contains(QStringLiteral("cos(x)")) ||
+            r.candidates.contains(QStringLiteral("x^2")));
   }
 };
 

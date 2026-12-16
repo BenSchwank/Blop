@@ -17,7 +17,7 @@ Quellen: [`ToolMode.h`](../src/core/ToolMode.h), [`MainWindow::setupTools`](../s
 | Notiz | StickyNote | `StickyNoteTool` | Voll | Ja (`stickies`; w/h/rot aus Matrix nach bake) | Farbe, Größe | Transform → rect + `rot` JSON; Livesmoke `rot=35` Reload OK |
 | Text | Text | `TextTool` + WordText | Voll (Word-Frames) | Ja (html/freeMove; Tabellen in HTML) | Font, Größe, F/K/U, Align, Listen, Tabelle | Strip „Tabelle“ + Ctrl+Shift+T + Kontextmenü; Zeile/Spalte anhängen |
 | Hand | Hand | `HandTool` | Voll | N/A (Pan) | Hinweis | View pannt; Tool gibt false zurück |
-| Formel | Formula | `FormulaTool` | Voll | Graph via `syncGraphItemsToNote` (ohne Live-Preview) | ehrlicher Hinweis | Preview wird nicht persistiert; Abandon räumt Zone+Entry |
+| Formel | Formula | `FormulaTool` | Voll | Graph via `syncGraphItemsToNote` (ohne Live-Preview) | ehrlicher Hinweis | OCR local-first + ↻-Vorschläge; Commit auto Roots/Extrema; Analyse-Menü checkable |
 | Molekül | Molecule | `MoleculeTool` | Stub | Nein | Stub-Hinweis | **Nicht in `setupTools` registriert**; Toolbar hidden (bewusst) |
 | Bemaßung | Dimension | `DimensionTool` | Voll | Ja (`shape`-Stroke, Label+Hatch im Pfad gebacken) | Kind-Chips + Maßstab; Fläche-Hinweis | Fläche = N-Eck + diagonale Hatch + `A=… u²`; Schließen am Start/Doppelklick |
 | Laser | Laser | `LaserTool` | Voll (ephemer) | Absichtlich nie | default | Overlay-Fade; kein Undo |
@@ -55,6 +55,16 @@ Zusätzlich: Graph-UI (`GraphCanvasItem`, Formelzonen) hängt an Formula/Shape; 
 16. ~~**Graph Live-Preview Persistenz**~~ ✅ `GraphObject::stripLivePreviewFunction`; `syncGraphItemsToNote` filtert Preview; `abandonGraphEntrySession` räumt Formelzone+Entry+Model; Test `graph_stripLivePreviewBeforePersist`
 17. ~~**Tablet Ghost-Ink**~~ ✅ Legacy `tabletEvent`-Fallback entfernt (zeichnete bei Hand/Bild/Text/Sticky/Ruler echte Strokes); nur noch ToolEngine + Formelzonen-Radierer; Abbruch räumt `drawing_`/`currentPathItem_` ohne Persist
 18. ~~**Bild Crop + Opacity Selection**~~ ✅ `startCropSession` nimmt `image_item`; `cropImageItemToScenePath` + Harvest/Undo; Strip-Deckkraft ändert ausgewählte Bilder; Test `image_cropSourceRectIntersection`
+19. ~~**Graph OCR Pipeline**~~ ✅ `MathInkRecognitionService` (ONNX→HTTP→Heuristik); Zone+EntryBar Call-Sites; leerer Endpoint fällt auf Heuristik (kein stiller Mobile-Tod); Parse-Fail Status in Zone; Test `mathInk_emptyEndpointFallsBackToHeuristic`
+20. ~~**Graph Dual-UI + Preview-Dash**~~ ✅ EntryBar Tippen-only (Ink/OCR entfernt); Legend „Ausdruck tippen“; Zone bleibt Handschrift; `GraphCanvasItem::m_livePreviewIndex` → `Qt::DashLine`; Test `graph_livePreviewIndexIsTransient`
+21. ~~**Graph UI Unify**~~ ✅ Create ohne Axis-Modal (`activatePlacedGraph`); + und Legend → dieselbe EntryBar (Tippen + Ink/OCR); Zone nicht mehr Add-Pfad; Selection/Plus NoteChrome; Livesmoke `10c`
+22. ~~**Graph Legend + Persist**~~ ✅ Legend: sofortiges Row-Delete, Empty-Text, Preview kein Chip, Abandon-Rebind; Wertetabelle unter Legend; Sync strippt Preview auch via `livePreviewIndex()`
+23. ~~**Graph Analyse-Fixes**~~ ✅ Analyse-Menü checkable + `aboutToShow` Sync; Integral-Bounds aus sichtbarem x-Span; Ableitungskurven: Roots/Extrema/Tangente/`evalY` über `asCurveExpr` (f′ statt Source); `selectedRoots()` liefert f′-Nullstellen
+24. ~~**Graph Analyse Livesmoke**~~ ✅ `10d`: `x^2-4` Nullstellen ±2, Integral im Fenster, Checkmark, Ableitungskurve `2*x`, f′-Nullstelle, Wertetabelle `f(0)=-4` und Header `f'(x)`; Snapshot startet neben offener Instanz (kein Hand-off)
+25. ~~**Snapshot-Abbruch am Text-Commit**~~ ✅ `onSelectionChanged` ignoriert `scene_.clear()` während `setNote` (Undo hat sonst die Legend an einem sterbenden Graph aufgehängt). Fade-Ende löscht den Opacity-Effekt erst nach dem Animations-Stack. Gesamtlauf: `12 text`, `R3` Roundtrip, `tools snapshot done`, 0 FAIL
+26. ~~**Graph Erkennung lebendig**~~ ✅ OCR local-first (kein 15s-Hang an totem Localhost); HTTP-Upgrade ≤1.8s; Heuristik abs/frac/x³/trig; EntryBar ↻-Kandidaten; Commit setzt Roots/Extrema für Poly/Trig automatisch
+27. ~~**Graph Place → Stift**~~ ✅ Nach Formel-Platzierung: `activatePlacedGraph` wechselt auf Pen + öffnet EntryBar (kein Multi-Spawn bei weiteren Klicks); EntryBar-Fade darf Session nicht mehr wegklicken; Livesmoke `10c`/`10d` grün
+28. ~~**Graph Recognition Quality**~~ ✅ Local-Heuristik: Soft-Scoring + Ranking (≤6), nur parsebare Kandidaten; EntryBar Chips klickbar + ↻; Livesmoke `10e` ink-inject; Test `mathInk_rankedCandidatesAreParseable`
 
 
 

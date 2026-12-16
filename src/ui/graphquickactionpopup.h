@@ -37,6 +37,7 @@ private:
     void rebuildAnalyseMenu();
     void syncParamRow(GraphCanvasItem *item);
 
+    GraphCanvasItem *m_bound{nullptr};
     QToolButton *m_btnAxes{nullptr};
     QToolButton *m_btnAnalyse{nullptr};
     QToolButton *m_btnTangent{nullptr};

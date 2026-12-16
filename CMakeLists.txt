@@ -341,6 +341,8 @@ qt_add_executable(Blop
     tools/math/LatexToBlopConverter.cpp
     tools/math/MathInkRecognizer.h
     tools/math/MathInkRecognizer.cpp
+    tools/math/MathInkRecognitionService.h
+    tools/math/MathInkRecognitionService.cpp
     tools/ImageTool.h
     tools/RulerItem.h
     tools/RulerTool.h

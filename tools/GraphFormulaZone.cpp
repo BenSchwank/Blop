@@ -2,19 +2,12 @@
 #include "GraphCanvasItem.h"
 #include "notechrome.h"
 #include "uiscale.h"
-#include "math/MathInkRecognizer.h"
 #include "math/LatexToBlopConverter.h"
+#include "math/MathInkRecognitionService.h"
 
 #include <QPainter>
 #include <QGraphicsScene>
 #include <QImage>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QNetworkRequest>
-#include <QBuffer>
 #include <QDebug>
 #include <cmath>
 
@@ -42,7 +35,7 @@ GraphFormulaZone::GraphFormulaZone(int slotIndex, GraphCanvasItem *parentGraph)
     m_recognizeTimer.setInterval(600);
     connect(&m_recognizeTimer, &QTimer::timeout, this, &GraphFormulaZone::onRecognizeTimer);
 
-    m_nam = new QNetworkAccessManager(this);
+    m_recog = new MathInkRecognitionService(this);
 }
 
 // ============================================================================
@@ -126,9 +119,19 @@ void GraphFormulaZone::paint(QPainter *p, const QStyleOptionGraphicsItem *, QWid
         p->drawPath(s.path);
     }
 
-    // ── Recognized expression text (below the line) ──────────────────
-    // When the inline editor is open, skip drawing the static text.
-    if (!m_recognizedExpr.isEmpty() && !m_editor) {
+    // ── Status / recognized expression (below the line) ──────────────
+    // Error feedback wins over the recognized string so parse failures
+    // are visible even after OCR returned something.
+    if (!m_editor && !m_statusMessage.isEmpty() && m_statusIsError) {
+        QFont sFont = p->font();
+        sFont.setPointSizeF(8.5);
+        sFont.setItalic(true);
+        p->setFont(sFont);
+        p->setPen(QColor(200, 80, 80, 220));
+        p->drawText(QRectF(4, m_baselineY + 3, m_currentWidth - 50, 14),
+                    Qt::AlignLeft | Qt::AlignTop,
+                    m_statusMessage);
+    } else if (!m_recognizedExpr.isEmpty() && !m_editor) {
         QFont sFont = p->font();
         sFont.setPointSizeF(9.0);
         sFont.setItalic(true);
@@ -145,6 +148,15 @@ void GraphFormulaZone::paint(QPainter *p, const QStyleOptionGraphicsItem *, QWid
         p->drawText(QRectF(4, m_baselineY + 3, m_currentWidth - 50, 14),
                     Qt::AlignLeft | Qt::AlignTop,
                     display);
+    } else if (!m_statusMessage.isEmpty() && !m_editor) {
+        QFont sFont = p->font();
+        sFont.setPointSizeF(8.5);
+        sFont.setItalic(true);
+        p->setFont(sFont);
+        p->setPen(QColor(100, 100, 110, 180));
+        p->drawText(QRectF(4, m_baselineY + 3, m_currentWidth - 50, 14),
+                    Qt::AlignLeft | Qt::AlignTop,
+                    m_statusMessage);
     }
 
     // ── Checkmark (Commit) button ───────────────────────────────────────────
@@ -283,6 +295,7 @@ void GraphFormulaZone::closeInlineEditor()
     if (!typed.isEmpty()) {
         m_recognizedExpr = LatexToBlopConverter::stripFunctionPrefix(typed);
         m_previewActive = true;
+        clearStatusFeedback();
         update();
         emit expressionRecognized(m_recognizedExpr);
     }
@@ -331,8 +344,11 @@ void GraphFormulaZone::removeStroke(const QPainterPath &path)
 
     if (m_strokes.isEmpty()) {
         cancelTimers();
+        if (m_recog)
+            m_recog->abortPending();
         m_recognizedExpr.clear();
         m_previewActive = false;
+        clearStatusFeedback();
     } else {
         scheduleRecognition();
     }
@@ -374,16 +390,11 @@ void GraphFormulaZone::eraseStrokesIntersecting(const QPainterPath &eraserPath, 
 
         if (m_strokes.isEmpty()) {
             cancelTimers();
+            if (m_recog)
+                m_recog->abortPending();
             m_recognizedExpr.clear();
             m_previewActive = false;
-
-            if (m_pendingReply) {
-                QNetworkReply* rep = m_pendingReply;
-                m_pendingReply = nullptr;
-                rep->abort();
-                rep->deleteLater();
-            }
-
+            clearStatusFeedback();
             emit zoneCleared();
         } else {
             scheduleRecognition();
@@ -397,18 +408,31 @@ void GraphFormulaZone::clearZone()
     m_strokes.clear();
     m_recognizedExpr.clear();
     m_previewActive = false;
+    clearStatusFeedback();
     cancelTimers();
     updateSize();
 
-    if (m_pendingReply) {
-        QNetworkReply* rep = m_pendingReply;
-        m_pendingReply = nullptr;
-        rep->abort();
-        rep->deleteLater();
-    }
+    if (m_recog)
+        m_recog->abortPending();
 
     update();
     emit zoneCleared();
+}
+
+void GraphFormulaZone::setStatusFeedback(const QString &message, bool isError)
+{
+    m_statusMessage = message;
+    m_statusIsError = isError;
+    update();
+}
+
+void GraphFormulaZone::clearStatusFeedback()
+{
+    if (m_statusMessage.isEmpty())
+        return;
+    m_statusMessage.clear();
+    m_statusIsError = false;
+    update();
 }
 
 // ============================================================================
@@ -427,7 +451,7 @@ void GraphFormulaZone::cancelTimers()
 
 void GraphFormulaZone::onRecognizeTimer()
 {
-    if (m_strokes.isEmpty())
+    if (m_strokes.isEmpty() || !m_recog)
         return;
 
     qDebug() << "[GraphFormulaZone] onRecognizeTimer: strokes=" << m_strokes.size();
@@ -435,28 +459,38 @@ void GraphFormulaZone::onRecognizeTimer()
     const QImage img = renderStrokesToImage();
     if (img.isNull()) {
         qDebug() << "[GraphFormulaZone] renderStrokesToImage returned null";
+        setStatusFeedback(QStringLiteral("nicht erkannt"), true);
         return;
     }
 
-    // ── Phase 1: Offline (ONNX) ──────────────────────────────────────
-#ifdef BLOP_HAS_ONNX_OCR
-    if (MathInkRecognizer::instance().isAvailable()) {
-        const QString raw  = MathInkRecognizer::instance().recognize(img);
-        const QString expr = LatexToBlopConverter::stripFunctionPrefix(raw);
-        if (!expr.isEmpty()) {
-            qDebug() << "[GraphFormulaZone] ONNX recognized:" << expr;
-            m_recognizedExpr = expr;
-            m_previewActive = true;
-            update();
-            emit expressionRecognized(expr);
+    QVector<MathInkStrokeInput> inputs;
+    inputs.reserve(m_strokes.size());
+    for (const auto &s : m_strokes)
+        inputs.append({s.path, s.width});
+
+    m_recog->recognizeAsync(img, inputs, [this](const MathInkRecognitionResult &res) {
+        if (!res.ok()) {
+            qDebug() << "[GraphFormulaZone] recognition empty";
+            setStatusFeedback(QStringLiteral("nicht erkannt"), true);
             return;
         }
-    }
-#endif
+        applyRecognitionResult(res.expression, res.source);
+    });
+}
 
-    // ── Phase 2: Backend fallback ────────────────────────────────────
-    qDebug() << "[GraphFormulaZone] Sending to backend for recognition...";
-    startBackendRecognition(img);
+void GraphFormulaZone::applyRecognitionResult(const QString &expr, const QString &source)
+{
+    qDebug() << "[GraphFormulaZone] recognized via" << source << ":" << expr;
+    m_recognizedExpr = expr;
+    m_previewActive = true;
+    const QString srcLabel =
+        source == QLatin1String("http")
+            ? QStringLiteral("Server")
+            : (source == QLatin1String("onnx") ? QStringLiteral("ONNX")
+                                               : QStringLiteral("lokal"));
+    setStatusFeedback(QStringLiteral("Erkannt (%1)").arg(srcLabel), false);
+    update();
+    emit expressionRecognized(expr);
 }
 
 // ============================================================================
@@ -497,362 +531,4 @@ QImage GraphFormulaZone::renderStrokesToImage() const
     }
 
     return img;
-}
-
-// ============================================================================
-// Backend recognition (HTTP fallback)
-// ============================================================================
-
-void GraphFormulaZone::startBackendRecognition(const QImage &img)
-{
-#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
-    // No local server on mobile — go straight to local heuristic
-    const QString defaultEndpoint;
-#else
-    const QString defaultEndpoint = QStringLiteral("http://127.0.0.1:8000/api/ai/math-ink/recognize");
-#endif
-    const QString endpoint = qEnvironmentVariable("BLOP_MATH_OCR_URL", defaultEndpoint);
-
-    if (endpoint.isEmpty())
-        return;
-
-    qDebug() << "[GraphFormulaZone] Backend endpoint:" << endpoint;
-
-    if (m_pendingReply) {
-        QNetworkReply* rep = m_pendingReply;
-        m_pendingReply = nullptr;
-        rep->abort();
-        rep->deleteLater();
-    }
-
-    // Build payload with ink image
-    QByteArray pngBytes;
-    {
-        QBuffer buf(&pngBytes);
-        buf.open(QIODevice::WriteOnly);
-        img.save(&buf, "PNG");
-    }
-
-    QJsonObject payload;
-    payload.insert(QStringLiteral("ink_png_base64"),
-                   QString::fromLatin1(pngBytes.toBase64()));
-
-    // Send strokes as coordinate arrays
-    QJsonArray strokesArr;
-    for (const auto &s : m_strokes) {
-        QJsonArray pts;
-        for (int i = 0; i < s.path.elementCount(); ++i) {
-            const auto e = s.path.elementAt(i);
-            pts.append(QJsonArray{e.x, e.y});
-        }
-        strokesArr.append(pts);
-    }
-    payload.insert(QStringLiteral("strokes"), strokesArr);
-
-    // Also send normalized strokes (0..1000 range) for better recognition
-    QRectF bb;
-    for (const auto &s : m_strokes)
-        bb = bb.united(s.path.boundingRect());
-    if (!bb.isEmpty()) {
-        const qreal scaleX = 1000.0 / qMax(1.0, bb.width());
-        const qreal scaleY = 1000.0 / qMax(1.0, bb.height());
-        const qreal scale = qMin(scaleX, scaleY);
-        QJsonArray normArr;
-        for (const auto &s : m_strokes) {
-            QJsonArray pts;
-            for (int i = 0; i < s.path.elementCount(); ++i) {
-                const auto e = s.path.elementAt(i);
-                pts.append(QJsonArray{
-                    (e.x - bb.left()) * scale,
-                    (e.y - bb.top()) * scale
-                });
-            }
-            normArr.append(pts);
-        }
-        payload.insert(QStringLiteral("strokes_normalized"), normArr);
-    }
-
-    QNetworkRequest req{QUrl(endpoint)};
-    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-    req.setTransferTimeout(15000);
-
-    m_pendingReply = m_nam->post(req, QJsonDocument(payload).toJson(QJsonDocument::Compact));
-    connect(m_pendingReply, &QNetworkReply::finished, this, [this]() {
-        QNetworkReply *rep = m_pendingReply;
-        m_pendingReply = nullptr;
-        if (!rep) return;
-
-        const auto err = rep->error();
-        if (err != QNetworkReply::NoError) {
-            qDebug() << "[GraphFormulaZone] Backend error:" << rep->errorString();
-            rep->deleteLater();
-            QString fb = recognizeLocalCandidates();
-            if (!fb.isEmpty()) {
-                qDebug() << "[GraphFormulaZone] Using local fallback:" << fb;
-                m_recognizedExpr = fb;
-                m_previewActive = true;
-                update();
-                emit expressionRecognized(fb);
-            }
-            return;
-        }
-
-        const QByteArray body = rep->readAll();
-        rep->deleteLater();
-
-        const QJsonObject obj = QJsonDocument::fromJson(body).object();
-        QString expr = LatexToBlopConverter::stripFunctionPrefix(
-            obj.value(QStringLiteral("expression")).toString().trimmed());
-        qDebug() << "[GraphFormulaZone] Backend recognized:" << expr;
-        if (expr.isEmpty()) {
-            expr = recognizeLocalCandidates();
-            qDebug() << "[GraphFormulaZone] Backend returned empty, local fallback:" << expr;
-        }
-        if (expr.isEmpty())
-            return;
-
-        m_recognizedExpr = expr;
-        m_previewActive = true;
-        update();
-        emit expressionRecognized(expr);
-    });
-}
-
-// ── Helpers for stroke-level structural analysis ────────────────────────
-
-namespace {
-
-/// Average curvature of a single stroke (degrees per sample point).
-qreal strokeCurvature(const QPainterPath &p)
-{
-    qreal sum = 0.0;
-    int   cnt = 0;
-    const int n = p.elementCount();
-    for (int i = 1; i < n - 1; ++i) {
-        const QPointF a(p.elementAt(i-1).x, p.elementAt(i-1).y);
-        const QPointF b(p.elementAt(i  ).x, p.elementAt(i  ).y);
-        const QPointF c(p.elementAt(i+1).x, p.elementAt(i+1).y);
-        const QLineF ab(a, b), bc(b, c);
-        if (ab.length() < 0.5 || bc.length() < 0.5) continue;
-        qreal ang = std::abs(ab.angleTo(bc));
-        if (ang > 180.0) ang = 360.0 - ang;
-        sum += ang;
-        ++cnt;
-    }
-    return cnt > 0 ? sum / cnt : 0.0;
-}
-
-/// True when a stroke looks "roughly horizontal" — low height, low curvature.
-bool isHorizontalStroke(const QPainterPath &p, qreal maxAR = 0.35)
-{
-    const QRectF r = p.boundingRect();
-    if (r.width() < 3.0) return false;
-    return (r.height() / r.width()) < maxAR && strokeCurvature(p) < 4.0;
-}
-
-} // anonymous namespace
-
-// ──────────────────────────────────────────────────────────────────────────
-
-QString GraphFormulaZone::recognizeLocalCandidates() const
-{
-    if (m_strokes.isEmpty())
-        return {};
-
-    // ── Full bounding box ───────────────────────────────────────────
-    QRectF bb;
-    for (const auto &s : m_strokes)
-        bb = bb.united(s.path.boundingRect());
-    if (bb.isEmpty())
-        return {};
-
-    const qreal fullH = bb.height();
-    const qreal fullW = bb.width();
-
-    // ══════════════════════════════════════════════════════════════════
-    //  STEP 1 — Detect the "=" sign
-    //  Two short, roughly horizontal strokes that are vertically
-    //  stacked and horizontally overlapping.
-    // ══════════════════════════════════════════════════════════════════
-    qreal equalsRightEdge = -1e9;
-
-    for (int i = 0; i < m_strokes.size(); ++i) {
-        const QRectF r1 = m_strokes[i].path.boundingRect();
-        if (!isHorizontalStroke(m_strokes[i].path)) continue;
-        if (r1.width() > fullW * 0.35) continue; // "=" bars aren't very wide
-
-        for (int j = i + 1; j < m_strokes.size(); ++j) {
-            const QRectF r2 = m_strokes[j].path.boundingRect();
-            if (!isHorizontalStroke(m_strokes[j].path)) continue;
-            if (r2.width() > fullW * 0.35) continue;
-
-            // Horizontally overlapping?
-            const qreal overlap = qMin(r1.right(), r2.right())
-                                - qMax(r1.left(),  r2.left());
-            if (overlap < qMin(r1.width(), r2.width()) * 0.4) continue;
-
-            // Vertically close but not the same line
-            const qreal vGap = std::abs(r1.center().y() - r2.center().y());
-            if (vGap < 3.0 || vGap > fullH * 0.45) continue;
-
-            // Widths reasonably similar
-            const qreal wRatio = qMin(r1.width(), r2.width())
-                               / qMax(r1.width(), r2.width());
-            if (wRatio < 0.4) continue;
-
-            // This pair looks like "=".
-            equalsRightEdge = qMax(r1.right(), r2.right());
-            break;
-        }
-        if (equalsRightEdge > -1e8) break;
-    }
-
-    // ══════════════════════════════════════════════════════════════════
-    //  STEP 2 — Collect only the EXPRESSION strokes (after "=")
-    //  Everything before / including "=" is the prefix and is ignored.
-    // ══════════════════════════════════════════════════════════════════
-    QVector<const InkStroke*> expr;
-    QRectF eBB;
-
-    if (equalsRightEdge > -1e8) {
-        const qreal threshold = equalsRightEdge + 4.0;   // small gap
-        for (const auto &s : m_strokes) {
-            if (s.path.boundingRect().center().x() > threshold) {
-                expr.append(&s);
-                eBB = eBB.united(s.path.boundingRect());
-            }
-        }
-    }
-
-    // Fallback: if no "=" found, use all strokes as the expression
-    if (expr.isEmpty()) {
-        for (const auto &s : m_strokes) {
-            expr.append(&s);
-        }
-        eBB = bb;
-    }
-
-    if (expr.isEmpty())
-        return QStringLiteral("x");
-
-    const qreal eH = eBB.height();
-    const qreal eW = eBB.width();
-
-    // ══════════════════════════════════════════════════════════════════
-    //  STEP 3 — Structural analysis of the EXPRESSION strokes
-    // ══════════════════════════════════════════════════════════════════
-
-    // ── 3a. Superscript detection ────────────────────────────────────
-    //   A small stroke whose centre is in the top 40 % of the expression
-    //   bounding box AND whose height is < 50 % of expression height.
-    int superscriptCount = 0;
-    int baseCount        = 0;
-    const qreal supThreshold = eBB.top() + eH * 0.40;
-
-    for (const auto *s : expr) {
-        const QRectF sb = s->path.boundingRect();
-        const bool isSmall = sb.height() < eH * 0.50
-                          && sb.width()  < eW * 0.40;
-        if (isSmall && sb.center().y() < supThreshold) {
-            ++superscriptCount;
-        } else {
-            ++baseCount;
-        }
-    }
-
-    // ── 3b. Plus-sign detection ──────────────────────────────────────
-    //   Two short strokes that cross near their centres, one mostly
-    //   horizontal, one mostly vertical.
-    bool hasPlus = false;
-    for (int i = 0; i < expr.size() && !hasPlus; ++i) {
-        const QRectF ri = expr[i]->path.boundingRect();
-        if (ri.width() < 3.0 && ri.height() < 3.0) continue;
-        for (int j = i + 1; j < expr.size(); ++j) {
-            const QRectF rj = expr[j]->path.boundingRect();
-            if (!ri.intersects(rj)) continue;
-
-            // One wider than tall, the other taller than wide?
-            const bool iH = ri.width() > ri.height();
-            const bool jH = rj.width() > rj.height();
-            if (iH == jH) continue;   // both same orientation → not a +
-
-            // Both should be short relative to the expression
-            if (ri.width() > eW * 0.35 || rj.width() > eW * 0.35) continue;
-            if (ri.height() > eH * 0.55 || rj.height() > eH * 0.55) continue;
-
-            hasPlus = true;
-            break;
-        }
-    }
-
-    // ── 3c. Minus-sign detection ─────────────────────────────────────
-    //   A single short horizontal stroke in the middle-height band
-    //   that is NOT part of an "=" pair (already filtered).
-    bool hasMinus = false;
-    for (const auto *s : expr) {
-        if (!isHorizontalStroke(s->path, 0.30)) continue;
-        const QRectF sb = s->path.boundingRect();
-        if (sb.width() > eW * 0.35) continue; // too wide → probably a fraction line
-        const qreal cy = sb.center().y();
-        if (cy > eBB.top() + eH * 0.25 && cy < eBB.top() + eH * 0.75) {
-            hasMinus = true;
-            break;
-        }
-    }
-
-    // ── 3d. Fraction line detection ──────────────────────────────────
-    //   A long horizontal stroke spanning most of the expression width.
-    bool hasFraction = false;
-    for (const auto *s : expr) {
-        if (!isHorizontalStroke(s->path, 0.20)) continue;
-        if (s->path.boundingRect().width() > eW * 0.50) {
-            hasFraction = true;
-            break;
-        }
-    }
-
-    // ── 3e. Average curvature of expression strokes ──────────────────
-    qreal totalCurv = 0.0;
-    int   curvN     = 0;
-    for (const auto *s : expr) {
-        const qreal c = strokeCurvature(s->path);
-        if (c > 0.0) { totalCurv += c; ++curvN; }
-    }
-    const qreal avgCurv = curvN > 0 ? totalCurv / curvN : 0.0;
-
-    // ══════════════════════════════════════════════════════════════════
-    //  STEP 4 — Build the expression from detected features
-    // ══════════════════════════════════════════════════════════════════
-
-    // Fraction → 1/x
-    if (hasFraction && !superscriptCount) {
-        return QStringLiteral("1/x");
-    }
-
-    // Superscript → x^2 variant
-    if (superscriptCount >= 1) {
-        if (hasPlus)  return QStringLiteral("x^2+1");
-        if (hasMinus) return QStringLiteral("x^2-1");
-        return QStringLiteral("x^2");
-    }
-
-    // High curvature + wide → sin/cos
-    if (avgCurv > 8.0 && eW / qMax(1.0, eH) > 1.5)
-        return QStringLiteral("sin(x)");
-
-    // Moderate curvature → x^2
-    if (avgCurv > 5.5)
-        return QStringLiteral("x^2");
-
-    // Plus → x+1
-    if (hasPlus) return QStringLiteral("x+1");
-
-    // Minus → x-1
-    if (hasMinus) return QStringLiteral("x-1");
-
-    // Very few strokes, low curvature → simple linear
-    if (baseCount <= 2 && avgCurv < 3.0)
-        return QStringLiteral("x");
-
-    return QStringLiteral("2*x");
 }

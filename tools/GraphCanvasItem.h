@@ -18,13 +18,18 @@ public:
     GraphObject toData() const;
     void fromData(const GraphObject& d);
     /// Update only the function list + selectedFunction without touching position/size.
-    void updateFunctions(const QVector<GraphFunction>& fns, int selectedFn);
+    /// `previewFn` is transient (not in GraphObject / .bnote); drawn dashed.
+    void updateFunctions(const QVector<GraphFunction>& fns, int selectedFn,
+                         int previewFn = -1);
 
     /// After external `fromData` (e.g. axis dialog), call this so MultiPageNoteView can sync the note.
     void notifyGraphChanged();
 
     int selectedFunction() const { return m_data.selectedFunction; }
     void setSelectedFunction(int idx);
+    /// Live-preview slot index (−1 = none). Not persisted.
+    int livePreviewIndex() const { return m_livePreviewIndex; }
+    void setLivePreviewIndex(int idx);
     GraphObject& data() { return m_data; }
     const GraphObject& data() const { return m_data; }
 
@@ -54,6 +59,8 @@ public:
 
     /// Scene-local hit on a draggable root handle of the selected function.
     int hitRootHandleAtScene(const QPointF &scenePos, double *outRootX = nullptr) const;
+    /// Roots of the plotted curve (f, or f′ when the selection is an Ableitungskurve).
+    QVector<double> selectedRoots() const;
 
 signals:
     void graphChanged();
@@ -82,11 +89,11 @@ private:
     QRectF plusButtonHitLocalRect() const;
     QRectF plotAreaLocalRect() const;
     bool hitXAxisAtLocal(const QPointF& localPos, double* outDataX) const;
-    QVector<double> selectedRoots() const;
     void applyMovedRoot(double oldX, double newX);
 
     QRectF m_rect{0, 0, 280, 180};
     GraphObject m_data;
+    int m_livePreviewIndex{-1};
     int m_committedPlusCount{0};
     bool m_plusSuppressed{false};
     bool m_resizing{false};

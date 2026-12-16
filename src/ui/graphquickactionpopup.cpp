@@ -66,6 +66,7 @@ GraphQuickActionPopup::GraphQuickActionPopup(QWidget *parent) : QWidget(parent) 
     m_btnAnalyse->setToolTip(QStringLiteral("Kurvendiskussion"));
     m_menuAnalyse = new QMenu(this);
     rebuildAnalyseMenu();
+    connect(m_menuAnalyse, &QMenu::aboutToShow, this, [this]() { rebuildAnalyseMenu(); });
     m_btnAnalyse->setMenu(m_menuAnalyse);
     m_btnAnalyse->setPopupMode(QToolButton::InstantPopup);
 
@@ -199,35 +200,57 @@ void GraphQuickActionPopup::rebuildAnalyseMenu() {
         "QMenu { background-color: %1; color: %2; border: 1px solid %3; "
         "border-radius: 8px; padding: 4px; }"
         "QMenu::item { padding: 8px 24px 8px 12px; border-radius: 6px; }"
-        "QMenu::item:selected { background-color: %4; }")
+        "QMenu::item:selected { background-color: %4; }"
+        "QMenu::indicator { width: 14px; height: 14px; }")
                                      .arg(page, text,
                                           NoteChrome::rgbaCss(NoteChrome::accent(), 110),
                                           NoteChrome::rgbaCss(NoteChrome::accent(), 90)));
-    connect(m_menuAnalyse->addAction(QStringLiteral("Nullstellen (N)")), &QAction::triggered, this,
-            [this]() { emit toggleRequested(QStringLiteral("roots")); });
-    connect(m_menuAnalyse->addAction(QStringLiteral("Extremstellen (H/T)")), &QAction::triggered, this,
-            [this]() { emit toggleRequested(QStringLiteral("extrema")); });
-    connect(m_menuAnalyse->addAction(QStringLiteral("Wendepunkte (W)")), &QAction::triggered, this,
-            [this]() { emit toggleRequested(QStringLiteral("inflection")); });
-    connect(m_menuAnalyse->addAction(QStringLiteral("Schnittpunkte (S)")), &QAction::triggered, this,
-            [this]() { emit toggleRequested(QStringLiteral("intersections")); });
-    connect(m_menuAnalyse->addAction(QStringLiteral("Ableitung f'")), &QAction::triggered, this,
-            [this]() { emit toggleRequested(QStringLiteral("derivative")); });
-    connect(m_menuAnalyse->addAction(QStringLiteral("2. Ableitung f''")), &QAction::triggered, this,
-            [this]() { emit toggleRequested(QStringLiteral("second_derivative")); });
+
+    GraphFunction fn;
+    GraphObject obj;
+    bool hasFn = false;
+    if (m_bound) {
+        obj = m_bound->data();
+        if (obj.selectedFunction >= 0 && obj.selectedFunction < obj.functions.size()) {
+            fn = obj.functions[obj.selectedFunction];
+            hasFn = true;
+        }
+    }
+
+    auto addToggle = [this](const QString &label, const QString &key, bool checked) {
+        QAction *a = m_menuAnalyse->addAction(label);
+        a->setCheckable(true);
+        a->setChecked(checked);
+        connect(a, &QAction::triggered, this, [this, key]() { emit toggleRequested(key); });
+        return a;
+    };
+
+    addToggle(QStringLiteral("Nullstellen (N)"), QStringLiteral("roots"),
+              hasFn && fn.showRoots);
+    addToggle(QStringLiteral("Extremstellen (H/T)"), QStringLiteral("extrema"),
+              hasFn && fn.showExtrema);
+    addToggle(QStringLiteral("Wendepunkte (W)"), QStringLiteral("inflection"),
+              hasFn && fn.showInflection);
+    addToggle(QStringLiteral("Schnittpunkte (S)"), QStringLiteral("intersections"),
+              hasFn && fn.showIntersections);
+    addToggle(QStringLiteral("Ableitung f'"), QStringLiteral("derivative"),
+              hasFn && fn.showDerivative);
+    addToggle(QStringLiteral("2. Ableitung f''"), QStringLiteral("second_derivative"),
+              hasFn && fn.showSecondDerivative);
+    // One-shot create — not a sticky flag.
     connect(m_menuAnalyse->addAction(QStringLiteral("Ableitungskurve")), &QAction::triggered, this,
             [this]() { emit toggleRequested(QStringLiteral("derivative_create")); });
-    connect(m_menuAnalyse->addAction(QStringLiteral("Integral ∫")), &QAction::triggered, this,
-            [this]() { emit toggleRequested(QStringLiteral("integral")); });
+    addToggle(QStringLiteral("Integral ∫"), QStringLiteral("integral"),
+              hasFn && fn.showIntegral);
     m_menuAnalyse->addSeparator();
-    connect(m_menuAnalyse->addAction(QStringLiteral("Ansicht: Analyse-Labels")), &QAction::triggered,
-            this, [this]() { emit toggleRequested(QStringLiteral("view_labels")); });
-    connect(m_menuAnalyse->addAction(QStringLiteral("Ansicht: Legend")), &QAction::triggered, this,
-            [this]() { emit toggleRequested(QStringLiteral("view_legend")); });
-    connect(m_menuAnalyse->addAction(QStringLiteral("Ansicht: Wertetabelle")), &QAction::triggered,
-            this, [this]() { emit toggleRequested(QStringLiteral("view_vtable")); });
-    connect(m_menuAnalyse->addAction(QStringLiteral("Ansicht: Graph-Gitter")), &QAction::triggered,
-            this, [this]() { emit toggleRequested(QStringLiteral("view_grid")); });
+    addToggle(QStringLiteral("Ansicht: Analyse-Labels"), QStringLiteral("view_labels"),
+              m_bound && obj.showAnalysisLabels);
+    addToggle(QStringLiteral("Ansicht: Legend"), QStringLiteral("view_legend"),
+              m_bound && obj.showLegend);
+    addToggle(QStringLiteral("Ansicht: Wertetabelle"), QStringLiteral("view_vtable"),
+              m_bound && obj.showValueTable);
+    addToggle(QStringLiteral("Ansicht: Graph-Gitter"), QStringLiteral("view_grid"),
+              m_bound && obj.showPlotGrid);
 }
 
 void GraphQuickActionPopup::syncParamRow(GraphCanvasItem *item) {
@@ -269,6 +292,7 @@ void GraphQuickActionPopup::syncParamRow(GraphCanvasItem *item) {
 void GraphQuickActionPopup::bind(GraphCanvasItem *item) {
     if (!m_x0)
         return;
+    m_bound = item;
     m_x0->blockSignals(true);
     if (!item) {
         m_x0->setValue(0.0);

@@ -161,13 +161,18 @@ int main(int argc, char *argv[]) {
   QString handOff = deepLink;
   if (handOff.isEmpty() && !fileArg.isEmpty() && QFileInfo::exists(fileArg))
     handOff = QStringLiteral("OPENFILE ") + fileArg;
-  if (DesktopDeepLink::instance().handOffToRunningInstance(
+  // Snapshot runs beside an open Blop: no hand-off, no protocol server steal.
+  const bool uiSnapshot = qEnvironmentVariableIsSet("BLOP_UI_SNAPSHOT");
+  if (!uiSnapshot &&
+      DesktopDeepLink::instance().handOffToRunningInstance(
           handOff.isEmpty() ? QStringLiteral("ACTIVATE") : handOff)) {
     return 0;
   }
-  // Only the primary instance touches the registry / sidecar DLLs.
-  DesktopDeepLink::registerProtocolHandler();
-  DesktopDeepLink::instance().startServer();
+  if (!uiSnapshot) {
+    // Only the primary instance touches the registry / sidecar DLLs.
+    DesktopDeepLink::registerProtocolHandler();
+    DesktopDeepLink::instance().startServer();
+  }
 #else
   QString deepLink;
 #endif

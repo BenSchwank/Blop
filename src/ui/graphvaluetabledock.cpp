@@ -91,6 +91,9 @@ void GraphValueTableDock::rebuildTable(GraphCanvasItem *item) {
     }
     rows.append({x, y});
   }
+  m_table->setHorizontalHeaderLabels(
+      {QStringLiteral("x"),
+       f.isDerivativeCurve ? QStringLiteral("f'(x)") : QStringLiteral("f(x)")});
   m_table->setRowCount(rows.size());
   for (int i = 0; i < rows.size(); ++i) {
     m_table->setItem(i, 0, new QTableWidgetItem(QString::number(rows[i].first, 'g', 5)));

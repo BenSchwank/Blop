@@ -141,6 +141,8 @@ public:
     /// Dev: faehrt alle Notiz-Tools mit synthetischen Maus-Events durch die
     /// echte View (Screenshots + tools.log nach `dir`).
     void debugSnapshotTools(const QString &dir);
+    /// Dev: langsamer Graph-only Smoke — 3 Funktionen + Nullstellen-Log/Shots.
+    void debugSnapshotGraphRootsSlow(const QString &dir);
 
 public slots:
     void onSelectionChanged();
@@ -352,6 +354,8 @@ private:
     void abandonGraphEntrySession();
     void openGraphEntryBarForGraph(GraphCanvasItem* gi, bool fromPlus = false);
     void openGraphFormulaZone(GraphCanvasItem* gi);
+    /// After FormulaTool places a graph: select + Legend, no axis modal.
+    void activatePlacedGraph(GraphCanvasItem* gi);
 
     void syncGraphPlusLayout(GraphCanvasItem* gi);
     void bindGraphChrome(GraphCanvasItem* gi);
