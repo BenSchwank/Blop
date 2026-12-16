@@ -52,6 +52,7 @@ class QFrame;
 class QVariantAnimation;
 class DocumentTabBar;
 class BlopWindowControls;
+class FocusTimerChip;
 class LibraryTagsPanel;
 class LibraryOrgBar;
 class LibraryListHeader;
@@ -329,6 +330,15 @@ private slots:
   void onTabChanged(int index);
 
   void setPageSettingsOverlayVisible(bool show);
+  /// Oeffnet das "Seite & Notiz"-Overlay und waehlt direkt einen Tab
+  /// (0 = Optionen, 1 = Werkzeuge, 2 = Tags).
+  void showPageSettingsTab(int index);
+  /// Sichtbarkeit des Eigenschaften-Panels (Properties-Panel) setzen.
+  void setToolPropertiesVisible(bool on);
+  /// Checked-Zustaende der toolOpt:*-Buttons im Werkzeuge-Tab neu lesen.
+  void refreshToolOptionButtons();
+  /// Dev harness (BLOP_UI_SNAPSHOT, Schritt 19): Werkzeuge-Tab + ⋯-Panel.
+  void debugSnapshotToolOverlay(const QString &dir);
   void syncPageSettingsPanelFromEditor();
   void onTogglePageManager();
   void onEditorNoteOverflowMenu();
@@ -741,6 +751,7 @@ private:
   QWidget *m_editorTitleControls{nullptr};
 #ifndef Q_OS_ANDROID
   BlopWindowControls *m_winControls{nullptr};
+  FocusTimerChip *m_focusChip{nullptr};
 #endif
   QPoint m_windowDragPos;
   bool m_isDragging{false};
@@ -768,6 +779,7 @@ private:
 
   QWidget *m_sidebarContainer{nullptr};
   QWidget *m_sidebarNavPanel{nullptr};
+  QWidget *m_sidebarNavCard{nullptr};
   QScrollArea *m_sidebarMidScroll{nullptr};
   QWidget *m_sidebarMidHost{nullptr};
   QVBoxLayout *m_sidebarMidLay{nullptr};
@@ -918,8 +930,10 @@ private:
   /// Large Seite & Notiz modal: left nav + stacked content (not QTabWidget).
   class QStackedWidget *m_pageSettingsTabs{nullptr};
   QWidget *m_pageSettingsTabOptions{nullptr};
+  QWidget *m_pageSettingsTabTools{nullptr};
   QWidget *m_pageSettingsTabTags{nullptr};
   QPushButton *m_pageSettingsNavOptions{nullptr};
+  QPushButton *m_pageSettingsNavTools{nullptr};
   QPushButton *m_pageSettingsNavTags{nullptr};
 
   // Quick-Tags Sidebar

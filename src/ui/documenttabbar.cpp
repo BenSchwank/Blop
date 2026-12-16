@@ -77,7 +77,7 @@ QColor readingMarkActiveFill(bool noteChrome) {
   // Studio Canvas: raised dark pill on charcoal title — never match
   // toolbarFill (same luminance) or text goes dark-on-dark.
   if (noteChrome)
-    return QColor(0x27, 0x2B, 0x36);
+    return QColor(0x2C, 0x2C, 0x2E);
   // One step lighter than the charcoal title bar.
   const QColor bar = BlopStyle::libraryTitleBar();
   return QColor(qMin(255, bar.red() + 28), qMin(255, bar.green() + 30),

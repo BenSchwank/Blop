@@ -67,17 +67,17 @@ QColor paperBorder();        // #E3E3E3
 QColor paperPrimaryLight();  // #EFF6FF active segment / nav fill
 QColor paperHover();         // #EBEBEB menu/row hover
 QColor lightModalBackdrop(); // rgba(15,23,42,0.4)
-QColor obsidianBg();         // #23252A chrome / content
-QColor obsidianDesk();       // #1A1916 workspace rail (= sidebar)
-QColor obsidianNav();        // #1A1916 library sidebar (dark anchor)
+QColor obsidianBg();         // #202020 chrome / content
+QColor obsidianDesk();       // #181818 workspace rail (= sidebar)
+QColor obsidianNav();        // #181818 library sidebar (dark anchor)
 QColor obsidianText();       // #F4F5F7
-QColor obsidianSheet();      // #353840 overflow / elevated note cards
-QColor obsidianContent();    // #23252A Dark library desk (cards float above)
+QColor obsidianSheet();      // #2E2E2E overflow / elevated note cards
+QColor obsidianContent();    // #202020 Dark library desk (cards float above)
 
 /// Library shell: title bar, icon rail, sidebars, and the note list.
-QColor libraryTitleBar();  // Chrome band: Dark #12141A / Light #1A1C1E
+QColor libraryTitleBar();  // Chrome band: Dark #131313 / Light #1B1B1B
 QColor libraryIconRail();  // Thin left rail — always mirrors libraryTitleBar()
-QColor librarySidebar();   // Dark #1C1F28 / Light #F0F0F0 nav well
+QColor librarySidebar();   // Dark #1C1C1C / Light #F0F0F0 nav well
 QColor libraryMain();      // Light: #FFFFFF note list
 
 int surfaceRadiusDp();

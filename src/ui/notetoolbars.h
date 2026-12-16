@@ -48,6 +48,8 @@ struct NoteToolTile {
   bool hittable{true};
   qreal iconSize{22};
   qreal radius{10};
+  int ring{0};   ///< radiant settings ring (1 = width, 2 = colors)
+  int value{0};  ///< ring payload (stroke width)
 };
 
 /// Custom-painted toolbar: shared hover/press/active handling.
@@ -59,6 +61,10 @@ public:
   void refreshActive();
   /// Dev (BLOP_UI_SNAPSHOT): echter Press/Release auf dem Tile des Tools.
   bool debugClickTool(ToolMode mode);
+  /// Dev harness: enumerate / click every tile (incl. radiant setting rings).
+  int debugTileCount() const { return m_tiles.size(); }
+  QString debugTileInfo(int index) const;
+  bool debugClickTile(int index);
 
 signals:
   void undoRequested();
@@ -66,6 +72,10 @@ signals:
   void moreRequested(const QPoint &globalPos);
   void toolOptionsRequested();
   void penStudioRequested();
+  /// Kontext-Einstellungen des aktiven Werkzeugs an diesem Punkt oeffnen.
+  void settingsPopupRequested(const QPoint &globalPos);
+  /// "Seite & Notiz"-Overlay, Werkzeuge-Tab oeffnen (Rest-Einstellungen).
+  void toolSettingsOverlayRequested();
 
 protected:
   virtual void rebuildTiles() = 0;
@@ -77,7 +87,10 @@ protected:
   virtual QColor hoverFill() const;
   bool tileActive(const NoteToolTile &t) const;
   int tileAt(const QPointF &pos) const;
-  void activate(int index);
+  virtual void activate(int index);
+  /// Schnell-Einstellungen des aktiven Werkzeugs: Popup wenn es Color/Size-
+  /// Gruppen hat, sonst das "Seite & Notiz"-Overlay (Werkzeuge-Tab).
+  void openToolSettings(const QPoint &globalPos);
   void paintGlyphAt(QPainter &p, const QString &icon, const QPointF &center,
                     qreal size, const QColor &color) const;
   void paintTileContent(QPainter &p, const NoteToolTile &t,
@@ -146,11 +159,9 @@ protected:
   QColor hoverFill() const override;
 
 private:
-  void showEraserPopover(const QPoint &globalAnchor);
   void showShapesPopover(const QPoint &globalAnchor);
   void showMeasurePopover(const QPoint &globalAnchor);
   void scheduleChromeIdle();
-  int widthPresetAt(const NoteToolTile &t, const QPointF &local) const;
 
   QTimer *m_idleTimer{nullptr};
   QGraphicsOpacityEffect *m_fade{nullptr};
@@ -166,9 +177,20 @@ protected:
   void rebuildTiles() override;
   void paintSkin(QPainter &p) override;
   void paintTile(QPainter &p, const NoteToolTile &t, int index) override;
+  void activate(int index) override;
 
 private:
+  void setSettingsOpen(bool on);
+  void applyExpandedSize(bool big);
+  qreal ringProgress(int ring) const;
+  /// Modus, dessen Einstellungen die Ringe/Swash-Puck gerade zeigen:
+  /// das aktive Werkzeug, falls es ein Modell hat, sonst der Stift.
+  ToolMode ringTargetMode() const;
+
   QPointF m_center;
+  bool m_settingsOpen{false};
+  qreal m_ringProgress{0.0};
+  class QVariantAnimation *m_ringAnim{nullptr};
 };
 
 /// Two-column scientific rail with a color wheel at the bottom.
@@ -222,16 +244,24 @@ public:
   bool studioOpensBelow() const;
   void raiseAll();
 
+  /// Dev harness: das aktuell offene Einstellungs-Panel (oder nullptr).
+  QWidget *settingsPopup() const;
+  /// Dev harness: das geoeffnete "Weitere Werkzeuge"-Panel (oder nullptr).
+  QWidget *toolMenuPopup() const;
+  /// MINT-Werkzeuge (Formel usw.) in den Leisten ein-/ausblenden.
+  void setMintToolsVisible(bool on);
+
 signals:
   void undoRequested();
   void redoRequested();
   void toolOptionsRequested();
   void penStudioRequested();
+  void toolSettingsOverlayRequested();
   void styleChanged();
 
 private:
   QWidget *activeWidget() const;
-  void showStyleMenu(const QPoint &globalPos);
+  void showToolMenu(const QPoint &globalPos);
 
   QPointer<QWidget> m_surface;
   NoteBarToolbar *m_bar{nullptr};
@@ -239,6 +269,8 @@ private:
   NoteRadiantToolbar *m_radiant{nullptr};
   NoteScienceToolbar *m_science{nullptr};
   NotePenWidthChip *m_chip{nullptr};
+  class NoteSettingsPopup *m_settingsPopup{nullptr};
+  class NoteToolMenuPopup *m_toolMenu{nullptr};
   bool m_visible{false};
   int m_topInset{0};
 };

@@ -25,7 +25,7 @@
 namespace {
 
 QColor panelFill() {
-  return NoteChrome::isDark() ? QColor(0x18, 0x1B, 0x22) : QColor(0xFF, 0xFF, 0xFF);
+  return NoteChrome::isDark() ? QColor(0x18, 0x18, 0x18) : QColor(0xFF, 0xFF, 0xFF);
 }
 
 QColor panelInk() {

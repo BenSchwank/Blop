@@ -35,42 +35,71 @@ inline void toggleMode() {
 inline bool isDark() { return mode() == Mode::Dark; }
 
 inline QColor canvasBg() {
-  // Studio Canvas dark well; Light slate keeps A4 contrast.
-  return isDark() ? QColor(0x26, 0x29, 0x30) : QColor(0xE2, 0xE8, 0xF0);
+  // Studio Canvas dark well; Light neutral gray keeps A4 contrast.
+  return isDark() ? QColor(0x26, 0x26, 0x26) : QColor(0xE6, 0xE6, 0xE6);
 }
 /// Hairline between the L-frame and the note well.
-inline QColor frameEdge() { return QColor(0x4A, 0x4E, 0x58); }
+inline QColor frameEdge() { return QColor(0x4C, 0x4C, 0x4C); }
 inline QColor panelBg() {
-  // Light slate family — aligned with canvasBg / rail / Zoom HUD.
-  return isDark() ? QColor(0x23, 0x25, 0x2A) : QColor(0xF8, 0xFA, 0xFC);
+  // Light neutral family — aligned with canvasBg / rail / Zoom HUD.
+  return isDark() ? QColor(0x20, 0x20, 0x20) : QColor(0xFA, 0xFA, 0xFA);
 }
 inline QColor panelElevated() {
-  return isDark() ? QColor(0x35, 0x38, 0x40) : QColor(255, 255, 255);
+  return isDark() ? QColor(0x2E, 0x2E, 0x2E) : QColor(255, 255, 255);
 }
 inline QColor border() {
-  return isDark() ? QColor(0x52, 0x56, 0x5E) : QColor(0xCB, 0xD5, 0xE1);
+  return isDark() ? QColor(0x55, 0x55, 0x55) : QColor(0xD4, 0xD4, 0xD4);
 }
 inline QColor borderSoft() {
-  return isDark() ? QColor(0x3C, 0x3F, 0x46) : QColor(0xE2, 0xE8, 0xF0);
+  return isDark() ? QColor(0x3E, 0x3E, 0x3E) : QColor(0xE5, 0xE5, 0xE5);
 }
 inline QColor textPrimary() {
-  return isDark() ? QColor(0xF4, 0xF5, 0xF7) : QColor(0x0F, 0x17, 0x2A);
+  return isDark() ? QColor(0xF4, 0xF5, 0xF7) : QColor(0x17, 0x17, 0x17);
 }
 inline QColor textSecondary() {
-  return isDark() ? QColor(0xA7, 0xAD, 0xB6) : QColor(0x47, 0x55, 0x69);
+  return isDark() ? QColor(0xAB, 0xAB, 0xAB) : QColor(0x52, 0x52, 0x52);
 }
 inline QColor accent() { return QColor(91, 157, 255); }
 inline QColor accentSoft() { return QColor(91, 157, 255, 40); }
+
+/// Satin popup card shared by the note settings popup and the ⋯ tool menu:
+/// soft shadow stack + matte gradient + hairline + top bevel.
+inline void paintSatinPopupCard(QPainter &p, const QRectF &card, qreal rad,
+                                qreal s) {
+  const bool dark = isDark();
+  p.setPen(Qt::NoPen);
+  for (int i = 6; i >= 1; --i) {
+    p.setBrush(QColor(0, 0, 0, dark ? 9 : 6));
+    p.drawRoundedRect(card.translated(0, i * 0.8 * s), rad + i * 0.4,
+                      rad + i * 0.4);
+  }
+  QLinearGradient g(card.topLeft(), card.bottomLeft());
+  if (dark) {
+    g.setColorAt(0.0, QColor(0x38, 0x39, 0x3E));
+    g.setColorAt(1.0, QColor(0x26, 0x27, 0x2B));
+  } else {
+    g.setColorAt(0.0, QColor(0xFF, 0xFF, 0xFF));
+    g.setColorAt(1.0, QColor(0xEC, 0xED, 0xF0));
+  }
+  p.setBrush(g);
+  p.drawRoundedRect(card, rad, rad);
+  p.setPen(QPen(dark ? QColor(0, 0, 0, 120) : QColor(0, 0, 0, 40), 1));
+  p.setBrush(Qt::NoBrush);
+  p.drawRoundedRect(card, rad, rad);
+  p.setPen(QPen(dark ? QColor(255, 255, 255, 40) : QColor(255, 255, 255, 230),
+                1));
+  p.drawRoundedRect(card.adjusted(1, 1, -1, -1.6 * s), rad - 1, rad - 1);
+}
 inline QColor toolbarFill() {
   // Title bar / tool chrome sits on the content step, above the sidebar.
-  return isDark() ? QColor(0x23, 0x25, 0x2A) : QColor(255, 255, 255);
+  return isDark() ? QColor(0x20, 0x20, 0x20) : QColor(255, 255, 255);
 }
 inline QColor toolbarFillEnd() {
-  return isDark() ? QColor(0x1A, 0x19, 0x16) : QColor(0xF8, 0xFA, 0xFC);
+  return isDark() ? QColor(0x18, 0x18, 0x18) : QColor(0xFA, 0xFA, 0xFA);
 }
 /// Floating bottom notch: stronger edge so it never blends into the canvas.
 inline QColor notchBorder() {
-  return isDark() ? QColor(0x4A, 0x4E, 0x58) : QColor(0xCB, 0xD5, 0xE1);
+  return isDark() ? QColor(0x4C, 0x4C, 0x4C) : QColor(0xD4, 0xD4, 0xD4);
 }
 
 inline QString rgbaCss(const QColor &c, int alpha = -1) {
@@ -141,13 +170,13 @@ inline void clampPopupToHost(QWidget *popup, const QPoint &globalPos,
 /// die Referenz fuer Aufbau und Farben ist. Folgen dem Darstellungsmodus
 /// (Hell / Dunkel / System -> BlopTheme::isDark()).
 inline QColor studioFill() {
-  return isDark() ? QColor(0x18, 0x1B, 0x22) : QColor(0xFF, 0xFF, 0xFF);
+  return isDark() ? QColor(0x18, 0x18, 0x18) : QColor(0xFF, 0xFF, 0xFF);
 }
 inline QColor studioInk() {
   return isDark() ? QColor(0xF4, 0xF6, 0xFA) : QColor(0x22, 0x22, 0x22);
 }
 inline QColor studioMuted() {
-  return isDark() ? QColor(0xA7, 0xAD, 0xB6) : QColor(0x6B, 0x6B, 0x6B);
+  return isDark() ? QColor(0xAB, 0xAB, 0xAB) : QColor(0x6B, 0x6B, 0x6B);
 }
 inline QColor studioEdge() {
   return isDark() ? QColor(255, 255, 255, 31) : QColor(0xE5, 0xE7, 0xEB);

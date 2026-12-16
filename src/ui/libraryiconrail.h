@@ -12,6 +12,7 @@ class QLabel;
 class QToolButton;
 class QVBoxLayout;
 class QHideEvent;
+class QVariantAnimation;
 
 /// K-style charcoal icon rail (far left of the library shell).
 class LibraryIconRail : public QWidget {
@@ -40,6 +41,7 @@ signals:
 protected:
   void paintEvent(QPaintEvent *event) override;
   void hideEvent(QHideEvent *event) override;
+  bool event(QEvent *event) override;
   bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
@@ -55,6 +57,11 @@ private:
   QLabel *m_flyout{nullptr};
   QPixmap m_brand;
   QString m_active{QStringLiteral("home")};
+  /// Desktop ink blob: the id the icon tint currently belongs to.
+  QString m_visualActive{QStringLiteral("home")};
+  QString m_fromId;
+  qreal m_t{1.0};
+  QVariantAnimation *m_blobAnim{nullptr};
   QColor m_accent;
   bool m_innerEdge{false};
   QString m_avatar;

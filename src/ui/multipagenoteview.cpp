@@ -18,6 +18,8 @@
 #include "uiscale.h"
 #include "notepagerenderer.h"
 #include "notetoolbars.h"
+#include "notesettingspopup.h"
+#include "notetoolsettings.h"
 #include "NoteManager.h"
 #include <QApplication>
 #include <QTextCursor>
@@ -139,6 +141,7 @@ namespace {
 // plus a runtime serial. syncStrokesToNote() rebuilds the model from them.
 constexpr int kStrokeSnapKey = 0x5301;
 constexpr int kStrokeSerialKey = 0x5302;
+constexpr int kRevealSeqKey = 0x5303; // stagger index for the hydration reveal
 quint64 g_strokeSerial = 0;
 
 void tagStrokeItem(QGraphicsItem *item, const Stroke &s) {
@@ -2133,11 +2136,13 @@ void MultiPageNoteView::hydratePageContent(int i) {
     return;
   m_hydratedPages.insert(i);
 
+  QVector<QGraphicsItem *> revealItems;
   bool wasBlocked = scene_.blockSignals(true);
   for (const auto &s : note_->pages[i].strokes) {
     QGraphicsPathItem *item = createStrokeGraphicsItem(s);
     item->setParentItem(pageItems_[i]);
     item->setPos(0, 0);
+    revealItems.append(item);
   }
   for (const auto& g : note_->pages[i].graphs) {
     auto* gi = new GraphCanvasItem(g.rect);
@@ -2148,6 +2153,7 @@ void MultiPageNoteView::hydratePageContent(int i) {
     gi->setZValue(4.0);
     bindGraphItemSignals(gi);
     syncGraphPlusLayout(gi);
+    revealItems.append(gi);
   }
   for (const auto &sn : note_->pages[i].stickies) {
     createStickyNoteItem(sn, i);
@@ -2159,6 +2165,45 @@ void MultiPageNoteView::hydratePageContent(int i) {
     createImageItem(im, i);
   }
   scene_.blockSignals(wasBlocked);
+
+  // Ink reveal: strokes fade in staggered in their original draw order, so a
+  // freshly hydrated page looks like the ink flows on instead of popping in.
+  // Items are marked with a sequence key and driven through childItems() so
+  // the animation never touches a deleted item.
+  if (!BlopMotion::reduceMotion() && revealItems.size() > 1) {
+    const qreal totalMs = 420.0;
+    const qreal fadeMs = 150.0;
+    const qreal step = qMin(30.0, (totalMs - fadeMs) / (revealItems.size() - 1));
+    int seq = 0;
+    for (QGraphicsItem *it : revealItems)
+      if (it) {
+        it->setData(kRevealSeqKey, seq++);
+        it->setOpacity(0.0);
+      }
+    QGraphicsItem *page = pageItems_[i];
+    const int pageIdx = i;
+    auto *anim = new QVariantAnimation(this);
+    anim->setDuration(int(totalMs));
+    anim->setStartValue(0.0);
+    anim->setEndValue(1.0);
+    connect(anim, &QVariantAnimation::valueChanged, this,
+            [this, page, pageIdx, totalMs, fadeMs,
+             step](const QVariant &v) {
+              if (pageIdx >= pageItems_.size() ||
+                  pageItems_[pageIdx] != page || !page->scene())
+                return;
+              const qreal head = v.toReal() * totalMs;
+              for (QGraphicsItem *c : page->childItems()) {
+                const QVariant seqV = c->data(kRevealSeqKey);
+                if (!seqV.isValid())
+                  continue;
+                const qreal local = qBound(
+                    0.0, (head - seqV.toInt() * step) / fadeMs, 1.0);
+                c->setOpacity(local);
+              }
+            });
+    anim->start(QAbstractAnimation::DeleteWhenStopped);
+  }
 }
 
 void MultiPageNoteView::hydrateVisibleRange() {
@@ -3094,7 +3139,10 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
       log(QStringLiteral("   guard: closed modal %1 '%2' title='%3'")
               .arg(QString::fromLatin1(d->metaObject()->className()),
                    d->objectName(), d->windowTitle()));
-      d->reject();
+      // done() statt reject(): der Onboarding-Wizard deaktiviert reject()
+      // absichtlich (kein Esc im First-Run), der Harness muss ihn trotzdem
+      // schliessen koennen.
+      d->done(QDialog::Rejected);
     }
   });
   dialogGuard->start(700);
@@ -3571,8 +3619,191 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
     if (followed)
       BlopTheme::instance().setFollowSystem(true);
     wait(200);
+
+    // 17 Tile-Sweep: jedes Tile der aktiven Toolbar einmal echt anklicken
+    // (Radiant: inkl. der Einstellungs-Ringe, die "Breite" aufklappt).
+    log(QStringLiteral("17 sweep %1 tiles=%2")
+            .arg(QString::fromLatin1(tb->metaObject()->className()))
+            .arg(tb->debugTileCount()));
+    auto penCfg = [&]() {
+      ToolMode m = mgr.activeToolMode();
+      if (m != ToolMode::Pen && m != ToolMode::Pencil &&
+          m != ToolMode::Highlighter)
+        m = ToolMode::Pen;
+      return mgr.configFor(m);
+    };
+    for (int i = 0; i < tb->debugTileCount() && i < 80; ++i) {
+      const QString info = tb->debugTileInfo(i);
+      const bool hit = tb->debugClickTile(i);
+      wait(260);
+      const ToolConfig cfg = penCfg();
+      log(QStringLiteral("17 [%1] %2 -> hit=%3 tool=%4 color=%5 width=%6 tiles=%7")
+              .arg(i)
+              .arg(info)
+              .arg(hit)
+              .arg(int(mgr.activeToolMode()))
+              .arg(cfg.penColor.name())
+              .arg(cfg.penWidth)
+              .arg(tb->debugTileCount()));
+      popups(QStringLiteral("17[%1]").arg(i));
+      closePopups();
+    }
+    shot(QStringLiteral("t17_sweep_end.png"));
     if (RulerItem *r = findActiveRuler(&scene_))
       r->setVisible(false);
+
+    // 18 Einstellungs-Verifikation: pro Werkzeug Kontext-Panel bzw. Ringe
+    // oeffnen, jede Option anklicken und die Wirkung auf die ToolConfig
+    // pruefen. Configs werden danach wiederhergestellt.
+    log(QStringLiteral("18 settings-verify"));
+    const ToolMode vtools[] = {ToolMode::Pen,         ToolMode::Pencil,
+                               ToolMode::Highlighter, ToolMode::Eraser,
+                               ToolMode::Lasso,       ToolMode::Text,
+                               ToolMode::StickyNote};
+    QHash<int, ToolConfig> savedCfg;
+    for (ToolMode vm : vtools)
+      savedCfg.insert(int(vm), mgr.configFor(vm));
+    int vpass = 0, vfail = 0;
+    for (ToolMode vm : vtools) {
+      const NoteToolSettings::Model model =
+          NoteToolSettings::quickModelFor(vm);
+      if (model.empty) {
+        log(QStringLiteral("18 mode=%1: skipped (empty quick model)")
+                .arg(int(vm)));
+        continue;
+      }
+      noteActivateTool(vm);
+      wait(200);
+      int toolTile = -1;
+      for (int i = 0; i < tb->debugTileCount(); ++i) {
+        const QString inf = tb->debugTileInfo(i);
+        if (inf.startsWith(QLatin1String("Tool ")) &&
+            inf.contains(QStringLiteral("mode=%1 ").arg(int(vm))))
+          toolTile = i;
+      }
+      if (toolTile < 0) {
+        log(QStringLiteral("18 %1: NO tool tile").arg(model.title));
+        continue;
+      }
+      // Einstellungen oeffnen: Groessen-Chip bevorzugt (immer ein direkter
+      // Oeffner), sonst Klick aufs bereits aktive Werkzeug-Tile. Der Host
+      // toggelt, darum nur EIN Klick und dann pruefen.
+      int openTile = -1;
+      for (int i = 0; i < tb->debugTileCount(); ++i)
+        if (tb->debugTileInfo(i).startsWith(QLatin1String("Width "))) {
+          openTile = i;
+          break;
+        }
+      if (openTile < 0)
+        openTile = toolTile;
+      closePopups();
+      wait(120);
+      NoteSettingsPopup *pp = nullptr;
+      auto findPopup = [&]() -> NoteSettingsPopup * {
+        for (QWidget *w : QApplication::topLevelWidgets())
+          if (NoteSettingsPopup *cand = qobject_cast<NoteSettingsPopup *>(w))
+            if (cand->isVisible())
+              return cand;
+        return nullptr;
+      };
+      auto ringTileCount = [&]() {
+        int n = 0;
+        for (int i = 0; i < tb->debugTileCount(); ++i) {
+          const QRegularExpression rxr(QStringLiteral("ring=(\\d+)"));
+          const QRegularExpressionMatch mr =
+              rxr.match(tb->debugTileInfo(i));
+          if (mr.hasMatch() && mr.captured(1).toInt() > 0)
+            ++n;
+        }
+        return n;
+      };
+      tb->debugClickTile(openTile);
+      wait(450);
+      pp = findPopup();
+      if (!pp && ringTileCount() == 0) {
+        // Toggle-Zustand unbekannt (Radiant-Ringe evtl. zu): nochmal klicken.
+        tb->debugClickTile(openTile);
+        wait(450);
+        pp = findPopup();
+      }
+      int clicks = 0;
+      if (pp) {
+        for (int c = 0; c < pp->debugChipCount(); ++c) {
+          const QString inf = pp->debugChipInfo(c);
+          if (inf == QLatin1String("close") || inf == QLatin1String("editor"))
+            continue;
+          pp->debugClickChip(c);
+          wait(120);
+          ++clicks;
+          // Erwartung: die Gruppe des Chips zeigt danach auf dessen Option.
+          const QRegularExpression rx(
+              QStringLiteral("g=(\\d+)\\((\\w+)\\) opt=(\\d+)"));
+          const QRegularExpressionMatch mch = rx.match(inf);
+          if (mch.hasMatch()) {
+            const int g = mch.captured(1).toInt();
+            const int o = mch.captured(3).toInt();
+            const int sel = NoteToolSettings::selectedIndex(
+                model.groups[g], mgr.configFor(vm));
+            if (sel == o)
+              ++vpass;
+            else {
+              ++vfail;
+              log(QStringLiteral("18 %1 FAIL chip %2 -> sel=%3 statt %4")
+                      .arg(model.title, inf)
+                      .arg(sel)
+                      .arg(o));
+            }
+          }
+        }
+      } else {
+        // Radiant: Einstellungs-Ring-Tiles (ring 1..3) der Reihe nach
+        // klicken. Erwartung: die Gruppe des Tiles (grp) zeigt danach auf
+        // dessen Option (value) — egal ob sie vorher schon gewaehlt war.
+        for (int i = 0; i < tb->debugTileCount(); ++i) {
+          const QString inf = tb->debugTileInfo(i);
+          const QRegularExpression rxr(
+              QStringLiteral("ring=(\\d+) grp=(-?\\d+) value=(\\d+)"));
+          const QRegularExpressionMatch mr = rxr.match(inf);
+          if (!mr.hasMatch() || mr.captured(1).toInt() == 0)
+            continue;
+          const int grp = mr.captured(2).toInt();
+          const int opt = mr.captured(3).toInt();
+          tb->debugClickTile(i);
+          wait(140);
+          ++clicks;
+          bool ok = false;
+          if (grp >= 0 && grp < model.groups.size()) {
+            const int sel = NoteToolSettings::selectedIndex(
+                model.groups[grp], mgr.configFor(vm));
+            ok = (sel == opt);
+          }
+          if (ok)
+            ++vpass;
+          else {
+            ++vfail;
+            log(QStringLiteral("18 %1 FAIL ringtile %2: sel!=opt")
+                    .arg(model.title, inf));
+          }
+        }
+      }
+      const ToolConfig cfg = mgr.configFor(vm);
+      log(QStringLiteral("18 %1: ui=%2 clicks=%3 final color=%4 width=%5")
+              .arg(model.title)
+              .arg(pp ? QStringLiteral("popup") : QStringLiteral("rings/none"))
+              .arg(clicks)
+              .arg(cfg.penColor.name())
+              .arg(cfg.penWidth));
+      closePopups();
+      wait(150);
+    }
+    for (ToolMode vm : vtools) {
+      mgr.configFor(vm) = savedCfg.value(int(vm));
+      if (mgr.activeTool() && mgr.activeToolMode() == vm)
+        mgr.activeTool()->setConfig(savedCfg.value(int(vm)));
+    }
+    log(QStringLiteral("18 settings-verify done: pass=%1 fail=%2")
+            .arg(vpass)
+            .arg(vfail));
   }
   noteActivateTool(ToolMode::Pen);
   dialogGuard->stop();

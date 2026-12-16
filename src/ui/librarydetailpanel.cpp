@@ -720,7 +720,7 @@ void LibraryDetailPanel::applyChrome() {
 
   if (m_emptyIcon) {
     const QColor fill =
-        dark ? QColor(0x24, 0x28, 0x33) : BlopStyle::libraryMain();
+        dark ? QColor(0x1F, 0x1F, 0x1F) : BlopStyle::libraryMain();
     const QColor bd =
         dark ? QColor(255, 255, 255, 40) : BlopStyle::paperBorder();
     m_emptyIcon->setPixmap(emptyPlaceholderPixmap(bd, fill));

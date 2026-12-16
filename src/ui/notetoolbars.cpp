@@ -2,11 +2,13 @@
 
 #include "ToolSettings.h"
 #include "blop_dialogs.h"
-#include "blop_inwindow_menu.h"
 #include "blop_theme.h"
 #include "blopstyle.h"
 #include "moderntoolbar.h"
 #include "notechrome.h"
+#include "notesettingspopup.h"
+#include "notetoolmenu.h"
+#include "notetoolsettings.h"
 #include "shapescatalogpopover.h"
 #include "tools/RulerTool.h"
 #include "tools/ToolManager.h"
@@ -46,9 +48,9 @@
 
 namespace {
 
-const QColor kBg(31, 34, 41);          // #1F2229
-const QColor kBgSoft(43, 47, 56);      // ring tiles / separators
-const QColor kActiveGray(58, 63, 75);  // #3A3F4B
+const QColor kBg(34, 34, 34);          // neutral graphite plate
+const QColor kBgSoft(48, 48, 48);      // ring tiles / separators
+const QColor kActiveGray(62, 62, 62);  // pressed / active neutral
 const QColor kGlyph(242, 244, 248);    // #F2F4F8
 const QColor kLabel(201, 205, 214);    // #C9CDD6
 QColor kAccent() { return NoteChrome::accent(); }
@@ -78,6 +80,50 @@ QPainterPath ringSegment(const QPointF &c, qreal r0, qreal r1, qreal a0,
   return path;
 }
 
+// Annulus sector with all four corners rounded (radius rho). Falls back to a
+// sharp segment when the radius does not fit.
+QPainterPath roundedRingSegment(const QPointF &c, qreal r0, qreal r1, qreal a0,
+                                qreal a1, qreal rho, qreal halfGap = 0) {
+  const qreal span = a1 - a0;
+  rho = qMin(rho, (r1 - r0) * 0.45);
+  if (span <= 0.5 || rho < 0.5)
+    return ringSegment(c, r0, r1, a0, a1);
+  // Angular room each corner circle consumes on the outer (dO) and inner (dI)
+  // arc; shrink rho until both arcs keep enough span between the corners.
+  qreal dO = 0, dI = 0;
+  for (;;) {
+    // Corner centers sit halfGap + rho off the radial boundary line, so the
+    // straight sides stay parallel and every gap has the same pixel width.
+    dO = qRadiansToDegrees(
+        std::asin(qBound(0.0, (halfGap + rho) / (r1 - rho), 0.95)));
+    dI = qRadiansToDegrees(
+        std::asin(qBound(0.0, (halfGap + rho) / (r0 + rho), 0.95)));
+    if ((2 * dO <= span * 0.7 && 2 * dI <= span * 0.7) || rho < 1.0)
+      break;
+    rho *= 0.7;
+  }
+  const auto circ = [](const QPointF &ctr, qreal r) {
+    return QRectF(ctr.x() - r, ctr.y() - r, 2 * r, 2 * r);
+  };
+  const QRectF outer(c.x() - r1, c.y() - r1, 2 * r1, 2 * r1);
+  const QRectF inner(c.x() - r0, c.y() - r0, 2 * r0, 2 * r0);
+  const QPointF ocL = polar(c, r1 - rho, a0 + dO);
+  const QPointF ocR = polar(c, r1 - rho, a1 - dO);
+  const QPointF icL = polar(c, r0 + rho, a0 + dI);
+  const QPointF icR = polar(c, r0 + rho, a1 - dI);
+
+  QPainterPath path;
+  path.arcMoveTo(outer, a0 + dO);
+  path.arcTo(outer, a0 + dO, span - 2 * dO);
+  path.arcTo(circ(ocR, rho), a1 - dO, 90.0 + dO);
+  path.arcTo(circ(icR, rho), a1 + 90.0, 90.0 - dI);
+  path.arcTo(inner, a1 - dI, -(span - 2 * dI));
+  path.arcTo(circ(icL, rho), a0 + dI + 180.0, 90.0 - dI);
+  path.arcTo(circ(ocL, rho), a0 - 90.0, 90.0 + dO);
+  path.closeSubpath();
+  return path;
+}
+
 void drawDotsH(QPainter &p, const QPointF &c, qreal size, const QColor &col) {
   p.setPen(Qt::NoPen);
   p.setBrush(col);
@@ -101,7 +147,7 @@ void drawWheel(QPainter &p, const QRectF &r) {
   white.setColorAt(1.0, QColor(255, 255, 255, 0));
   p.setBrush(white);
   p.drawEllipse(r);
-  p.setPen(QPen(QColor(15, 17, 22), 2.0));
+  p.setPen(QPen(QColor(18, 18, 18), 2.0));
   p.setBrush(Qt::NoBrush);
   p.drawEllipse(r.adjusted(1, 1, -1, -1));
 }
@@ -208,12 +254,102 @@ void noteApplyPenWidth(int width) {
     mgr.activeTool()->setConfig(cfg);
 }
 
+namespace {
+/// Wessen Config in Breiten-Chip, Puck und Swatches angezeigt wird: das
+/// aktive Werkzeug, wenn es eigene Schnell-Einstellungen hat, sonst der
+/// Stift als "letzte Tinte".
+ToolMode displayConfigMode() {
+  auto &mgr = ToolManager::instance();
+  const ToolMode mode = mgr.activeToolMode();
+  if (NoteToolSettings::quickModelFor(mode).empty)
+    return ToolMode::Pen;
+  return mode;
+}
+
+/// Bis zu 5 Farben der Farbgruppe des aktiven Werkzeugs (Fallback Stift).
+QVector<QColor> displayPalette() {
+  const NoteToolSettings::Model m =
+      NoteToolSettings::quickModelFor(displayConfigMode());
+  QVector<QColor> pal;
+  for (const NoteToolSettings::Group &g : m.groups) {
+    if (g.key != QLatin1String("color"))
+      continue;
+    for (const NoteToolSettings::Opt &o : g.opts)
+      pal.append(o.swatch);
+    break;
+  }
+  if (pal.isEmpty()) {
+    pal = {QColor(0x1B, 0x1D, 0x23), QColor(0x25, 0x63, 0xEB),
+           QColor(0xEF, 0x44, 0x44), QColor(0x10, 0xB9, 0x81),
+           QColor(0xFA, 0xCC, 0x15)};
+  }
+  return pal;
+}
+
+/// Gemeinsame "Satin"-Materialsprache des Werkzeug-Rads fuer alle Skins:
+/// matter Verlauf, Haarlinie, obere Fase, weicher Schatten.
+struct SatinPal {
+  QColor body0, body1, outline, bevel, hairline, ink, muted, hover;
+};
+const SatinPal &satinPal() {
+  static const SatinPal light{
+      QColor(0xFF, 0xFF, 0xFF), QColor(0xEC, 0xED, 0xF0), QColor(0, 0, 0, 46),
+      QColor(255, 255, 255, 235), QColor(0, 0, 0, 26), QColor(0x26, 0x28, 0x2E),
+      QColor(0x7C, 0x80, 0x8A), QColor(0, 0, 0, 12)};
+  static const SatinPal dark{
+      QColor(0x3A, 0x3B, 0x40), QColor(0x27, 0x28, 0x2C), QColor(0, 0, 0, 130),
+      QColor(255, 255, 255, 44), QColor(255, 255, 255, 22),
+      QColor(0xEC, 0xED, 0xF0), QColor(0x8E, 0x93, 0x9E),
+      QColor(255, 255, 255, 16)};
+  return NoteChrome::isDark() ? dark : light;
+}
+
+void paintSatinPlate(QPainter &p, const QRectF &plate, qreal rad) {
+  const SatinPal &P = satinPal();
+  // Mehrschichtiger weicher Schatten.
+  p.setPen(Qt::NoPen);
+  for (int i = 5; i >= 1; --i) {
+    p.setBrush(QColor(0, 0, 0, NoteChrome::isDark() ? 10 : 5));
+    p.drawRoundedRect(plate.translated(0, i * 0.9), rad + i * 0.5, rad + i * 0.5);
+  }
+  p.setBrush(QColor(0, 0, 0, NoteChrome::isDark() ? 70 : 34));
+  p.drawRoundedRect(plate.translated(0, 2), rad, rad);
+  QLinearGradient g(plate.topLeft(), plate.bottomLeft());
+  g.setColorAt(0.0, P.body0);
+  g.setColorAt(1.0, P.body1);
+  p.setBrush(g);
+  p.drawRoundedRect(plate, rad, rad);
+  p.setPen(QPen(P.outline, 1));
+  p.setBrush(Qt::NoBrush);
+  p.drawRoundedRect(plate, rad, rad);
+  p.setPen(QPen(P.bevel, 1));
+  p.drawRoundedRect(plate.adjusted(1, 1, -1, -1.8), rad - 1, rad - 1);
+}
+
+/// Aktiv-Pille wie im Rad: Akzent-Verlauf mit zartem Halo.
+void paintAccentPill(QPainter &p, const QRectF &r, qreal rad) {
+  QColor halo = kAccent();
+  halo.setAlpha(46);
+  p.setPen(Qt::NoPen);
+  p.setBrush(halo);
+  p.drawRoundedRect(r.adjusted(-2.5, -2.5, 2.5, 2.5), rad + 2.5, rad + 2.5);
+  QLinearGradient g(r.topLeft(), r.bottomLeft());
+  g.setColorAt(0.0, kAccent().lighter(112));
+  g.setColorAt(1.0, kAccent().darker(108));
+  p.setBrush(g);
+  p.drawRoundedRect(r, rad, rad);
+}
+} // namespace
+
 // ─── NoteToolbarBase ────────────────────────────────────────────────────────
 
 NoteToolbarBase::NoteToolbarBase(QWidget *parent) : QWidget(parent) {
   setMouseTracking(true);
   setCursor(Qt::PointingHandCursor);
   setAttribute(Qt::WA_Hover, true);
+  // Every skin follows the light/dark mode, so repaint on theme switches.
+  connect(&BlopTheme::instance(), &BlopTheme::themeChanged, this,
+          [this]() { update(); });
   m_pressAnim = new QVariantAnimation(this);
   m_pressAnim->setDuration(BlopMotion::kFast);
   m_pressAnim->setEasingCurve(QEasingCurve(BlopMotion::kEaseStandard));
@@ -223,7 +359,11 @@ NoteToolbarBase::NoteToolbarBase(QWidget *parent) : QWidget(parent) {
             update();
           });
   connect(&ToolManager::instance(), &ToolManager::toolChanged, this,
-          [this](AbstractTool *) { update(); });
+          [this](AbstractTool *) {
+            // Swatches/Ringe/Chips folgen dem aktiven Werkzeug.
+            rebuildTiles();
+            update();
+          });
   connect(&ToolManager::instance(), &ToolManager::configChanged, this,
           [this](const ToolConfig &) { update(); });
 }
@@ -237,6 +377,43 @@ void NoteToolbarBase::setUndoRedoAvailable(bool canUndo, bool canRedo) {
 }
 
 void NoteToolbarBase::refreshActive() { update(); }
+
+QString NoteToolbarBase::debugTileInfo(int index) const {
+  if (index < 0 || index >= m_tiles.size())
+    return QString();
+  static const char *names[] = {"Tool",   "Undo",   "Redo",  "More",
+                                "Color",  "Wheel",  "Options", "Center",
+                                "Swatch", "Width",  "Gap"};
+  const NoteToolTile &t = m_tiles[index];
+  return QStringLiteral(
+             "%1 icon=%2 mode=%3 ring=%4 grp=%5 value=%6 tint=%7 hit=%8")
+      .arg(QString::fromLatin1(names[int(t.action)]), t.icon)
+      .arg(int(t.mode))
+      .arg(t.ring)
+      .arg(t.ring > 0 ? t.shapeKind : -1)
+      .arg(t.value)
+      .arg(t.tint.isValid() ? t.tint.name() : QStringLiteral("-"))
+      .arg(t.hittable && t.action != NoteToolTile::Gap);
+}
+
+bool NoteToolbarBase::debugClickTile(int index) {
+  if (index < 0 || index >= m_tiles.size())
+    return false;
+  const NoteToolTile &t = m_tiles[index];
+  if (!t.hittable || t.action == NoteToolTile::Gap)
+    return false;
+  const QPointF c = t.path.isEmpty() ? t.rect.center() : t.iconCenter;
+  // Report whether a real click at that point would land on this tile.
+  const bool hits = tileAt(c) == index;
+  const QPointF g = mapToGlobal(c);
+  QMouseEvent press(QEvent::MouseButtonPress, c, g, Qt::LeftButton,
+                    Qt::LeftButton, Qt::NoModifier);
+  QApplication::sendEvent(this, &press);
+  QMouseEvent release(QEvent::MouseButtonRelease, c, g, Qt::LeftButton,
+                      Qt::NoButton, Qt::NoModifier);
+  QApplication::sendEvent(this, &release);
+  return hits;
+}
 
 bool NoteToolbarBase::debugClickTool(ToolMode mode) {
   for (const NoteToolTile &t : m_tiles) {
@@ -257,8 +434,12 @@ bool NoteToolbarBase::debugClickTool(ToolMode mode) {
 
 QColor NoteToolbarBase::activeFill() const { return kAccent(); }
 QColor NoteToolbarBase::activeGlyph() const { return QColor(255, 255, 255); }
-QColor NoteToolbarBase::idleGlyph() const { return kGlyph; }
-QColor NoteToolbarBase::hoverFill() const { return QColor(255, 255, 255, 16); }
+QColor NoteToolbarBase::idleGlyph() const {
+  return NoteChrome::isDark() ? kGlyph : NoteChrome::textPrimary();
+}
+QColor NoteToolbarBase::hoverFill() const {
+  return NoteChrome::isDark() ? QColor(255, 255, 255, 16) : QColor(0, 0, 0, 12);
+}
 
 bool NoteToolbarBase::tileActive(const NoteToolTile &t) const {
   if (t.action != NoteToolTile::Tool)
@@ -289,12 +470,8 @@ int NoteToolbarBase::tileAt(const QPointF &pos) const {
 }
 
 QColor NoteToolbarBase::currentPenColor() const {
-  auto &mgr = ToolManager::instance();
-  ToolMode mode = mgr.activeToolMode();
-  if (mode != ToolMode::Pen && mode != ToolMode::Pencil &&
-      mode != ToolMode::Highlighter)
-    mode = ToolMode::Pen;
-  return mgr.configFor(mode).penColor;
+  const ToolMode mode = displayConfigMode();
+  return NoteToolSettings::currentColor(mode);
 }
 
 void NoteToolbarBase::activate(int index) {
@@ -303,26 +480,60 @@ void NoteToolbarBase::activate(int index) {
   const NoteToolTile &t = m_tiles[index];
   switch (t.action) {
   case NoteToolTile::Tool:
-    if (tileActive(t) &&
-        (t.mode == ToolMode::Pen || t.mode == ToolMode::Pencil ||
-         t.mode == ToolMode::Highlighter)) {
-      emit penStudioRequested();
-      break;
-    }
-    // Float dock handles second-click eraser/shapes/measure popovers itself.
-    if (inherits("NoteFloatToolbar") && tileActive(t) &&
-        (t.mode == ToolMode::Eraser || t.mode == ToolMode::Shape ||
-         t.mode == ToolMode::Ruler)) {
-      break;
+    if (tileActive(t)) {
+      // Zweiter Klick aufs aktive Werkzeug: kontextabhaengige Einstellungen.
+      if (!NoteToolSettings::quickModelFor(t.mode).empty) {
+        const QPointF c = t.path.isEmpty() ? t.rect.center() : t.iconCenter;
+        emit settingsPopupRequested(mapToGlobal(c.toPoint()));
+        break;
+      }
+      // Float dock handles second-click shapes/measure popovers itself.
+      if (inherits("NoteFloatToolbar") &&
+          (t.mode == ToolMode::Shape || t.mode == ToolMode::Ruler)) {
+        break;
+      }
     }
     noteActivateTool(t.mode, t.shapeKind);
     break;
-  case NoteToolTile::Width:
-    emit penStudioRequested();
+  case NoteToolTile::Width: {
+    // Groessen-Chip: kontext-Einstellungen des aktiven Werkzeugs oeffnen.
+    const QPointF c = t.path.isEmpty() ? t.rect.center() : t.iconCenter;
+    openToolSettings(mapToGlobal(c.toPoint()));
     break;
-  case NoteToolTile::Swatch:
-    noteApplyPenColor(t.tint);
+  }
+  case NoteToolTile::Swatch: {
+    // Swatches schreiben in die Farbe des aktiven Werkzeugs, wenn es eine
+    // Farbgruppe hat, sonst in den Stift.
+    auto &mgr = ToolManager::instance();
+    ToolMode mode = mgr.activeToolMode();
+    if (NoteToolSettings::quickModelFor(mode).empty ||
+        mode == ToolMode::Hand || mode == ToolMode::Image)
+      mode = ToolMode::Pen;
+    const NoteToolSettings::Model m = NoteToolSettings::quickModelFor(mode);
+    bool applied = false;
+    for (const NoteToolSettings::Group &g : m.groups) {
+      if (g.key != QLatin1String("color"))
+        continue;
+      // Naechstliegende Option in der Palette des Werkzeugs suchen, sonst
+      // den exakten Farbwert direkt schreiben.
+      ToolConfig cfg = mgr.configFor(mode);
+      if (mode == ToolMode::StickyNote) {
+        cfg.stickyBgColor = t.tint;
+        cfg.penColor = t.tint;
+      } else {
+        cfg.penColor = t.tint;
+      }
+      mgr.configFor(mode) = cfg;
+      if (mgr.activeTool() && mgr.activeToolMode() == mode)
+        mgr.activeTool()->setConfig(cfg);
+      emit mgr.configChanged(cfg);
+      applied = true;
+      break;
+    }
+    if (!applied)
+      noteApplyPenColor(t.tint);
     break;
+  }
   case NoteToolTile::Gap:
     break;
   case NoteToolTile::Undo:
@@ -332,27 +543,40 @@ void NoteToolbarBase::activate(int index) {
     emit redoRequested();
     break;
   case NoteToolTile::More: {
-    // Radiant ⋯ opens Pen Studio; Bar/Float/Science keep the style picker.
-    if (inherits("NoteRadiantToolbar")) {
-      emit penStudioRequested();
-      break;
-    }
+    // ⋯ = "Mehr": Overflow-Werkzeuge + Stil-Menue, einheitlich in allen Skins.
     const QPointF c = t.path.isEmpty() ? t.rect.center() : t.iconCenter;
     emit moreRequested(mapToGlobal(c.toPoint()));
     break;
   }
-  case NoteToolTile::Color:
-    m_colorStep = (m_colorStep + 1) % kPenPresets;
-    noteApplyPenColor(kPresetColors[m_colorStep]);
+  case NoteToolTile::Color: {
+    // Farb-Puck: oeffnet die kontext-Einstellungen (Farbauswahl des Werkzeugs).
+    const QPointF c = t.path.isEmpty() ? t.rect.center() : t.iconCenter;
+    openToolSettings(mapToGlobal(c.toPoint()));
     break;
+  }
   case NoteToolTile::Wheel:
     break; // handled in mousePressEvent (needs the click position)
-  case NoteToolTile::Options:
+  case NoteToolTile::Options: {
+    // Zahnrad = kontext-Einstellungen des aktiven Werkzeugs.
+    const QPointF c = t.path.isEmpty() ? t.rect.center() : t.iconCenter;
+    openToolSettings(mapToGlobal(c.toPoint()));
+    break;
+  }
   case NoteToolTile::Center:
     emit toolOptionsRequested();
     break;
   }
   update();
+}
+
+void NoteToolbarBase::openToolSettings(const QPoint &globalPos) {
+  // Werkzeuge ohne Schnell-Modell (kein Farbe/Staerke) springen direkt in
+  // den Werkzeuge-Tab des "Seite & Notiz"-Overlays.
+  if (NoteToolSettings::quickModelFor(
+          ToolManager::instance().activeToolMode()).empty)
+    emit toolSettingsOverlayRequested();
+  else
+    emit settingsPopupRequested(globalPos);
 }
 
 void NoteToolbarBase::paintGlyphAt(QPainter &p, const QString &icon,
@@ -395,12 +619,7 @@ void NoteToolbarBase::paintTileContent(QPainter &p, const NoteToolTile &t,
     f.setWeight(QFont::DemiBold);
     p.setFont(f);
     p.setPen(glyphColor);
-    auto &mgr = ToolManager::instance();
-    ToolMode mode = mgr.activeToolMode();
-    if (mode != ToolMode::Pen && mode != ToolMode::Pencil &&
-        mode != ToolMode::Highlighter)
-      mode = ToolMode::Pen;
-    const int w = mgr.configFor(mode).penWidth;
+    const int w = int(NoteToolSettings::currentSize(displayConfigMode()) + 0.5);
     const QString label =
         w > 0 ? QStringLiteral("%1 pt").arg(w) : QStringLiteral("3 pt");
     const QRectF lr(c.x() - t.iconSize, c.y() - t.iconSize * 0.4,
@@ -418,7 +637,7 @@ void NoteToolbarBase::paintTileContent(QPainter &p, const NoteToolTile &t,
     col = t.tint;
   if ((t.action == NoteToolTile::Undo && !m_canUndo) ||
       (t.action == NoteToolTile::Redo && !m_canRedo))
-    col.setAlpha(40); // overdrawn 5x in paintGlyphAt -> reads as ~35 %
+    col.setAlpha(95); // glyphs draw in a single pass now
   paintGlyphAt(p, t.icon, c, t.iconSize, col);
 }
 
@@ -433,18 +652,21 @@ void NoteToolbarBase::paintTile(QPainter &p, const NoteToolTile &t, int index) {
     p.scale(m_pressScale, m_pressScale);
     p.translate(-c);
   }
-  if (active || hover) {
+  if (active)
+    paintAccentPill(p, t.rect, t.radius);
+  else if (hover) {
     p.setPen(Qt::NoPen);
-    p.setBrush(active ? activeFill() : hoverFill());
+    p.setBrush(hoverFill());
     p.drawRoundedRect(t.rect, t.radius, t.radius);
   }
-  paintTileContent(p, t, active ? activeGlyph() : idleGlyph());
+  paintTileContent(p, t, active ? QColor(255, 255, 255) : idleGlyph());
   if (!t.label.isEmpty()) {
     QFont f = font();
     f.setPixelSize(UiScale::dp(10));
     f.setWeight(QFont::Medium);
     p.setFont(f);
-    p.setPen(active ? QColor(255, 255, 255) : kLabel);
+    p.setPen(active ? QColor(255, 255, 255)
+                    : (NoteChrome::isDark() ? kLabel : NoteChrome::textSecondary()));
     const QRectF lr(t.rect.left(), t.rect.bottom() - UiScale::dp(17),
                     t.rect.width(), UiScale::dp(14));
     p.drawText(lr, Qt::AlignHCenter | Qt::AlignTop, t.label);
@@ -544,8 +766,12 @@ NoteBarToolbar::NoteBarToolbar(QWidget *parent) : NoteToolbarBase(parent) {
   rebuildTiles();
 }
 
-QColor NoteBarToolbar::activeFill() const { return kActiveGray; }
-QColor NoteBarToolbar::activeGlyph() const { return QColor(255, 255, 255); }
+QColor NoteBarToolbar::activeFill() const {
+  return NoteChrome::isDark() ? kActiveGray : QColor(0, 0, 0, 22);
+}
+QColor NoteBarToolbar::activeGlyph() const {
+  return NoteChrome::isDark() ? QColor(255, 255, 255) : NoteChrome::textPrimary();
+}
 
 void NoteBarToolbar::rebuildTiles() {
   m_tiles.clear();
@@ -577,6 +803,33 @@ void NoteBarToolbar::rebuildTiles() {
     x += UiScale::dp(kBarTileW) + UiScale::dp(2);
   }
   x += UiScale::dp(kBarSep) - UiScale::dp(2);
+  // Kontext-Swatches des aktiven Werkzeugs + Groessen-Chip (oeffnet die
+  // kontextabhaengigen Einstellungen), wie in der Schwebend-Leiste.
+  {
+    const QVector<QColor> pal = displayPalette();
+    const qreal sw = UiScale::dp(22);
+    for (int i = 0; i < 5; ++i) {
+      NoteToolTile t;
+      t.action = NoteToolTile::Swatch;
+      t.tint = pal[i % pal.size()];
+      t.rect = QRectF(x, (height() - sw) / 2.0, sw, sw);
+      t.iconSize = sw * 0.8;
+      t.radius = UiScale::dp(9);
+      m_tiles.append(t);
+      x += sw + UiScale::dp(7);
+    }
+    NoteToolTile t;
+    t.action = NoteToolTile::Width;
+    const qreal ww = UiScale::dp(54);
+    t.rect = QRectF(x, (height() - UiScale::dp(30)) / 2.0, ww,
+                    UiScale::dp(30));
+    t.iconCenter = t.rect.center();
+    t.iconSize = UiScale::dp(26);
+    t.radius = UiScale::dp(9);
+    m_tiles.append(t);
+    x += ww + UiScale::dp(2);
+  }
+  x += UiScale::dp(kBarSep) - UiScale::dp(2);
   auto small = [&](const char *icon, NoteToolTile::Action a) {
     NoteToolTile t;
     t.icon = QLatin1String(icon);
@@ -594,13 +847,13 @@ void NoteBarToolbar::rebuildTiles() {
 }
 
 void NoteBarToolbar::paintSkin(QPainter &p) {
-  p.setPen(Qt::NoPen);
-  p.setBrush(kBg);
-  p.drawRoundedRect(rect(), UiScale::dp(12), UiScale::dp(12));
+  p.setRenderHint(QPainter::Antialiasing, true);
+  paintSatinPlate(p, QRectF(rect()).adjusted(1.5, 1.5, -1.5, -4.5),
+                  UiScale::dp(14));
   // Thin separator before undo/redo.
   if (m_tiles.size() > 6) {
     const qreal sx = (m_tiles[5].rect.right() + m_tiles[6].rect.left()) / 2.0;
-    p.setPen(QPen(QColor(255, 255, 255, 34), 1));
+    p.setPen(QPen(satinPal().hairline, 1));
     p.drawLine(QPointF(sx, UiScale::dp(16)), QPointF(sx, height() - UiScale::dp(16)));
   }
 }
@@ -685,8 +938,8 @@ void NoteFloatToolbar::activateOverflowTool(ToolMode mode, int shapeKind) {
     showShapesPopover(anchor);
   else if (mode == ToolMode::Ruler)
     showMeasurePopover(anchor);
-  else if (mode == ToolMode::Eraser)
-    showEraserPopover(anchor);
+  else if (!NoteToolSettings::quickModelFor(mode).empty)
+    emit settingsPopupRequested(anchor);
 }
 
 void NoteFloatToolbar::scheduleChromeIdle() {
@@ -740,18 +993,11 @@ QPoint NoteFloatToolbar::studioAnchorGlobal() const {
   return mapToGlobal(QPoint(width() / 2, height()));
 }
 
-namespace {
-const QColor kProInk[5] = {
-    QColor(0x1E, 0x29, 0x3B), QColor(0xF8, 0xFA, 0xFC), QColor(0x5B, 0x9D, 0xFF),
-    QColor(0xE1, 0x1D, 0x48), QColor(0x10, 0xB9, 0x81)};
-constexpr qreal kWidthPresets[3] = {1.5, 3.0, 6.0};
-} // namespace
-
 void NoteFloatToolbar::rebuildTiles() {
   m_tiles.clear();
   const qreal tool = UiScale::dp(36);
   const qreal swatch = UiScale::dp(22);
-  const qreal widthBtn = UiScale::dp(118);
+  const qreal widthBtn = UiScale::dp(96);
   const qreal shadow = UiScale::dp(6);
   const int surfaceW = parentWidget() ? parentWidget()->width() : 1600;
   const int hudReserve = UiScale::dp(220); // PageHud + margins
@@ -844,17 +1090,14 @@ void NoteFloatToolbar::rebuildTiles() {
   toolTile("eraser", ToolMode::Eraser);
   separator();
 
-  const ToolConfig cfg = ToolManager::instance().config();
   if (showSwatches) {
+    // Swatches folgen der Palette des aktiven Werkzeugs (Marker beim Marker,
+    // Notiz-Farben beim Sticky, sonst Stift).
+    const QVector<QColor> pal = displayPalette();
     for (int i = 0; i < 5; ++i) {
       NoteToolTile t;
       t.action = NoteToolTile::Swatch;
-      QColor c = cfg.quickColors[static_cast<size_t>(i)];
-      if (!c.isValid() ||
-          (c == QColor(Qt::red) || c == QColor(Qt::blue) ||
-           c == QColor(0, 200, 0) || c == QColor(Qt::green)))
-        c = kProInk[i];
-      t.tint = c;
+      t.tint = pal[i % pal.size()];
       push(t, swatch, swatch);
       x += (swatchGap - gap);
     }
@@ -887,38 +1130,13 @@ void NoteFloatToolbar::rebuildTiles() {
 
 void NoteFloatToolbar::paintSkin(QPainter &p) {
   const QRectF plate = QRectF(rect()).adjusted(1, 1, -7, -7);
-  const qreal rad = UiScale::dp(14);
-  const bool dark = NoteChrome::isDark();
-  p.setPen(Qt::NoPen);
-  p.setBrush(QColor(0, 0, 0, dark ? 100 : 36));
-  p.drawRoundedRect(plate.adjusted(0, 4, 0, 2), rad, rad);
-  if (dark) {
-    p.setBrush(QColor(20, 23, 30, 242));
-    p.setPen(QPen(QColor(255, 255, 255, 31), 1));
-  } else {
-    p.setBrush(NoteChrome::panelElevated());
-    p.setPen(QPen(NoteChrome::border(), 1));
-  }
-  p.drawRoundedRect(plate, rad, rad);
-  p.setPen(QPen(dark ? QColor(255, 255, 255, 26) : NoteChrome::borderSoft(), 1));
+  paintSatinPlate(p, plate, UiScale::dp(15));
+  p.setPen(QPen(satinPal().hairline, 1));
   for (const NoteToolTile &t : m_tiles) {
     if (t.action == NoteToolTile::Gap)
       p.drawLine(QPointF(t.rect.center().x(), plate.top() + 12),
                  QPointF(t.rect.center().x(), plate.bottom() - 12));
   }
-}
-
-int NoteFloatToolbar::widthPresetAt(const NoteToolTile &t,
-                                    const QPointF &local) const {
-  if (t.action != NoteToolTile::Width)
-    return -1;
-  const qreal zone = (t.rect.width() - UiScale::dp(44)) / 3.0;
-  if (zone <= 1.0)
-    return -1;
-  const qreal x = local.x() - t.rect.left();
-  if (x < 0 || x > t.rect.width() - UiScale::dp(44))
-    return -1;
-  return qBound(0, int(x / zone), 2);
 }
 
 void NoteFloatToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index) {
@@ -936,7 +1154,7 @@ void NoteFloatToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index) 
     if (on) {
       // Offset ring: plate gap then contrasting outer.
       const QColor gap =
-          NoteChrome::isDark() ? QColor(20, 23, 30) : NoteChrome::panelElevated();
+          NoteChrome::isDark() ? QColor(28, 28, 30) : NoteChrome::panelElevated();
       const QColor ring =
           NoteChrome::isDark() ? QColor(255, 255, 255) : NoteChrome::textPrimary();
       p.setPen(QPen(gap, 2.0));
@@ -959,49 +1177,69 @@ void NoteFloatToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index) 
     return;
   }
   if (t.action == NoteToolTile::Width) {
-    const int w = qBound(1, ToolManager::instance().config().penWidth, 24);
+    // Kontext-Chip: Punkt in der aktuellen Werkzeugfarbe, Groesse, Chevron —
+    // oeffnet das Einstellungs-Panel des Werkzeugs.
+    const ToolMode dm = displayConfigMode();
+    const double sizeVal = NoteToolSettings::currentSize(dm);
+    const int w = qBound(1, int(sizeVal + 0.5), 60);
+    const QColor ink = NoteToolSettings::currentColor(dm);
     const bool dark = NoteChrome::isDark();
-    p.setPen(QPen(dark ? QColor(255, 255, 255, 26) : NoteChrome::border(), 1));
-    p.setBrush(dark ? QColor(255, 255, 255, 15) : QColor(15, 23, 42, 10));
-    p.drawRoundedRect(t.rect, UiScale::dp(8), UiScale::dp(8));
-    const QColor dot =
-        dark ? QColor(0xE2, 0xE8, 0xF0) : NoteChrome::textSecondary();
-    const QColor onDot =
-        dark ? QColor(255, 255, 255) : NoteChrome::textPrimary();
-    const qreal zone = (t.rect.width() - UiScale::dp(44)) / 3.0;
-    for (int i = 0; i < 3; ++i) {
-      const qreal d = 4.0 + i * 3.0;
-      const bool on = qAbs(w - kWidthPresets[i]) < 0.6;
-      const QPointF c(t.rect.left() + zone * (i + 0.5), t.rect.center().y());
-      p.setPen(Qt::NoPen);
-      p.setBrush(on ? onDot : dot);
-      p.drawEllipse(c, d / 2.0, d / 2.0);
-    }
-    p.setPen(dark ? QColor(0xE2, 0xE8, 0xF0) : NoteChrome::textPrimary());
+    const bool hoverW = index == m_hover;
+    p.setPen(QPen(dark ? QColor(255, 255, 255, 30) : QColor(0, 0, 0, 30), 1));
+    p.setBrush(hoverW ? (dark ? QColor(255, 255, 255, 26) : QColor(0, 0, 0, 16))
+                      : (dark ? QColor(255, 255, 255, 14) : QColor(0, 0, 0, 7)));
+    p.drawRoundedRect(t.rect, UiScale::dp(9), UiScale::dp(9));
+    const QPointF dc(t.rect.left() + UiScale::dp(17), t.rect.center().y());
+    const qreal dr = qMin<qreal>(3.0 + sizeVal * 0.35, 9.0);
+    p.setPen(Qt::NoPen);
+    p.setBrush(ink.isValid() ? ink : QColor(0x9A, 0x9E, 0xA8));
+    p.drawEllipse(dc, dr / 2.0 + 2, dr / 2.0 + 2);
+    p.setPen(QPen(dark ? QColor(0, 0, 0, 90) : QColor(255, 255, 255, 200), 1.2));
+    p.setBrush(Qt::NoBrush);
+    p.drawEllipse(dc, dr / 2.0 + 2, dr / 2.0 + 2);
+    p.setPen(dark ? QColor(0xEC, 0xED, 0xF0) : NoteChrome::textPrimary());
     QFont f = p.font();
-    f.setPixelSize(11);
+    f.setPixelSize(UiScale::dp(12));
     f.setWeight(QFont::DemiBold);
     p.setFont(f);
-    p.drawText(t.rect.adjusted(t.rect.width() - UiScale::dp(44), 0, -4, 0),
+    p.drawText(t.rect.adjusted(UiScale::dp(30), 0, -UiScale::dp(18), 0),
                Qt::AlignVCenter | Qt::AlignLeft,
-               QStringLiteral("%1 pt ▾").arg(w));
+               QStringLiteral("%1 pt").arg(w));
+    // Chevron.
+    p.setPen(QPen(dark ? QColor(0x8E, 0x93, 0x9E) : QColor(0x7C, 0x80, 0x8A),
+                  1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    const qreal cx = t.rect.right() - UiScale::dp(13);
+    const qreal cy = t.rect.center().y();
+    p.drawLine(QPointF(cx - 3, cy - 2), QPointF(cx, cy + 2));
+    p.drawLine(QPointF(cx, cy + 2), QPointF(cx + 3, cy - 2));
+    return;
+  }
+  if (t.action == NoteToolTile::Tool || t.action == NoteToolTile::Undo ||
+      t.action == NoteToolTile::Redo || t.action == NoteToolTile::More) {
+    const bool active = t.action == NoteToolTile::Tool && tileActive(t);
+    const bool pressed = index == m_pressed;
+    p.save();
+    if (pressed && m_pressScale < 0.999) {
+      p.translate(t.rect.center());
+      p.scale(m_pressScale, m_pressScale);
+      p.translate(-t.rect.center());
+    }
+    if (active)
+      paintAccentPill(p, t.rect, t.radius);
+    else if (hover) {
+      p.setPen(Qt::NoPen);
+      p.setBrush(hoverFill());
+      p.drawRoundedRect(t.rect, t.radius, t.radius);
+    }
+    QColor glyph = active ? QColor(255, 255, 255) : idleGlyph();
+    if ((t.action == NoteToolTile::Undo && !m_canUndo) ||
+        (t.action == NoteToolTile::Redo && !m_canRedo))
+      glyph.setAlpha(95);
+    paintTileContent(p, t, glyph);
+    p.restore();
     return;
   }
   NoteToolbarBase::paintTile(p, t, index);
-  if (t.action == NoteToolTile::Tool && tileActive(t)) {
-    // Active indicator bar under the tile (NoteChrome blue).
-    p.setPen(Qt::NoPen);
-    p.setBrush(kAccent());
-    const QRectF bar(t.rect.center().x() - 8, t.rect.bottom() - 4, 16, 3);
-    p.drawRoundedRect(bar, 1.5, 1.5);
-  } else if (t.action == NoteToolTile::Tool && t.icon == QLatin1String("pen")) {
-    const ToolConfig cfg = ToolManager::instance().configFor(ToolMode::Pen);
-    const QColor ink = cfg.penColor.isValid() ? cfg.penColor : QColor(Qt::black);
-    p.setPen(Qt::NoPen);
-    p.setBrush(ink);
-    const QRectF bar(t.rect.center().x() - 8, t.rect.bottom() - 5, 16, 3);
-    p.drawRoundedRect(bar, 1.5, 1.5);
-  }
 }
 
 void NoteFloatToolbar::mousePressEvent(QMouseEvent *event) {
@@ -1010,24 +1248,13 @@ void NoteFloatToolbar::mousePressEvent(QMouseEvent *event) {
   if (idx >= 0 && idx < m_tiles.size()) {
     const NoteToolTile &t = m_tiles[idx];
     if (t.action == NoteToolTile::Width) {
-      const int preset = widthPresetAt(t, event->position());
-      if (preset >= 0) {
-        noteApplyPenWidth(qRound(kWidthPresets[preset]));
-        update();
-        event->accept();
-        return;
-      }
-      emit penStudioRequested();
+      // Der Groessen-Chip oeffnet das Kontext-Panel des aktiven Werkzeugs.
+      openToolSettings(
+          mapToGlobal(QPoint(t.rect.center().x(), height())));
       event->accept();
       return;
     }
     if (t.action == NoteToolTile::Tool && tileActive(t)) {
-      if (t.mode == ToolMode::Eraser) {
-        showEraserPopover(
-            mapToGlobal(QPoint(t.rect.left(), height())));
-        event->accept();
-        return;
-      }
       if (t.mode == ToolMode::Shape) {
         showShapesPopover(
             mapToGlobal(QPoint(t.rect.left(), height())));
@@ -1048,136 +1275,6 @@ void NoteFloatToolbar::mousePressEvent(QMouseEvent *event) {
   NoteToolbarBase::mousePressEvent(event);
 }
 
-void NoteFloatToolbar::showEraserPopover(const QPoint &globalAnchor) {
-  QWidget *host = parentWidget() ? parentWidget() : window();
-  auto *pop = new QFrame(host, Qt::Popup | Qt::FramelessWindowHint |
-                                   Qt::NoDropShadowWindowHint);
-  pop->setAttribute(Qt::WA_DeleteOnClose);
-  NoteChrome::prepareStudioPopup(pop, QStringLiteral("StudioEraserPopover"));
-  pop->setFixedWidth(UiScale::dp(300));
-  auto *lay = new QVBoxLayout(pop);
-  lay->setContentsMargins(16, 16, 16, 16);
-  lay->setSpacing(10);
-  // Aufbau wie das Kuli-Menue: Abschnitts-Label, Karten, Regler mit Wert.
-  lay->addWidget(new QLabel(QStringLiteral("Modus"), pop));
-  auto *stroke = new QPushButton(QStringLiteral("Ganzer Strich"), pop);
-  auto *pixel = new QPushButton(QStringLiteral("Pixelgenau"), pop);
-  stroke->setToolTip(QStringLiteral("Löscht das berührte Objekt komplett"));
-  pixel->setToolTip(QStringLiteral("Radiert nur unter dem Radierer"));
-  auto *grp = new QButtonGroup(pop);
-  grp->setExclusive(true);
-  auto *modeRow = new QHBoxLayout;
-  modeRow->setSpacing(6);
-  for (QPushButton *b : {stroke, pixel}) {
-    b->setCheckable(true);
-    b->setCursor(Qt::PointingHandCursor);
-    b->setFocusPolicy(Qt::NoFocus);
-    b->setFixedHeight(UiScale::dp(32));
-    grp->addButton(b);
-    modeRow->addWidget(b, 1);
-  }
-  lay->addLayout(modeRow);
-  const ToolConfig cfg = ToolManager::instance().configFor(ToolMode::Eraser);
-  stroke->setChecked(cfg.eraserMode == EraserMode::Object);
-  pixel->setChecked(cfg.eraserMode != EraserMode::Object);
-  lay->addWidget(new QLabel(QStringLiteral("Größe"), pop));
-  auto *sizeRow = new QHBoxLayout;
-  auto *slider = new QSlider(Qt::Horizontal, pop);
-  slider->setRange(1, 40);
-  slider->setValue(qBound(1, cfg.penWidth, 40));
-  slider->setFocusPolicy(Qt::NoFocus);
-  auto *sizeVal = new QLabel(QStringLiteral("%1 px").arg(slider->value()), pop);
-  sizeVal->setObjectName(QStringLiteral("StudioValue"));
-  sizeVal->setFixedWidth(48);
-  sizeVal->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-  sizeRow->addWidget(slider, 1);
-  sizeRow->addWidget(sizeVal);
-  lay->addLayout(sizeRow);
-  connect(slider, &QSlider::valueChanged, sizeVal, [sizeVal](int v) {
-    sizeVal->setText(QStringLiteral("%1 px").arg(v));
-  });
-  auto *keepHl = new QCheckBox(QStringLiteral("Nur Textmarker löschen"), pop);
-  keepHl->setChecked(cfg.eraserKeepInk);
-  lay->addWidget(keepHl);
-  connect(keepHl, &QCheckBox::toggled, pop, [](bool on) {
-    auto &mgr = ToolManager::instance();
-    ToolConfig c = mgr.configFor(ToolMode::Eraser);
-    c.eraserKeepInk = on;
-    mgr.configFor(ToolMode::Eraser) = c;
-    if (mgr.activeTool() && mgr.activeToolMode() == ToolMode::Eraser)
-      mgr.activeTool()->setConfig(c);
-  });
-  auto *clearBtn = new QPushButton(QStringLiteral("Aktuelle Seite leeren"), pop);
-  clearBtn->setStyleSheet(NoteChrome::studioDangerButtonStyle());
-  clearBtn->setCursor(Qt::PointingHandCursor);
-  clearBtn->setFocusPolicy(Qt::NoFocus);
-  lay->addWidget(clearBtn);
-
-  auto applyMode = [](EraserMode mode) {
-    auto &mgr = ToolManager::instance();
-    ToolConfig c = mgr.configFor(ToolMode::Eraser);
-    c.eraserMode = mode;
-    mgr.configFor(ToolMode::Eraser) = c;
-    mgr.selectTool(ToolMode::Eraser);
-    if (mgr.activeTool())
-      mgr.activeTool()->setConfig(c);
-  };
-  connect(stroke, &QPushButton::toggled, pop, [applyMode](bool on) {
-    if (on)
-      applyMode(EraserMode::Object);
-  });
-  connect(pixel, &QPushButton::toggled, pop, [applyMode](bool on) {
-    if (on)
-      applyMode(EraserMode::Pixel);
-  });
-  connect(slider, &QSlider::valueChanged, pop, [](int v) {
-    noteApplyPenWidth(v);
-    auto &mgr = ToolManager::instance();
-    ToolConfig c = mgr.configFor(ToolMode::Eraser);
-    c.penWidth = v;
-    mgr.configFor(ToolMode::Eraser) = c;
-    if (mgr.activeTool() && mgr.activeToolMode() == ToolMode::Eraser)
-      mgr.activeTool()->setConfig(c);
-  });
-  connect(clearBtn, &QPushButton::clicked, pop, [pop]() {
-    if (!BlopDialogs::confirm(pop, QStringLiteral("Seite leeren"),
-                              QStringLiteral("Alles auf dieser Seite löschen?"),
-                              QStringLiteral("Löschen"),
-                              QStringLiteral("Abbrechen")))
-      return;
-    QGraphicsView *view = nullptr;
-    if (QWidget *fw = QApplication::focusWidget()) {
-      view = qobject_cast<QGraphicsView *>(fw);
-      if (!view)
-        view = fw->findChild<QGraphicsView *>();
-      if (!view)
-        if (QWidget *win = fw->window())
-          view = win->findChild<QGraphicsView *>();
-    }
-    if (!view) {
-      for (QWidget *tl : QApplication::topLevelWidgets()) {
-        view = tl->findChild<QGraphicsView *>();
-        if (view)
-          break;
-      }
-    }
-    if (view && view->scene()) {
-      const QList<QGraphicsItem *> items = view->scene()->items();
-      for (QGraphicsItem *item : items) {
-        if (dynamic_cast<QGraphicsPathItem *>(item)) {
-          view->scene()->removeItem(item);
-          delete item;
-        }
-      }
-      view->viewport()->update();
-    }
-    pop->close();
-  });
-
-  pop->adjustSize();
-  NoteChrome::clampPopupToHost(pop, globalAnchor + QPoint(0, 6), host);
-  pop->show();
-}
 
 void NoteFloatToolbar::showShapesPopover(const QPoint &globalAnchor) {
   QWidget *host = parentWidget() ? parentWidget() : window();
@@ -1358,21 +1455,158 @@ void NoteFloatToolbar::showMeasurePopover(const QPoint &globalAnchor) {
 // ─── Radiant bloom ──────────────────────────────────────────────────────────
 
 namespace {
-constexpr int kRadiantSize = 240;
-constexpr int kRadiantInset = 50; // center offset from the bottom-right corner
-constexpr qreal kDiscR = 53;
-constexpr qreal kInnerR0 = 70;
-constexpr qreal kInnerR1 = 112;
-constexpr qreal kOuterR0 = 120;
-constexpr qreal kOuterR1 = 170;
-constexpr qreal kArcStart = 91.5;
-constexpr qreal kArcEnd = 178.5;
+// Tool wheel (Concepts-style): a light, full disc. Upper half = tools,
+// lower half = colors / width / Pen Studio, center = ink puck.
+constexpr int kRadiantSize = 252;
+constexpr int kRadiantInset = 126; // center offset from the bottom-right corner
+constexpr qreal kWheelR = 110;     // disc edge
+constexpr qreal kDiscR = 33;       // ink puck
+constexpr qreal kInnerR0 = 44;     // hit band for tools and controls
+constexpr qreal kInnerR1 = 110;
+constexpr qreal kToolA0 = 14, kToolA1 = 166;   // upper half (tools)
+constexpr qreal kCtrlA0 = 194, kCtrlA1 = 346;  // lower half (controls)
+constexpr qreal kIconR = 80;                   // radius of icon centers
+
+// Settings rings: capsule arcs that bloom around the upper-left of the wheel.
+// Bis zu 3 kontextabhaengige Ringe (eine Einstellungsgruppe pro Ring).
+constexpr int kRadiantSizeOpen = 376;
+constexpr qreal kSetA0 = 52, kSetA1 = 196;
+constexpr qreal kRingBandR0 = 118;   // innerster Ring beginnt hier
+constexpr qreal kRingThick = 32;
+constexpr qreal kRingGap = 6;
+constexpr int kMaxRings = 3;
+qreal ringR0(int ring) { // ring = 1..kMaxRings
+  return kRingBandR0 + (ring - 1) * (kRingThick + kRingGap);
+}
+qreal ringR1(int ring) { return ringR0(ring) + kRingThick; }
+
+// Wheel material per mode: satin off-white (light) / brushed graphite (dark).
+struct WheelPal {
+  QColor body0, body1, body2, trayA, trayB, trayEdge, outline, bevel0, bevel1,
+      grooveDark, grooveLight, tickMajor, tickMinor, ink, muted, hover, collar;
+};
+const WheelPal &wheelPal() {
+  static const WheelPal light{
+      QColor(0xFA, 0xFA, 0xFB), QColor(0xEE, 0xEF, 0xF1), QColor(0xE0, 0xE2, 0xE6),
+      QColor(0, 0, 0, 16),      QColor(0, 0, 0, 8),       QColor(0, 0, 0, 22),
+      QColor(0, 0, 0, 55),      QColor(255, 255, 255, 255), QColor(255, 255, 255, 40),
+      QColor(0, 0, 0, 26),      QColor(255, 255, 255, 200), QColor(0, 0, 0, 70),
+      QColor(0, 0, 0, 34),      QColor(0x26, 0x28, 0x2E), QColor(0x7C, 0x80, 0x8A),
+      QColor(0, 0, 0, 14),      QColor(255, 255, 255)};
+  static const WheelPal dark{
+      QColor(0x38, 0x39, 0x3E), QColor(0x2C, 0x2D, 0x31), QColor(0x22, 0x23, 0x26),
+      QColor(0, 0, 0, 50),      QColor(0, 0, 0, 34),      QColor(255, 255, 255, 14),
+      QColor(0, 0, 0, 140),     QColor(255, 255, 255, 64), QColor(255, 255, 255, 6),
+      QColor(0, 0, 0, 90),      QColor(255, 255, 255, 22), QColor(255, 255, 255, 110),
+      QColor(255, 255, 255, 46), QColor(0xEC, 0xED, 0xF0), QColor(0x8E, 0x93, 0x9E),
+      QColor(255, 255, 255, 18), QColor(0x4A, 0x4C, 0x52)};
+  return NoteChrome::isDark() ? dark : light;
+}
 } // namespace
 
 NoteRadiantToolbar::NoteRadiantToolbar(QWidget *parent) : NoteToolbarBase(parent) {
   setAttribute(Qt::WA_TranslucentBackground, true);
   setFixedSize(UiScale::dp(kRadiantSize), UiScale::dp(kRadiantSize));
+  m_ringAnim = new QVariantAnimation(this);
+  connect(m_ringAnim, &QVariantAnimation::valueChanged, this,
+          [this](const QVariant &v) {
+            m_ringProgress = v.toReal();
+            update();
+          });
+  connect(m_ringAnim, &QVariantAnimation::finished, this, [this]() {
+    if (!m_settingsOpen)
+      applyExpandedSize(false);
+  });
   rebuildTiles();
+}
+
+qreal NoteRadiantToolbar::ringProgress(int ring) const {
+  // Aussen liegende Ringe hinterherzoegern — die Bluete wirkt wie eine Welle.
+  const qreal lag = qMin(0.44, (ring - 1) * 0.2);
+  return (m_ringProgress - lag) / (1.0 - lag);
+}
+
+ToolMode NoteRadiantToolbar::ringTargetMode() const {
+  return displayConfigMode();
+}
+
+void NoteRadiantToolbar::applyExpandedSize(bool big) {
+  const int sz = UiScale::dp(big ? kRadiantSizeOpen : kRadiantSize);
+  if (width() == sz)
+    return;
+  // Keep the bottom-right corner (and with it the wheel center) anchored.
+  const QPoint br = geometry().bottomRight();
+  setFixedSize(sz, sz);
+  move(br.x() + 1 - sz, br.y() + 1 - sz);
+  if (big)
+    raise();
+}
+
+void NoteRadiantToolbar::setSettingsOpen(bool on) {
+  if (on == m_settingsOpen)
+    return;
+  m_settingsOpen = on;
+  if (on)
+    applyExpandedSize(true);
+  rebuildTiles();
+  m_ringAnim->stop();
+  const int ms = BlopMotion::duration(on ? BlopMotion::kEmphasis + 60
+                                         : BlopMotion::kStandard);
+  if (ms <= 0) {
+    m_ringProgress = on ? 1.0 : 0.0;
+    if (!on)
+      applyExpandedSize(false);
+    update();
+    return;
+  }
+  m_ringAnim->setStartValue(m_ringProgress);
+  m_ringAnim->setEndValue(on ? 1.0 : 0.0);
+  m_ringAnim->setDuration(ms);
+  m_ringAnim->setEasingCurve(on ? QEasingCurve(BlopMotion::kEaseOvershoot)
+                                : QEasingCurve(QEasingCurve::InCubic));
+  m_ringAnim->start();
+}
+
+void NoteRadiantToolbar::activate(int index) {
+  if (index < 0 || index >= m_tiles.size())
+    return;
+  const NoteToolTile t = m_tiles[index];
+  if (t.ring > 0) {
+    // shapeKind = Gruppen-Index, value = Options-Index im Kontext-Modell.
+    const ToolMode mode = ringTargetMode();
+    const NoteToolSettings::Model m = NoteToolSettings::quickModelFor(mode);
+    if (t.shapeKind >= 0 && t.shapeKind < m.groups.size())
+      NoteToolSettings::apply(mode, m.groups[t.shapeKind], t.value);
+    update();
+    return;
+  }
+  const bool hasModel = !NoteToolSettings::quickModelFor(t.mode).empty;
+  const bool activeQuickEmpty = t.action == NoteToolTile::Tool &&
+                                tileActive(t) &&
+                                NoteToolSettings::quickModelFor(
+                                    ToolManager::instance().activeToolMode())
+                                    .empty;
+  // Width chip, die Mitte oder ein erneuter Tipp aufs aktive Werkzeug
+  // oeffnet die Einstellungsringe — aber nur, wenn das Werkzeug welche hat.
+  // Ohne Schnell-Modell geht es ins "Seite & Notiz"-Overlay.
+  if (t.action == NoteToolTile::Width || t.action == NoteToolTile::Center) {
+    if (NoteToolSettings::quickModelFor(
+            ToolManager::instance().activeToolMode()).empty) {
+      emit toolSettingsOverlayRequested();
+      return;
+    }
+    setSettingsOpen(!m_settingsOpen);
+    return;
+  }
+  if (t.action == NoteToolTile::Tool && tileActive(t) && activeQuickEmpty) {
+    // Zweiter Tipp aufs aktive Werkzeug ohne Schnell-Modell: nichts extra.
+    return;
+  }
+  if (t.action == NoteToolTile::Tool && hasModel && tileActive(t)) {
+    setSettingsOpen(!m_settingsOpen);
+    return;
+  }
+  NoteToolbarBase::activate(index);
 }
 
 void NoteRadiantToolbar::rebuildTiles() {
@@ -1380,14 +1614,13 @@ void NoteRadiantToolbar::rebuildTiles() {
   const qreal s = UiScale::dp(1);
   m_center = QPointF(width() - kRadiantInset * s, height() - kRadiantInset * s);
 
-  // Center disc: active tool, opens tool options.
   {
     NoteToolTile t;
     t.action = NoteToolTile::Center;
     t.icon = QStringLiteral("pen");
-    t.path.addEllipse(m_center, kDiscR * s, kDiscR * s);
+    t.path.addEllipse(m_center, (kDiscR + 4) * s, (kDiscR + 4) * s);
     t.iconCenter = m_center;
-    t.iconSize = UiScale::dp(28);
+    t.iconSize = UiScale::dp(20);
     m_tiles.append(t);
   }
 
@@ -1398,71 +1631,233 @@ void NoteRadiantToolbar::rebuildTiles() {
     NoteToolTile::Action action;
     QColor tint;
   };
-  const Spec inner[] = {
-      {"stickynote", ToolMode::StickyNote, -1, NoteToolTile::Tool, QColor()},
-      {"text", ToolMode::Text, -1, NoteToolTile::Tool, QColor()},
-      {"pen", ToolMode::Pen, -1, NoteToolTile::Tool, QColor()},
-      {"highlighter", ToolMode::Highlighter, -1, NoteToolTile::Tool, kHighlighter},
-      {"lasso", ToolMode::Lasso, -1, NoteToolTile::Tool, QColor()},
+  // Upper half, left -> right (angles run high -> low). 7 Staende: der
+  // Radierer gehoert als Kern-Werkzeug ins Rad.
+  const Spec tools[] = {
       {"hand", ToolMode::Hand, -1, NoteToolTile::Tool, QColor()},
+      {"lasso", ToolMode::Lasso, -1, NoteToolTile::Tool, QColor()},
+      {"eraser", ToolMode::Eraser, -1, NoteToolTile::Tool, QColor()},
+      {"highlighter", ToolMode::Highlighter, -1, NoteToolTile::Tool, kHighlighter},
+      {"pen", ToolMode::Pen, -1, NoteToolTile::Tool, QColor()},
+      {"text", ToolMode::Text, -1, NoteToolTile::Tool, QColor()},
+      {"stickynote", ToolMode::StickyNote, -1, NoteToolTile::Tool, QColor()},
   };
-  // Outer: quick colors + stroke width + Pen Studio.
-  const Spec outer[] = {
+  // Lower half, left -> right (angles run low -> high).
+  const Spec ctrls[] = {
+      {"dots_h", ToolMode::Pen, -1, NoteToolTile::More, QColor()},
       {"", ToolMode::Pen, -1, NoteToolTile::Swatch, QColor(0x00, 0x00, 0x00)},
       {"", ToolMode::Pen, -1, NoteToolTile::Swatch, QColor(0x25, 0x63, 0xEB)},
       {"", ToolMode::Pen, -1, NoteToolTile::Swatch, QColor(0xEF, 0x44, 0x44)},
       {"", ToolMode::Pen, -1, NoteToolTile::Swatch, QColor(0x10, 0xB9, 0x81)},
       {"", ToolMode::Pen, -1, NoteToolTile::Width, QColor()},
-      {"dots_h", ToolMode::Pen, -1, NoteToolTile::More, QColor()},
   };
 
-  auto ring = [&](const Spec *specs, int n, qreal r0, qreal r1, qreal gapDeg) {
-    const qreal span = (kArcEnd - kArcStart - gapDeg * (n - 1)) / n;
+  auto ring = [&](const Spec *specs, int n, qreal start, qreal end, bool rev) {
+    const qreal step = (end - start) / n;
     for (int i = 0; i < n; ++i) {
-      const qreal a0 = kArcStart + i * (span + gapDeg);
-      const qreal a1 = a0 + span;
+      const int k = rev ? n - 1 - i : i;
+      const qreal a0 = start + k * step;
+      const qreal a1 = a0 + step;
       NoteToolTile t;
       t.icon = QLatin1String(specs[i].icon);
       t.mode = specs[i].mode;
       t.shapeKind = specs[i].shape;
       t.action = specs[i].action;
       t.tint = specs[i].tint;
-      t.path = ringSegment(m_center, r0 * s, r1 * s, a0, a1);
-      t.iconCenter = polar(m_center, (r0 + r1) / 2.0 * s, (a0 + a1) / 2.0);
-      t.iconSize = UiScale::dp(r1 - r0 > 45 ? 20 : 18);
+      t.path = ringSegment(m_center, kInnerR0 * s, kInnerR1 * s, a0, a1);
+      t.iconCenter = polar(m_center, kIconR * s, (a0 + a1) / 2.0);
+      t.iconSize = UiScale::dp(20);
       m_tiles.append(t);
     }
   };
-  ring(inner, 6, kInnerR0, kInnerR1, 1.8);
-  ring(outer, 6, kOuterR0, kOuterR1, 1.4);
+  ring(tools, 7, kToolA0, kToolA1, true);
+  ring(ctrls, 6, kCtrlA0, kCtrlA1, false);
 
-  // Mask to the painted quarter-plate so empty square pixels don't eat clicks.
-  QPainterPath plate;
-  const qreal R = (kOuterR1 + 10) * s;
-  plate.moveTo(m_center);
-  plate.arcTo(QRectF(m_center.x() - R, m_center.y() - R, 2 * R, 2 * R), 88, 94);
-  plate.closeSubpath();
-  setMask(QRegion(plate.toFillPolygon().toPolygon()));
+  // Swatches unten folgen der Palette des aktiven Werkzeugs (Marker-Farben
+  // beim Marker, Notiz-Farben beim Sticky usw.), sonst der Stift-Palette.
+  {
+    const NoteToolSettings::Model dm =
+        NoteToolSettings::quickModelFor(ringTargetMode());
+    QVector<QColor> pal;
+    for (const NoteToolSettings::Group &g : dm.groups) {
+      if (g.key == QLatin1String("color")) {
+        for (const NoteToolSettings::Opt &o : g.opts)
+          pal.append(o.swatch);
+        break;
+      }
+    }
+    const QColor fallback[4] = {QColor(0x1B, 0x1D, 0x23), QColor(0x25, 0x63, 0xEB),
+                                QColor(0xEF, 0x44, 0x44), QColor(0x10, 0xB9, 0x81)};
+    int si = 0;
+    for (NoteToolTile &t : m_tiles) {
+      if (t.action != NoteToolTile::Swatch || t.ring != 0)
+        continue;
+      t.tint = si < pal.size() ? pal[si] : fallback[si % 4];
+      ++si;
+    }
+  }
+
+  QPainterPath area;
+  const qreal rm = (kWheelR + 16) * s;
+  area.addEllipse(m_center, rm, rm);
+
+  // Kontext-Ringe: eine Gruppe des aktiven Werkzeugs pro Ring. Tiles bleiben
+  // waehrend der Schluss-Animation bestehen, damit sie mitfaden.
+  if (m_settingsOpen || m_ringProgress > 0.01) {
+    const NoteToolSettings::Model m =
+        NoteToolSettings::quickModelFor(ringTargetMode());
+    const int nRings = qMin(kMaxRings, m.groups.size());
+    for (int gi = 0; gi < nRings; ++gi) {
+      const NoteToolSettings::Group &grp = m.groups[gi];
+      const int n = grp.opts.size();
+      if (n <= 0)
+        continue;
+      const qreal r0 = ringR0(gi + 1), r1 = ringR1(gi + 1);
+      // Wenige Optionen (z. B. Pixel/Objekt) zentriert komprimieren.
+      const qreal fullSpan = kSetA1 - kSetA0;
+      const qreal span = qMin(fullSpan, n * 26.0 + 10.0);
+      const qreal mid = (kSetA0 + kSetA1) / 2.0;
+      const qreal start = mid - span / 2.0;
+      const qreal step = span / n;
+      for (int i = 0; i < n; ++i) {
+        const qreal a0 = start + i * step;
+        NoteToolTile t;
+        t.ring = gi + 1;
+        t.shapeKind = gi;   // Gruppen-Index
+        t.value = i;        // Options-Index
+        t.action = grp.kind == NoteToolSettings::Kind::Color
+                       ? NoteToolTile::Swatch
+                       : NoteToolTile::Width;
+        t.mode = ringTargetMode();
+        t.tint = grp.opts[i].swatch;
+        t.path = ringSegment(m_center, r0 * s, r1 * s, a0, a0 + step);
+        t.iconCenter = polar(m_center, (r0 + r1) / 2.0 * s, a0 + step / 2.0);
+        t.iconSize = UiScale::dp(16);
+        m_tiles.append(t);
+      }
+    }
+    if (nRings > 0) {
+      QPainterPath fan;
+      const qreal ro = (ringR1(nRings) + 14) * s;
+      fan.moveTo(m_center);
+      fan.arcTo(QRectF(m_center.x() - ro, m_center.y() - ro, 2 * ro, 2 * ro),
+                kSetA0 - 8, kSetA1 - kSetA0 + 16);
+      fan.closeSubpath();
+      area = area.united(fan);
+    }
+  }
+  setMask(QRegion(area.toFillPolygon().toPolygon()));
 }
 
 void NoteRadiantToolbar::paintSkin(QPainter &p) {
   p.setRenderHint(QPainter::Antialiasing, true);
   p.setRenderHint(QPainter::SmoothPixmapTransform, true);
   const qreal s = UiScale::dp(1);
-  // Dark quarter plate behind the rings.
-  QPainterPath plate;
-  const qreal R = (kOuterR1 + 10) * s;
-  plate.moveTo(m_center);
-  plate.arcTo(QRectF(m_center.x() - R, m_center.y() - R, 2 * R, 2 * R), 88, 94);
-  plate.closeSubpath();
+  const qreal R = kWheelR * s;
+  const QPointF c = m_center;
+  const WheelPal &P = wheelPal();
+
+  // Settings rings (behind the wheel so its shadow overlaps them).
+  if (m_ringProgress > 0.001) {
+    auto ringBody = [&](int ring, qreal r0, qreal r1) {
+      const qreal k = ringProgress(ring);
+      if (k <= 0.0)
+        return;
+      p.save();
+      const qreal sc = 0.84 + 0.16 * k;
+      p.translate(c);
+      p.scale(sc, sc);
+      p.translate(-c);
+      p.setOpacity(qBound(0.0, k, 1.0));
+      const QPainterPath body = roundedRingSegment(
+          c, r0 * s, r1 * s, kSetA0, kSetA1, (r1 - r0) * s / 2.0 - 0.5);
+      p.setPen(Qt::NoPen);
+      for (int i = 6; i >= 1; --i) {
+        p.save();
+        p.translate(0, (1 + i * 0.6) * s);
+        p.setPen(QPen(QColor(0, 0, 0, 7), i * 1.6 * s, Qt::SolidLine,
+                      Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(QColor(0, 0, 0, 7));
+        p.drawPath(body);
+        p.restore();
+      }
+      const QRectF br = body.boundingRect();
+      QLinearGradient g(br.topLeft(), br.bottomLeft());
+      g.setColorAt(0.0, P.body0);
+      g.setColorAt(1.0, P.body2);
+      p.setBrush(g);
+      p.drawPath(body);
+      p.setPen(QPen(P.outline, 1));
+      p.setBrush(Qt::NoBrush);
+      p.drawPath(body);
+      p.restore();
+    };
+    // Vorhandene Ringe von aussen nach innen zeichnen (Ueberlappung).
+    int maxRing = 0;
+    for (const NoteToolTile &t : m_tiles)
+      maxRing = qMax(maxRing, t.ring);
+    for (int r = maxRing; r >= 1; --r)
+      ringBody(r, ringR0(r), ringR1(r));
+  }
+
+  // Big soft ambient shadow, then a tight contact shadow.
   p.setPen(Qt::NoPen);
-  p.setBrush(QColor(24, 26, 32, 235));
-  p.drawPath(plate);
+  for (int i = 12; i >= 1; --i) {
+    p.setBrush(QColor(0, 0, 0, 5));
+    p.drawEllipse(c + QPointF(0, (2 + i * 0.5) * s), R + i * s, R + i * s);
+  }
+  p.setBrush(QColor(0, 0, 0, 60));
+  p.drawEllipse(c + QPointF(0, 1.5 * s), R + 0.5 * s, R + 0.5 * s);
+
+  // Satin body: cool off-white, lit from the top.
+  QLinearGradient body(c - QPointF(0, R), c + QPointF(0, R));
+  body.setColorAt(0.0, P.body0);
+  body.setColorAt(0.55, P.body1);
+  body.setColorAt(1.0, P.body2);
+  p.setBrush(body);
+  p.drawEllipse(c, R, R);
+
+  // Lower half sits a step deeper: a recessed control tray.
+  QPainterPath tray = ringSegment(c, (kInnerR0 + 2) * s, (kWheelR - 9) * s,
+                                  kCtrlA0 + 2, kCtrlA1 - 2);
+  QLinearGradient tg(c, c + QPointF(0, R));
+  tg.setColorAt(0.0, P.trayA);
+  tg.setColorAt(1.0, P.trayB);
+  p.setBrush(tg);
+  p.drawPath(tray);
+  p.setPen(QPen(P.trayEdge, 1));
+  p.setBrush(Qt::NoBrush);
+  p.drawPath(tray);
+
+  // Machined edge: dark outline + bright inner bevel.
+  p.setPen(QPen(P.outline, 1));
+  p.drawEllipse(c, R, R);
+  QLinearGradient bevel(c - QPointF(0, R), c + QPointF(0, R));
+  bevel.setColorAt(0.0, P.bevel0);
+  bevel.setColorAt(1.0, P.bevel1);
+  p.setPen(QPen(QBrush(bevel), 1.4 * s));
+  p.drawEllipse(c, R - 1.6 * s, R - 1.6 * s);
+
+  // Groove around the puck.
+  p.setPen(QPen(P.grooveDark, 1.2 * s));
+  p.drawEllipse(c, (kInnerR0 - 2) * s, (kInnerR0 - 2) * s);
+  p.setPen(QPen(P.grooveLight, 1));
+  p.drawEllipse(c, (kInnerR0 - 0.6) * s, (kInnerR0 - 0.6) * s);
+
+  // Outer scale ticks along the tool arc (precision-instrument feel).
+  for (int i = 0; i <= 38; ++i) {
+    const qreal a = kToolA0 + (kToolA1 - kToolA0) * i / 38.0;
+    const bool major = i % 19 == 0;
+    p.setPen(QPen(major ? P.tickMajor : P.tickMinor, 1));
+    p.drawLine(polar(c, (kWheelR - 4.5) * s, a),
+               polar(c, (kWheelR - (major ? 10 : 7.5)) * s, a));
+  }
 }
 
 void NoteRadiantToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index) {
   p.setRenderHint(QPainter::Antialiasing, true);
   p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+  const qreal s = UiScale::dp(1);
   const bool active = tileActive(t);
   const bool hover = index == m_hover;
   const bool pressed = index == m_pressed;
@@ -1473,19 +1868,107 @@ void NoteRadiantToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index
     p.translate(-t.iconCenter);
   }
   p.setPen(Qt::NoPen);
+  const QPointF c = t.iconCenter;
+  const WheelPal &P = wheelPal();
+
+  if (t.ring) {
+    const qreal k = ringProgress(t.ring);
+    if (k <= 0.0) {
+      p.restore();
+      return;
+    }
+    const qreal sc = 0.84 + 0.16 * k;
+    p.translate(m_center);
+    p.scale(sc, sc);
+    p.translate(-m_center);
+    p.setOpacity(qBound(0.0, k, 1.0));
+    // Kontext-Modell: Gruppe/Option des Tiles.
+    const ToolMode mode = ringTargetMode();
+    const NoteToolSettings::Model model = NoteToolSettings::quickModelFor(mode);
+    if (t.shapeKind < 0 || t.shapeKind >= model.groups.size()) {
+      p.restore();
+      return;
+    }
+    const NoteToolSettings::Group &grp = model.groups[t.shapeKind];
+    if (t.value < 0 || t.value >= grp.opts.size()) {
+      p.restore();
+      return;
+    }
+    const NoteToolSettings::Opt &opt = grp.opts[t.value];
+    const ToolConfig cfg = ToolManager::instance().configFor(mode);
+    const bool sel =
+        NoteToolSettings::selectedIndex(grp, cfg) == t.value;
+    if (hover && !sel) {
+      p.setBrush(P.hover);
+      p.drawEllipse(c, 13.5 * s, 13.5 * s);
+    }
+    if (sel) {
+      QLinearGradient g(c - QPointF(0, 13 * s), c + QPointF(0, 13 * s));
+      g.setColorAt(0.0, kAccent().lighter(110));
+      g.setColorAt(1.0, kAccent().darker(110));
+      p.setBrush(g);
+      p.drawEllipse(c, 13 * s, 13 * s);
+    }
+    if (grp.kind == NoteToolSettings::Kind::Color) {
+      const qreal r = 8.5 * s;
+      if (sel) {
+        p.setPen(QPen(QColor(255, 255, 255), 1.6 * s));
+        p.setBrush(Qt::NoBrush);
+        p.drawEllipse(c, r + 3.0 * s, r + 3.0 * s);
+        p.setPen(Qt::NoPen);
+      }
+      p.setBrush(opt.swatch);
+      p.drawEllipse(c, r, r);
+      p.setPen(QPen(NoteChrome::isDark()
+                        ? QColor(255, 255, 255, opt.swatch.lightness() < 40 ? 70 : 30)
+                        : QColor(0, 0, 0, opt.swatch.lightness() > 230 ? 70 : 40),
+                    1));
+      p.setBrush(Qt::NoBrush);
+      p.drawEllipse(c, r, r);
+    } else if (grp.kind == NoteToolSettings::Kind::Size) {
+      QColor ink = NoteToolSettings::currentColor(mode);
+      if (!ink.isValid())
+        ink = P.ink;
+      // Keep the width dots readable against the ring material.
+      if (NoteChrome::isDark() ? ink.lightness() < 60 : ink.lightness() > 215)
+        ink = QColor(0x9A, 0x9E, 0xA8);
+      const qreal dr = qMin<qreal>(1.2 + opt.num * 0.32, 8.5) * s;
+      p.setBrush(sel ? QColor(255, 255, 255) : ink);
+      p.drawEllipse(c, dr, dr);
+    } else {
+      // Auswahl-Chips (Pixel/Objekt, Rund/Keil, Freihand/Rechteck): kleine
+      // horizontale Beschriftung im Ring.
+      QFont f = font();
+      f.setPixelSize(int(10 * s));
+      f.setWeight(sel ? QFont::DemiBold : QFont::Medium);
+      p.setFont(f);
+      p.setPen(sel ? QColor(255, 255, 255) : P.ink);
+      p.drawText(QRectF(c.x() - 34 * s, c.y() - 8 * s, 68 * s, 16 * s),
+                 Qt::AlignCenter, opt.label);
+    }
+    p.restore();
+    return;
+  }
+
   if (t.action == NoteToolTile::Center) {
-    QRadialGradient g(m_center, kDiscR * UiScale::dp(1));
-    g.setColorAt(0.0, QColor(52, 57, 68));
-    g.setColorAt(1.0, QColor(34, 37, 45));
-    p.setBrush(hover ? QBrush(QColor(58, 63, 75)) : QBrush(g));
-    p.drawPath(t.path);
-    p.setPen(QPen(QColor(255, 255, 255, 28), 1.2));
+    // Ink puck: current color, white collar, soft drop.
+    const qreal r = kDiscR * s;
+    const QColor ink = currentPenColor();
+    p.setBrush(QColor(0, 0, 0, 40));
+    p.drawEllipse(m_center + QPointF(0, 2.5 * s), r + 1 * s, r + 1 * s);
+    p.setBrush(P.collar);
+    p.drawEllipse(m_center, r, r);
+    const qreal ir = r - 4 * s;
+    QLinearGradient puck(m_center - QPointF(0, ir), m_center + QPointF(0, ir));
+    puck.setColorAt(0.0, ink.lighter(hover ? 125 : 112));
+    puck.setColorAt(1.0, ink.darker(112));
+    p.setBrush(puck);
+    p.drawEllipse(m_center, ir, ir);
+    p.setPen(QPen(QColor(0, 0, 0, 30), 1));
     p.setBrush(Qt::NoBrush);
-    p.drawPath(t.path);
-    // Show the active tool in the disc.
+    p.drawEllipse(m_center, r, r);
     QString icon = QStringLiteral("pen");
-    auto &mgr = ToolManager::instance();
-    switch (mgr.activeToolMode()) {
+    switch (ToolManager::instance().activeToolMode()) {
     case ToolMode::Hand: icon = QStringLiteral("hand"); break;
     case ToolMode::Pencil: icon = QStringLiteral("pencil"); break;
     case ToolMode::Highlighter: icon = QStringLiteral("highlighter"); break;
@@ -1497,20 +1980,88 @@ void NoteRadiantToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index
     case ToolMode::Ruler: icon = QStringLiteral("ruler"); break;
     case ToolMode::Molecule: icon = QStringLiteral("molecule"); break;
     case ToolMode::Shape: icon = QStringLiteral("line"); break;
+    case ToolMode::StickyNote: icon = QStringLiteral("stickynote"); break;
     default: break;
     }
-    paintGlyphAt(p, icon, m_center, t.iconSize, kGlyph);
+    paintGlyphAt(p, icon, m_center, UiScale::dp(18),
+                 ink.lightness() > 150 ? P.ink : QColor(255, 255, 255));
     p.restore();
     return;
   }
-  QColor fill = kBgSoft;
-  if (active)
-    fill = kAccent();
-  else if (hover)
-    fill = QColor(60, 65, 78);
-  p.setBrush(fill);
-  p.drawPath(t.path);
-  paintTileContent(p, t, active ? QColor(255, 255, 255) : kGlyph);
+
+  if (t.action == NoteToolTile::Tool) {
+    const qreal ang = QLineF(m_center, c).angle();
+    if (active) {
+      // Selected tool: accent pill + marker on the rim scale.
+      QColor halo = kAccent();
+      halo.setAlpha(50);
+      p.setBrush(halo);
+      p.drawEllipse(c, 19.5 * s, 19.5 * s);
+      QLinearGradient g(c - QPointF(0, 17 * s), c + QPointF(0, 17 * s));
+      g.setColorAt(0.0, kAccent().lighter(110));
+      g.setColorAt(1.0, kAccent().darker(110));
+      p.setBrush(g);
+      p.drawEllipse(c, 16.5 * s, 16.5 * s);
+      p.setBrush(kAccent());
+      p.drawEllipse(polar(m_center, (kWheelR - 7) * s, ang), 2.6 * s, 2.6 * s);
+    } else if (hover) {
+      p.setBrush(P.hover);
+      p.drawEllipse(c, 16.5 * s, 16.5 * s);
+    }
+    QColor glyph = active ? QColor(255, 255, 255) : P.ink;
+    if (t.tint.isValid() && !active)
+      glyph = t.tint.darker(115);
+    paintGlyphAt(p, t.icon, c - QPointF(0, 0.5 * s), UiScale::dp(19), glyph);
+    p.restore();
+    return;
+  }
+
+  if (hover) {
+    p.setBrush(P.hover);
+    p.drawEllipse(c, 15 * s, 15 * s);
+  }
+  if (t.action == NoteToolTile::Swatch) {
+    const bool sel = currentPenColor().rgb() == t.tint.rgb();
+    const qreal r = 8.5 * s;
+    if (sel) {
+      p.setPen(QPen(P.ink, 1.6 * s));
+      p.setBrush(Qt::NoBrush);
+      p.drawEllipse(c, r + 3.6 * s, r + 3.6 * s);
+      p.setPen(Qt::NoPen);
+    }
+    p.setBrush(t.tint);
+    p.drawEllipse(c, r, r);
+    p.setPen(QPen(NoteChrome::isDark()
+                      ? QColor(255, 255, 255, t.tint.lightness() < 40 ? 70 : 30)
+                      : QColor(0, 0, 0, 40),
+                  1));
+    p.setBrush(Qt::NoBrush);
+    p.drawEllipse(c, r, r);
+  } else if (t.action == NoteToolTile::Width) {
+    const int w =
+        qBound(1, int(NoteToolSettings::currentSize(displayConfigMode()) + 0.5), 60);
+    if (m_settingsOpen) {
+      QColor halo = kAccent();
+      halo.setAlpha(40);
+      p.setBrush(halo);
+      p.drawEllipse(c, 16 * s, 16 * s);
+    }
+    QFont f = font();
+    f.setPixelSize(int(14 * s));
+    f.setWeight(QFont::DemiBold);
+    p.setFont(f);
+    p.setPen(m_settingsOpen ? kAccent() : P.ink);
+    p.drawText(QRectF(c.x() - 14 * s, c.y() - 11 * s, 28 * s, 15 * s),
+               Qt::AlignCenter, QString::number(w));
+    f.setPixelSize(int(7.5 * s));
+    f.setWeight(QFont::Medium);
+    p.setFont(f);
+    p.setPen(P.muted);
+    p.drawText(QRectF(c.x() - 14 * s, c.y() + 3 * s, 28 * s, 9 * s),
+               Qt::AlignCenter, QStringLiteral("PT"));
+  } else {
+    paintGlyphAt(p, t.icon, c, t.iconSize, P.ink);
+  }
   p.restore();
 }
 
@@ -1531,8 +2082,12 @@ NoteScienceToolbar::NoteScienceToolbar(QWidget *parent) : NoteToolbarBase(parent
   rebuildTiles();
 }
 
-QColor NoteScienceToolbar::activeFill() const { return QColor(255, 255, 255); }
-QColor NoteScienceToolbar::activeGlyph() const { return kBg; }
+QColor NoteScienceToolbar::activeFill() const {
+  return NoteChrome::isDark() ? QColor(255, 255, 255) : NoteChrome::textPrimary();
+}
+QColor NoteScienceToolbar::activeGlyph() const {
+  return NoteChrome::isDark() ? kBg : QColor(255, 255, 255);
+}
 
 void NoteScienceToolbar::rebuildTiles() {
   m_tiles.clear();
@@ -1592,9 +2147,9 @@ void NoteScienceToolbar::rebuildTiles() {
 }
 
 void NoteScienceToolbar::paintSkin(QPainter &p) {
-  p.setPen(Qt::NoPen);
-  p.setBrush(kBg);
-  p.drawRoundedRect(rect(), UiScale::dp(16), UiScale::dp(16));
+  p.setRenderHint(QPainter::Antialiasing, true);
+  paintSatinPlate(p, QRectF(rect()).adjusted(1.5, 1.5, -1.5, -4.5),
+                  UiScale::dp(16));
 }
 
 void NoteScienceToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index) {
@@ -1664,7 +2219,7 @@ void NotePenWidthChip::paintEvent(QPaintEvent *) {
   const qreal size = UiScale::dp(18);
   p.translate(UiScale::dp(10), (height() - size) / 2.0);
   p.scale(size / 64.0, size / 64.0);
-  blopDrawToolbarGlyph64(&p, QStringLiteral("pen"), QColor(31, 34, 41));
+  blopDrawToolbarGlyph64(&p, QStringLiteral("pen"), QColor(34, 34, 34));
   p.restore();
 }
 
@@ -1689,9 +2244,61 @@ NoteToolbarHost::NoteToolbarHost(QWidget *surface)
     connect(tb, &NoteToolbarBase::penStudioRequested, this,
             &NoteToolbarHost::penStudioRequested);
     connect(tb, &NoteToolbarBase::moreRequested, this,
-            [this](const QPoint &g) { showStyleMenu(g); });
+            [this](const QPoint &g) { showToolMenu(g); });
+    connect(tb, &NoteToolbarBase::toolSettingsOverlayRequested, this,
+            &NoteToolbarHost::toolSettingsOverlayRequested);
+    connect(tb, &NoteToolbarBase::settingsPopupRequested, this,
+            [this](const QPoint &g) {
+              if (!m_settingsPopup)
+                return;
+              auto &mgr = ToolManager::instance();
+              ToolMode mode = mgr.activeToolMode();
+              if (NoteToolSettings::quickModelFor(mode).empty)
+                mode = ToolMode::Pen;
+              if (m_settingsPopup->open() && m_settingsPopup->mode() == mode) {
+                m_settingsPopup->closePopup();
+                return;
+              }
+              m_settingsPopup->openFor(mode, g);
+            });
   }
+  m_settingsPopup = new NoteSettingsPopup(surface);
+  connect(m_settingsPopup, &NoteSettingsPopup::fullEditorRequested, this,
+          [this]() {
+            if (!m_settingsPopup)
+              return;
+            m_settingsPopup->closePopup();
+            emit penStudioRequested();
+          });
+  connect(m_settingsPopup, &NoteSettingsPopup::settingsOverlayRequested, this,
+          [this]() {
+            if (m_settingsPopup)
+              m_settingsPopup->closePopup();
+            emit toolSettingsOverlayRequested();
+          });
+  m_toolMenu = new NoteToolMenuPopup(surface);
+  connect(m_toolMenu, &NoteToolMenuPopup::toolActivated, this,
+          [this](ToolMode mode, int shapeKind) {
+            if (m_float && m_float->isVisible())
+              m_float->activateOverflowTool(mode, shapeKind);
+            else
+              noteActivateTool(mode, shapeKind);
+          });
+  connect(m_toolMenu, &NoteToolMenuPopup::settingsOverlayRequested, this,
+          &NoteToolbarHost::toolSettingsOverlayRequested);
   m_chip->hide();
+}
+
+QWidget *NoteToolbarHost::settingsPopup() const { return m_settingsPopup; }
+
+QWidget *NoteToolbarHost::toolMenuPopup() const { return m_toolMenu; }
+
+void NoteToolbarHost::setMintToolsVisible(bool on) {
+  setNoteMintToolsVisible(on);
+  if (m_float)
+    m_float->refreshTiles();
+  applyStyle();
+  emit styleChanged();
 }
 
 NoteToolbarStyle NoteToolbarHost::style() const { return noteToolbarStyle(); }
@@ -1702,8 +2309,9 @@ QWidget *NoteToolbarHost::activeWidget() const {
     return m_radiant;
   case NoteToolbarStyle::Science:
     return m_science;
-  case NoteToolbarStyle::Floating:
   case NoteToolbarStyle::Bar:
+    return m_bar;
+  case NoteToolbarStyle::Floating:
     break;
   }
   return m_float;
@@ -1777,72 +2385,15 @@ bool NoteToolbarHost::studioOpensBelow() const {
   return m_float && m_float->isVisible();
 }
 
-void NoteToolbarHost::showStyleMenu(const QPoint &globalPos) {
+void NoteToolbarHost::showToolMenu(const QPoint &globalPos) {
   QWidget *anchor = activeWidget();
-  if (!anchor)
+  if (!anchor || !m_toolMenu)
     return;
   if (m_float)
     m_float->wakeChrome();
-  const NoteToolbarStyle cur = noteToolbarStyle();
-  QList<BlopInWindowMenu::Item> items;
-
-  // Overflow tools (kept off the idle float pill).
-  auto addTool = [&](const QString &label, ToolMode mode, int shape = -1) {
-    BlopInWindowMenu::Item it;
-    const bool on = ToolManager::instance().activeToolMode() == mode;
-    it.label = (on ? QStringLiteral("●  ") : QStringLiteral("○  ")) + label;
-    it.handler = [this, mode, shape]() {
-      if (m_float && m_float->isVisible())
-        m_float->activateOverflowTool(mode, shape);
-      else
-        noteActivateTool(mode, shape);
-    };
-    items.append(it);
-  };
-  addTool(QStringLiteral("Formen"), ToolMode::Shape,
-          static_cast<int>(ShapeToolKind::Line));
-  addTool(QStringLiteral("Text"), ToolMode::Text);
-  addTool(QStringLiteral("Lineal / Messen"), ToolMode::Ruler);
-  addTool(QStringLiteral("Laser"), ToolMode::Laser);
-  if (noteMintToolsVisible())
-    addTool(QStringLiteral("Formel"), ToolMode::Formula);
-  BlopInWindowMenu::Item sepTools;
-  sepTools.separator = true;
-  items.append(sepTools);
-
-  auto add = [&](NoteToolbarStyle st) {
-    BlopInWindowMenu::Item it;
-    it.label = (st == cur ? QStringLiteral("●  ") : QStringLiteral("○  ")) +
-               noteToolbarStyleLabel(st);
-    it.handler = [this, st]() {
-      setNoteToolbarStyle(st);
-      applyStyle();
-      emit styleChanged();
-    };
-    items.append(it);
-  };
-  add(NoteToolbarStyle::Bar);
-  add(NoteToolbarStyle::Floating);
-  add(NoteToolbarStyle::Radiant);
-  add(NoteToolbarStyle::Science);
-  BlopInWindowMenu::Item sep;
-  sep.separator = true;
-  items.append(sep);
-  const bool mintOn = noteMintToolsVisible();
-  BlopInWindowMenu::Item mint;
-  mint.label = (mintOn ? QStringLiteral("●  ") : QStringLiteral("○  ")) +
-               QStringLiteral("MINT-Werkzeuge anzeigen");
-  mint.handler = [this]() {
-    setNoteMintToolsVisible(!noteMintToolsVisible());
-    if (m_float)
-      m_float->refreshTiles();
-    applyStyle();
-    emit styleChanged();
-  };
-  items.append(mint);
-  BlopInWindowMenu::Item opts;
-  opts.label = QStringLiteral("Werkzeugoptionen");
-  opts.handler = [this]() { emit toolOptionsRequested(); };
-  items.append(opts);
-  BlopInWindowMenu::show(anchor, globalPos, items);
+  if (m_toolMenu->open()) {
+    m_toolMenu->closePopup();
+    return;
+  }
+  m_toolMenu->openFor(globalPos);
 }

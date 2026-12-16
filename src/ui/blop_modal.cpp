@@ -50,7 +50,7 @@ QColor ownedSheetFill(QWidget *content) {
     return BlopTheme::instance().isDark() ? QColor(0x1E, 0x29, 0x3B)
                                           : QColor(0xFF, 0xFF, 0xFF);
   if (content && content->property("blopCalendarSheet").toBool())
-    return BlopTheme::instance().isDark() ? QColor(0x18, 0x1B, 0x22)
+    return BlopTheme::instance().isDark() ? QColor(0x18, 0x18, 0x18)
                                           : QColor(0xFF, 0xFF, 0xFF);
   // Editor overlays (Alle Seiten, …): NoteChrome elevated panel, not Study purple.
   if (content && content->property("blopNoteChrome").toBool())

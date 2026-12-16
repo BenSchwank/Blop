@@ -146,6 +146,14 @@ qt_add_executable(Blop
     src/ui/strukturnoteeditor.cpp
     src/ui/strukturnoteeditor.h
     src/ui/notetoolbars.cpp
+    src/ui/notetoolsettings.cpp
+    src/ui/notetoolsettings.h
+    src/ui/lucideicons.cpp
+    src/ui/lucideicons.h
+    src/ui/notetoolmenu.cpp
+    src/ui/notetoolmenu.h
+    src/ui/notesettingspopup.cpp
+    src/ui/notesettingspopup.h
     src/ui/penstudiopopover.cpp
     src/ui/shapescatalogpopover.cpp
     src/ui/notetoolbars.h
@@ -169,6 +177,8 @@ qt_add_executable(Blop
     src/ui/pagebookmarkrail.h
     src/ui/libraryiconrail.cpp
     src/ui/libraryiconrail.h
+    src/ui/blopshell.cpp
+    src/ui/blopshell.h
     src/ui/noteleftrail.cpp
     src/ui/noteleftrail.h
     src/ui/toolpropertiespanel.cpp
@@ -201,6 +211,12 @@ qt_add_executable(Blop
     src/ui/bloplocale.h
     src/ui/dashdeskhero.cpp
     src/ui/dashdeskhero.h
+    src/ui/dashparts.cpp
+    src/ui/dashparts.h
+    src/ui/focustimer.cpp
+    src/ui/focustimer.h
+    src/ui/focustimerchip.cpp
+    src/ui/focustimerchip.h
     src/ui/dashrightrail.cpp
     src/ui/dashrightrail.h
     src/ui/weatherservice.cpp
@@ -214,6 +230,8 @@ qt_add_executable(Blop
     src/ui/dashwidget.h
     src/ui/todostore.cpp
     src/ui/todostore.h
+    src/ui/donetodosoverlay.cpp
+    src/ui/donetodosoverlay.h
     src/ui/calendarservice.cpp
     src/ui/calendarservice.h
     src/ui/calendareventeditor.cpp
@@ -394,6 +412,21 @@ target_link_libraries(Blop PRIVATE
     Qt6::Multimedia
     Qt6::MultimediaWidgets
 )
+
+
+# lucide_check: dev-only pixel diff of our SVG-subset renderer vs QSvgRenderer.
+# EXCLUDE_FROM_ALL; Qt6::Svg is NEVER linked into Blop.
+find_package(Qt6 OPTIONAL_COMPONENTS Svg)
+if(TARGET Qt6::Svg)
+    add_executable(lucide_check EXCLUDE_FROM_ALL
+        tests/lucide_check.cpp
+        src/ui/lucideicons.cpp
+    )
+    target_include_directories(lucide_check PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/ui"
+    )
+    target_link_libraries(lucide_check PRIVATE Qt6::Gui Qt6::Svg)
+endif()
 
 
 # Export BLOP_VERSION_STR for runtime usage in mainwindow.cpp

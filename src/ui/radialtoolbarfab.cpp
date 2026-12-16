@@ -124,7 +124,7 @@ void RadialToolbarFab::paintEvent(QPaintEvent *) {
     p.setPen(Qt::NoPen);
     p.setBrush(QColor(0, 0, 0, 80));
     p.drawEllipse(r.translated(0, 2));
-    p.setBrush(QColor(18, 16, 28, 250));
+    p.setBrush(QColor(30, 30, 30, 250));
     QColor border = m_accent;
     border.setAlpha(140);
     p.setPen(QPen(border, 1.5));
@@ -162,7 +162,7 @@ void RadialToolbarFab::paintEvent(QPaintEvent *) {
   p.setBrush(QColor(0, 0, 0, 90));
   p.drawEllipse(c + QPointF(0, 3), outerR, outerR);
 
-  p.setBrush(QColor(16, 14, 26, 245));
+  p.setBrush(QColor(28, 28, 28, 245));
   QColor ring = m_accent;
   ring.setAlpha(90);
   p.setPen(QPen(ring, 1.5));
@@ -174,13 +174,13 @@ void RadialToolbarFab::paintEvent(QPaintEvent *) {
     ringPath.addEllipse(c, outerR - 2, outerR - 2);
     QPainterPath hole;
     hole.addEllipse(c, toolR + UiScale::dp(10), toolR + UiScale::dp(10));
-    p.setBrush(QColor(28, 26, 42, 220));
+    p.setBrush(QColor(42, 42, 42, 220));
     p.setPen(Qt::NoPen);
     p.drawPath(ringPath.subtracted(hole));
   }
 
   // Inner disc
-  p.setBrush(QColor(20, 18, 34, 250));
+  p.setBrush(QColor(30, 30, 30, 250));
   p.setPen(QPen(QColor(255, 255, 255, 18), 1));
   p.drawEllipse(c, toolR + UiScale::dp(8), toolR + UiScale::dp(8));
 
@@ -206,7 +206,7 @@ void RadialToolbarFab::paintEvent(QPaintEvent *) {
     if (!m_sectors[i].badge.isEmpty()) {
       const QRectF badge(pos.x() + UiScale::dp(8), pos.y() - UiScale::dp(18),
                          UiScale::dp(18), UiScale::dp(18));
-      p.setBrush(QColor(10, 10, 14, 230));
+      p.setBrush(QColor(22, 22, 22, 230));
       p.setPen(QPen(QColor(255, 255, 255, 40), 1));
       p.drawEllipse(badge);
       p.setPen(Qt::white);

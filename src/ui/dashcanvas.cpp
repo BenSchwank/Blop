@@ -10,6 +10,7 @@
 #include <QApplication>
 #include <QCursor>
 #include <QEvent>
+#include <QGraphicsOpacityEffect>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLayout>
@@ -49,13 +50,13 @@ protected:
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
     QColor pen = BlopTheme::accentPrimary();
-    pen.setAlpha(170);
+    pen.setAlphaF(0.55);
     QColor brush = BlopTheme::accentPrimary();
-    brush.setAlpha(42);
-    p.setPen(QPen(pen, 2));
+    brush.setAlphaF(0.18);
+    p.setPen(QPen(pen, 1.5));
     p.setBrush(brush);
-    p.drawRoundedRect(rect().adjusted(1, 1, -1, -1), UiScale::dp(16),
-                      UiScale::dp(16));
+    p.drawRoundedRect(rect().adjusted(1, 1, -1, -1), UiScale::dp(14),
+                      UiScale::dp(14));
   }
 };
 
@@ -81,6 +82,7 @@ DashCanvas::DashCanvas(QWidget *parent) : QWidget(parent) {
 
 void DashCanvas::paintEvent(QPaintEvent *event) {
   Q_UNUSED(event);
+#ifdef Q_OS_ANDROID
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing, true);
   const bool dark = BlopTheme::instance().isDark();
@@ -98,6 +100,36 @@ void DashCanvas::paintEvent(QPaintEvent *event) {
     vig.setColorAt(1.0, QColor(0, 0, 0, 55));
     p.fillRect(rect(), vig);
   }
+#else
+  // Desktop: transparent — the page's ink field shows through. In edit mode a
+  // subtle dot grid marks the 12-col cells.
+  if (m_editMode) {
+    QPainter p(this);
+    const QMargins mg = boardMargins();
+    const int availW = qMax(12, width() - mg.left() - mg.right());
+    const int gap = hGap();
+    const int colW = qMax(1, (availW - 11 * gap) / 12);
+    int rows = 0;
+    for (const auto &s : m_specs) {
+      if (s.visible)
+        rows = qMax(rows,
+                    s.row + DashboardLayoutStore::rowSpanFor(s.sizeClass));
+    }
+    rows += 2;
+    QColor dot = BlopTheme::instance().isDark() ? QColor(255, 255, 255)
+                                              : QColor(15, 23, 42);
+    dot.setAlphaF(0.10);
+    p.setPen(Qt::NoPen);
+    p.setBrush(dot);
+    for (int c = 0; c <= 12; ++c) {
+      const int x = mg.left() + c * (colW + gap);
+      for (int r = 0; r <= rows; ++r) {
+        const int y = mg.top() + r * (effRowUnit() + vGap());
+        p.drawEllipse(QPointF(x, y), 1.5, 1.5);
+      }
+    }
+  }
+#endif
 }
 
 void DashCanvas::pinScrollNow() {
@@ -138,6 +170,13 @@ void DashCanvas::setBesideRail(bool on) {
   if (m_besideRail == on)
     return;
   m_besideRail = on;
+  applyPositions();
+}
+
+void DashCanvas::setPanelInset(int px) {
+  if (m_panelInset == px)
+    return;
+  m_panelInset = px;
   applyPositions();
 }
 
@@ -192,6 +231,10 @@ void DashCanvas::wireWidget(DashWidget *w) {
   connect(w, &DashWidget::searchLibrary, this, &DashCanvas::searchLibrary);
   connect(w, &DashWidget::maximizeCalendarRequested, this,
           &DashCanvas::maximizeCalendarRequested);
+  connect(w, &DashWidget::editModeRequested, this,
+          &DashCanvas::editModeRequested);
+  connect(w, &DashWidget::overflowMenuRequested, this,
+          &DashCanvas::overflowMenuRequested);
   connect(w, &DashWidget::dragHandlePressed, this,
           [this, w](const QPoint &gp) {
             if (m_editMode)
@@ -204,12 +247,16 @@ void DashCanvas::wireWidget(DashWidget *w) {
           });
   connect(w, &DashWidget::sizeClassPicked, this,
           [this, w](DashSizeClass sc) { resizeBlock(w->blockId(), sc); });
+  connect(w, &DashWidget::blocksPanelRequested, this,
+          &DashCanvas::blocksPanelRequested);
   connect(w, &DashWidget::contentChanged, this, [this]() {
     refreshTodoDependent();
     emit boardContentChanged();
   });
   connect(w, &DashWidget::removeBannerRequested, this,
           &DashCanvas::removeBanner);
+  connect(w, &DashWidget::blockHideRequested, this,
+          [this, w]() { setBlockVisible(w->blockId(), false); });
   connect(w, &DashWidget::chromePrefsChanged, this,
           [this, w](bool bg, bool border, const QString &bgColor,
                    const QString &borderColor) {
@@ -256,6 +303,54 @@ void DashCanvas::syncWidgets() {
   applyPositions();
 }
 
+void DashCanvas::playEntrance() {
+#ifndef Q_OS_ANDROID
+  if (m_phone || m_editMode || BlopMotion::reduceMotion())
+    return;
+  QVector<DashboardWidgetSpec> vis;
+  for (const auto &s : m_specs) {
+    if (s.visible)
+      vis.append(s);
+  }
+  std::stable_sort(vis.begin(), vis.end(), [](const auto &a, const auto &b) {
+    if (a.row != b.row)
+      return a.row < b.row;
+    return a.col < b.col;
+  });
+  int i = 0;
+  for (const auto &s : vis) {
+    DashWidget *w = m_widgets.value(s.id);
+    if (!w || !w->isVisible())
+      continue;
+    const int delay = 40 * i++;
+    const int dur = BlopMotion::duration(260);
+    const QPoint target = w->geometry().topLeft();
+
+    auto *eff = new QGraphicsOpacityEffect(w);
+    eff->setOpacity(0.0);
+    w->setGraphicsEffect(eff);
+    auto *fade = new QPropertyAnimation(eff, "opacity", w);
+    fade->setStartValue(0.0);
+    fade->setEndValue(1.0);
+    fade->setDuration(dur);
+    fade->setEasingCurve(QEasingCurve::OutCubic);
+    connect(fade, &QPropertyAnimation::finished, w,
+            [w]() { w->setGraphicsEffect(nullptr); });
+    QTimer::singleShot(delay, fade,
+                     [fade]() { fade->start(QAbstractAnimation::DeleteWhenStopped); });
+
+    auto *slide = new QPropertyAnimation(w, "pos", w);
+    slide->setStartValue(target + QPoint(0, UiScale::dp(10)));
+    slide->setEndValue(target);
+    slide->setDuration(dur);
+    slide->setEasingCurve(QEasingCurve::OutCubic);
+    QTimer::singleShot(
+        delay, slide,
+        [slide]() { slide->start(QAbstractAnimation::DeleteWhenStopped); });
+  }
+#endif
+}
+
 void DashCanvas::refreshAll() {
   for (auto it = m_widgets.begin(); it != m_widgets.end(); ++it) {
     if (it.value())
@@ -265,6 +360,7 @@ void DashCanvas::refreshAll() {
 
 void DashCanvas::refreshTodoDependent() {
   static const QStringList kIds = {QStringLiteral("today"),
+                                   QStringLiteral("stats"),
                                    QStringLiteral("todos")};
   for (const QString &id : kIds) {
     if (DashWidget *w = m_widgets.value(id))
@@ -293,6 +389,13 @@ void DashCanvas::setBlockVisible(const QString &id, bool visible) {
   }
   syncWidgets();
   emit specsChanged(m_specs);
+  if (visible) {
+    // Short accent pulse so the newly added tile is easy to spot.
+    QTimer::singleShot(0, this, [this, id]() {
+      if (DashWidget *w = m_widgets.value(id))
+        w->pulseHighlight();
+    });
+  }
 }
 
 void DashCanvas::addBanner() {
@@ -338,8 +441,10 @@ void DashCanvas::removeBanner(const QString &id) {
   emit specsChanged(m_specs);
 }
 
-int DashCanvas::rowUnit() const { return UiScale::dp(92); }
-int DashCanvas::hGap() const { return UiScale::dp(m_phone ? 10 : 12); }
+int DashCanvas::rowUnit() const { return UiScale::dp(72); }
+
+int DashCanvas::effRowUnit() const { return rowUnit(); }
+int DashCanvas::hGap() const { return UiScale::dp(m_phone ? 10 : 10); }
 int DashCanvas::vGap() const { return UiScale::dp(m_phone ? 8 : 8); }
 
 QMargins DashCanvas::boardMargins() const {
@@ -348,7 +453,8 @@ QMargins DashCanvas::boardMargins() const {
   // Windows-looking dead strip + scrollbar gutter before the rail.
   const int right =
       m_phone ? left
-              : (m_besideRail ? UiScale::dp(8) : UiScale::dp(40));
+              : ((m_besideRail ? UiScale::dp(8) : UiScale::dp(40)) +
+                 m_panelInset);
   // Tight top so cover sits close under the title bar / Anpassen overlay.
   const int top = UiScale::dp(m_phone ? 2 : 4);
   // Extra bottom pad so the last board row can clear the window edge and the
@@ -366,8 +472,8 @@ QRect DashCanvas::cellRect(int row, int col, int rowSpan, int colSpan) const {
   const int colW = qMax(1, (availW - 11 * gap) / 12);
   const int x = mg.left() + col * (colW + gap);
   const int w = colSpan * colW + (colSpan - 1) * gap;
-  const int y = mg.top() + row * (rowUnit() + vGap());
-  const int h = rowSpan * rowUnit() + (rowSpan - 1) * vGap();
+  const int y = mg.top() + row * (effRowUnit() + vGap());
+  const int h = rowSpan * effRowUnit() + (rowSpan - 1) * vGap();
   return QRect(x, y, w, h);
 }
 
@@ -389,7 +495,7 @@ int DashCanvas::contentBottomOf(
       continue;
     const int rs = DashboardLayoutStore::rowSpanFor(s.sizeClass);
     maxBottom = qMax(maxBottom, boardMargins().top() +
-                                    (s.row + rs) * (rowUnit() + vGap()));
+                                    (s.row + rs) * (effRowUnit() + vGap()));
   }
   return maxBottom + boardMargins().bottom();
 }

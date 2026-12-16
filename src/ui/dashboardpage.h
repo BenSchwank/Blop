@@ -7,9 +7,11 @@
 
 class BlopModal;
 class DashCanvas;
+class QFrame;
 class DashPageScroll;
 class DashRightRail;
 class QHideEvent;
+class QPaintEvent;
 class QPushButton;
 class QShortcut;
 class QShowEvent;
@@ -38,9 +40,11 @@ signals:
   void customizeToggled(bool editing);
 
 protected:
+  void paintEvent(QPaintEvent *event) override;
   void resizeEvent(QResizeEvent *event) override;
   void hideEvent(QHideEvent *event) override;
   void showEvent(QShowEvent *event) override;
+  void keyPressEvent(QKeyEvent *event) override;
 
 private:
   void applyChrome();
@@ -57,6 +61,10 @@ private:
   void undoLayout();
   void updateUndoButton();
   void syncRailFromBoard();
+  /// Edit-mode "Kacheln" side panel (desktop): slide-in block picker.
+  void setBlocksPanel(bool on);
+  void syncBlocksPanel();
+  void layoutBlocksPanel();
   QWidget *overflowAnchor() const;
   static bool layoutsEqual(const QVector<DashboardWidgetSpec> &a,
                            const QVector<DashboardWidgetSpec> &b);
@@ -78,4 +86,7 @@ private:
   BlopModal *m_calModal{nullptr};
   QVector<DashboardWidgetSpec> m_committed;
   QVector<QVector<DashboardWidgetSpec>> m_undoStack;
+  QFrame *m_blocksPanel{nullptr};
+  QWidget *m_panelList{nullptr};
+  bool m_panelOpen{false};
 };

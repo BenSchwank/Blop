@@ -20,6 +20,8 @@ public:
   void setPhoneMode(bool phone);
   /// Tighten right board inset when a right rail sits beside the canvas.
   void setBesideRail(bool on);
+  /// Extra right margin while the Kacheln panel overlays the board.
+  void setPanelInset(int px);
   void setEditMode(bool on);
   bool editMode() const { return m_editMode; }
 
@@ -30,6 +32,8 @@ public:
 
   void syncWidgets();
   void applyPositions();
+  /// Staggered fade/slide-in of all tiles (desktop, no-op in edit/reduced).
+  void playEntrance();
   void refreshAll();
   /// Refresh only widgets that depend on todos / “today” (not calendar/recent).
   void refreshTodoDependent();
@@ -50,9 +54,13 @@ signals:
   void studyRequested();
   void searchLibrary(const QString &text);
   void maximizeCalendarRequested();
+  void editModeRequested();
+  void overflowMenuRequested();
   void boardContentChanged();
   /// Emitted immediately before a committed layout mutation (for undo snapshots).
   void layoutAboutToChange();
+  /// Edit-mode: a block asked for the Kacheln side panel.
+  void blocksPanelRequested();
 
 protected:
   void resizeEvent(QResizeEvent *event) override;
@@ -73,6 +81,7 @@ private:
   void layoutDesktopGrid();
   int contentBottom() const;
   int contentBottomOf(const QVector<DashboardWidgetSpec> &specs) const;
+  int effRowUnit() const;
 
   bool overlaps(const DashboardWidgetSpec &a,
                 const DashboardWidgetSpec &b) const;
@@ -114,6 +123,7 @@ private:
   QHash<QString, DashWidget *> m_widgets;
   bool m_phone{false};
   bool m_besideRail{false};
+  int m_panelInset{0};
   bool m_editMode{false};
 
   Gesture m_gesture{Gesture::None};

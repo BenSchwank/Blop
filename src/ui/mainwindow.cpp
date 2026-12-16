@@ -19,6 +19,8 @@
 #include "androidphonetoolbar.h"
 #include "documenttabbar.h"
 #include "blopwindowcontrols.h"
+#include "focustimer.h"
+#include "focustimerchip.h"
 #include "librarytagspanel.h"
 #include "librarydetailpanel.h"
 #include "librarylistcolumns.h"
@@ -39,6 +41,8 @@
 #include "noteleftrail.h"
 #include "radialtoolbarfab.h"
 #include "notetoolbars.h"
+#include "notetoolmenu.h"
+#include "notetoolsettings.h"
 #include "penstudiopopover.h"
 #include "penpresetbar.h"
 #include "newnotedialog.h"
@@ -63,6 +67,7 @@
 #include "notemanager.h"
 #include "pagemanager.h"
 #include "blop_scroll.h"
+#include "blopshell.h"
 #include "blopstyle.h"
 #include "blop_dialogs.h"
 #include "uiscale.h"
@@ -101,6 +106,7 @@
 #include <QCheckBox>
 #include <QRadioButton>
 #include <QAbstractButton>
+#include <QRegularExpression>
 #include <QAbstractItemView>
 #include <QAbstractSlider>
 #include <QBoxLayout>
@@ -173,6 +179,12 @@
 #endif
 #ifndef DWMWA_COLOR_NONE
 #define DWMWA_COLOR_NONE 0xFFFFFFFE
+#endif
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+#ifndef DWMWCP_ROUND
+#define DWMWCP_ROUND 2
 #endif
 #endif
 #include <QSet>
@@ -2788,7 +2800,7 @@ MainWindow::MainWindow(QWidget *parent)
         poll->deleteLater();
         log(QStringLiteral("view=%1 tries=%2").arg(v != nullptr).arg(*tries));
         if (v) {
-          QTimer::singleShot(1200, v, [v, dir, log]() {
+          QTimer::singleShot(1200, v, [this, v, dir, log]() {
             if (qEnvironmentVariableIsSet("BLOP_UI_SNAPSHOT_GRAPH")) {
               if (QWidget *w = v->window()) {
                 w->show();
@@ -2801,6 +2813,7 @@ MainWindow::MainWindow(QWidget *parent)
               QTimer::singleShot(4000, qApp, &QCoreApplication::quit);
             } else {
               v->debugSnapshotTools(dir);
+              debugSnapshotToolOverlay(dir);
               v->debugSnapshotPagesBar(dir);
               log(QStringLiteral("snapshot done"));
               QTimer::singleShot(300, qApp, &QCoreApplication::quit);
@@ -4588,9 +4601,15 @@ void MainWindow::setupTitleBar() {
   m_titleBarWidget->setAttribute(Qt::WA_StyledBackground, true);
   m_titleBarWidget->setAutoFillBackground(true);
   // Match window fill exactly — no light top fringe / separator mismatch.
+#ifdef Q_OS_ANDROID
+  const QColor initialTitleBg = BlopTheme::surfaceBackground();
+#else
+  // Desktop shell: title bar is part of the continuous dark L-frame.
+  const QColor initialTitleBg = BlopShell::frameColor();
+#endif
   m_titleBarWidget->setStyleSheet(QStringLiteral(
       "QWidget#TitleBar { background: %1; border: none; }")
-                                      .arg(BlopTheme::surfaceBackground().name(
+                                      .arg(initialTitleBg.name(
                                           QColor::HexRgb)));
 
   QHBoxLayout *mainLayout = new QHBoxLayout(m_titleBarWidget);
@@ -4921,6 +4940,18 @@ void MainWindow::setupTitleBar() {
   mainLayout->addSpacing(16); // Gap before window controls
 
 #ifndef Q_OS_ANDROID
+  // Mini focus timer: visible only while a phase runs and the dashboard is
+  // not on screen; clicking the time jumps back to the dashboard.
+  m_focusChip = new FocusTimerChip(m_titleBarWidget);
+  connect(m_focusChip, &FocusTimerChip::openDashboardRequested, this, [this]() {
+    if (m_settingsShellActive)
+      closeSettingsShell();
+    switchToApp(false);
+    if (m_libraryIconRail)
+      m_libraryIconRail->setActiveId(QStringLiteral("home"));
+  });
+  mainLayout->addWidget(m_focusChip, 0, Qt::AlignVCenter);
+  mainLayout->addSpacing(UiScale::dp(6));
   // Blop Studio Capsule — segmented min / max / close (Windows order, iOS hovers).
   m_winControls = new BlopWindowControls(m_titleBarWidget);
   m_winControls->setProperty("blopTitleInteractive", true);
@@ -5711,7 +5742,8 @@ void MainWindow::openSettingsShell() {
     if (m_sidebarMidScroll)
       mid = m_sidebarMidScroll->widget();
     if (!mid)
-      mid = m_sidebarNavPanel;
+      mid = m_sidebarNavCard ? static_cast<QWidget *>(m_sidebarNavCard)
+                             : m_sidebarNavPanel;
     m_settingsNavList = new QListWidget(mid);
     m_settingsNavList->setObjectName(QStringLiteral("SettingsShellNavList"));
     m_settingsNavList->setItemDelegate(new SidebarNavDelegate(this));
@@ -5738,18 +5770,22 @@ void MainWindow::openSettingsShell() {
           insertAt = navIdx;
       }
       midLay->insertWidget(insertAt, m_settingsNavList);
-    } else if (auto *lay =
-                   m_sidebarNavPanel
-                       ? qobject_cast<QVBoxLayout *>(m_sidebarNavPanel->layout())
-                       : nullptr) {
-      int insertAt = 1;
-      if (m_sidebarSearchWrap)
-        insertAt = lay->indexOf(m_sidebarSearchWrap) + 1;
-      else if (m_sidebarMidScroll)
-        insertAt = lay->indexOf(m_sidebarMidScroll);
-      if (insertAt < 0)
-        insertAt = lay->count();
-      lay->insertWidget(insertAt, m_settingsNavList, 1);
+    } else {
+      QWidget *navHost = m_sidebarNavCard
+                             ? static_cast<QWidget *>(m_sidebarNavCard)
+                             : m_sidebarNavPanel;
+      auto *lay = navHost ? qobject_cast<QVBoxLayout *>(navHost->layout())
+                          : nullptr;
+      if (lay) {
+        int insertAt = 1;
+        if (m_sidebarSearchWrap)
+          insertAt = lay->indexOf(m_sidebarSearchWrap) + 1;
+        else if (m_sidebarMidScroll)
+          insertAt = lay->indexOf(m_sidebarMidScroll);
+        if (insertAt < 0)
+          insertAt = lay->count();
+        lay->insertWidget(insertAt, m_settingsNavList, 1);
+      }
     }
     BlopScroll::makeListFitContents(m_settingsNavList);
     connect(m_settingsNavList, &QListWidget::itemClicked, this,
@@ -6126,6 +6162,11 @@ void MainWindow::syncWindowsDwmChrome() {
     titleBg = BlopTheme::instance().isDark() ? BlopStyle::obsidianDesk()
                                              : libraryPageBackground();
   }
+#ifndef Q_OS_ANDROID
+  // Desktop shell: caption tint always matches the continuous dark L-frame.
+  if (!m_authNavigationLocked)
+    titleBg = BlopShell::frameColor();
+#endif
 
   BOOL dark = titleBg.lightness() < 148 ? TRUE : FALSE;
   DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark,
@@ -6137,6 +6178,12 @@ void MainWindow::syncWindowsDwmChrome() {
   DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &none, sizeof(none));
   const COLORREF cap = RGB(titleBg.red(), titleBg.green(), titleBg.blue());
   DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &cap, sizeof(cap));
+
+  // Win11: round the window corners to match the floating-sheet shell.
+  // Unsupported on Win10 — DwmSetWindowAttribute simply fails, ignore it.
+  const DWORD cornerPref = DWMWCP_ROUND;
+  DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &cornerPref,
+                        sizeof(cornerPref));
 
   const MARGINS margins = {0, 0, 0, 0};
   DwmExtendFrameIntoClientArea(hwnd, &margins);
@@ -6622,6 +6669,9 @@ void MainWindow::applyTheme() {
         BlopStyle::libraryTitleBar().lightness() < 148;
     const bool showLibrarySeam =
         !darkChrome && !BlopTheme::instance().isDark() && !onDashboard;
+#ifndef Q_OS_ANDROID
+    Q_UNUSED(showLibrarySeam);
+#endif
     m_sidebarContainer->setStyleSheet(
         QStringLiteral(
             "QWidget#SidebarContainer {"
@@ -6629,11 +6679,17 @@ void MainWindow::applyTheme() {
             "  border: none;"
             "  %2"
             "}")
+#ifdef Q_OS_ANDROID
             .arg(BlopStyle::librarySidebar().name(QColor::HexRgb),
                  showLibrarySeam
                      ? QStringLiteral("border-right: 1px solid %1;")
                            .arg(BlopStyle::paperBorder().name(QColor::HexRgb))
-                     : QStringLiteral("")));
+                     : QStringLiteral(""))
+#else
+            // Desktop shell: sidebar merges into the dark L-frame — no seam.
+            .arg(BlopShell::frameColor().name(QColor::HexRgb), QStringLiteral(""))
+#endif
+        );
   }
   if (m_sidebarStrip)
     m_sidebarStrip->setStyleSheet(
@@ -7585,6 +7641,13 @@ void MainWindow::setupUi() {
   // Custom TitleBar nur auf Android wurde deaktiviert - Desktop nutzt native Titelleiste
 #ifndef Q_OS_ANDROID
   setupTitleBar();
+  // Dev-only: start a Work phase + land on the notes app so the title-bar
+  // focus chip is visible in automated screenshot runs.
+  if (qEnvironmentVariableIsSet("BLOP_FOCUS_DEBUG_START")) {
+    FocusTimerService::instance().start();
+    if (!qEnvironmentVariableIsSet("BLOP_FOCUS_DEBUG_STAY"))
+      QTimer::singleShot(0, this, [this]() { switchToApp(true); });
+  }
 #endif
 
   m_centralContainer = new QWidget(this);
@@ -9205,16 +9268,10 @@ void MainWindow::setupUi() {
     });
     connect(m_noteToolbars, &NoteToolbarHost::toolOptionsRequested, this,
             [this]() {
-              m_toolPropertiesVisible = !m_toolPropertiesVisible;
-              if (m_toolPropertiesPanel) {
-                m_toolPropertiesPanel->setVisible(m_toolPropertiesVisible);
-                if (m_toolPropertiesVisible)
-                  m_toolPropertiesPanel->syncFromToolManager();
-              }
-              positionNoteChrome();
-              if (m_toolPropertiesPanel && m_toolPropertiesVisible)
-                m_toolPropertiesPanel->raise();
+              setToolPropertiesVisible(!m_toolPropertiesVisible);
             });
+    connect(m_noteToolbars, &NoteToolbarHost::toolSettingsOverlayRequested,
+            this, [this]() { showPageSettingsTab(1); });
     connect(m_noteToolbars, &NoteToolbarHost::styleChanged, this,
             [this]() { positionNoteChrome(); });
     {
@@ -10167,11 +10224,26 @@ void MainWindow::setupUi() {
                         : UiScale::dp(48));
   m_desktopSidebarPushSpacer->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
   QWidget *desktopContentRow = new QWidget(m_centralContainer);
+  desktopContentRow->setObjectName(QStringLiteral("BlopShellDesk"));
+  desktopContentRow->setAttribute(Qt::WA_StyledBackground, true);
+  const auto deskQss = [] {
+    return QStringLiteral(
+               "QWidget#BlopShellDesk { background: %1; border: none; }")
+        .arg(BlopShell::frameColor().name(QColor::HexRgb));
+  };
+  desktopContentRow->setStyleSheet(deskQss());
+  connect(&BlopTheme::instance(), &BlopTheme::themeChanged, desktopContentRow,
+          [deskQss, desktopContentRow] {
+            desktopContentRow->setStyleSheet(deskQss());
+          });
   QHBoxLayout *desktopRowLay = new QHBoxLayout(desktopContentRow);
-  desktopRowLay->setContentsMargins(0, 0, 0, 0);
+  const int shellGap = UiScale::dp(BlopShell::sheetGapDp());
+  // Left 3 + nav card's right margin 3 = uniform 6 between card and sheet.
+  desktopRowLay->setContentsMargins(UiScale::dp(3), 0, shellGap, shellGap);
   desktopRowLay->setSpacing(0);
   desktopRowLay->addWidget(m_desktopSidebarPushSpacer);
   desktopRowLay->addWidget(m_mainContentStack, 1);
+  BlopShell::SheetCorners::install(m_mainContentStack);
   mainLayout->addWidget(desktopContentRow, 1);
 #else
   mainLayout->addWidget(m_mainContentStack, 1);
@@ -11767,11 +11839,12 @@ void MainWindow::setupSidebar() {
       "  background-color: %1;"
       "  border: none;"
       "}")
-          .arg(BlopStyle::librarySidebar().name(QColor::HexRgb)));
+          .arg(BlopShell::frameColor().name(QColor::HexRgb)));
   const bool useShellRail = true;
 #endif
 
   QVBoxLayout *layout = nullptr;
+  QVBoxLayout *panelLay = nullptr;
   if (useShellRail) {
   auto *shellLay = new QHBoxLayout(m_sidebarContainer);
   shellLay->setContentsMargins(0, 0, 0, 0);
@@ -11862,9 +11935,28 @@ void MainWindow::setupSidebar() {
   m_sidebarNavPanel->setObjectName(QStringLiteral("SidebarNavPanel"));
   m_sidebarNavPanel->setAttribute(Qt::WA_StyledBackground, true);
   m_sidebarNavPanel->setStyleSheet(QStringLiteral(
-      "QWidget#SidebarNavPanel { background: transparent; border: none; }"));
+      "QWidget#SidebarNavPanel { background: %1; border: none; }")
+      .arg(BlopShell::frameColor().name(QColor::HexRgb)));
   shellLay->addWidget(m_sidebarNavPanel, 1);
+#ifndef Q_OS_ANDROID
+  // Panel = chrome frame; the nav body floats inside it as a rounded card.
+  // Header spans full panel width (menu bar slot, outside the card margins).
+  panelLay = new QVBoxLayout(m_sidebarNavPanel);
+  panelLay->setContentsMargins(UiScale::dp(2), 0, UiScale::dp(3),
+                               UiScale::dp(BlopShell::sheetGapDp()));
+  panelLay->setSpacing(0);
+  m_sidebarNavCard = new QWidget(m_sidebarNavPanel);
+  m_sidebarNavCard->setObjectName(QStringLiteral("SidebarNavCard"));
+  m_sidebarNavCard->setAttribute(Qt::WA_StyledBackground, true);
+  m_sidebarNavCard->setStyleSheet(QStringLiteral(
+      "QWidget#SidebarNavCard { background: %1; border: none; }")
+      .arg(BlopShell::navCardColor().name(QColor::HexRgb)));
+  panelLay->addWidget(m_sidebarNavCard, 1);
+  BlopShell::SheetCorners::install(m_sidebarNavCard);
+  layout = new QVBoxLayout(m_sidebarNavCard);
+#else
   layout = new QVBoxLayout(m_sidebarNavPanel);
+#endif
   } else {
   layout = new QVBoxLayout(m_sidebarContainer);
   }
@@ -11932,7 +12024,10 @@ void MainWindow::setupSidebar() {
           &MainWindow::onToggleSidebar);
   headerLay->insertWidget(0, m_closeSidebarBtn, 0, Qt::AlignVCenter);
   refreshSidebarHeaderChrome();
-  layout->addWidget(header);
+  if (panelLay)
+    panelLay->setMenuBar(header);
+  else
+    layout->addWidget(header);
 #else
   QWidget *header = new QWidget(m_sidebarContainer);
   header->setFixedHeight(UiScale::dp(44));
@@ -11972,7 +12067,8 @@ void MainWindow::setupSidebar() {
 #endif
 
 #ifndef Q_OS_ANDROID
-  m_sidebarSearch = new QLineEdit(m_sidebarNavPanel);
+  m_sidebarSearch =
+      new QLineEdit(m_sidebarNavCard ? m_sidebarNavCard : m_sidebarNavPanel);
   m_sidebarSearch->setObjectName(QStringLiteral("SidebarSearch"));
   m_sidebarSearch->setClearButtonEnabled(true);
   m_sidebarSearch->setFixedHeight(UiScale::dp(36));
@@ -12013,7 +12109,8 @@ void MainWindow::setupSidebar() {
         createModernIcon(QStringLiteral("search"), BlopStyle::paperInkMuted()),
         QLineEdit::LeadingPosition);
     refreshSidebarSearchHint();
-    auto *searchWrap = new QWidget(m_sidebarNavPanel);
+    auto *searchWrap =
+        new QWidget(m_sidebarNavCard ? m_sidebarNavCard : m_sidebarNavPanel);
     searchWrap->setObjectName(QStringLiteral("SidebarSearchWrap"));
     searchWrap->setAttribute(Qt::WA_StyledBackground, true);
     searchWrap->setStyleSheet(QStringLiteral(
@@ -12137,8 +12234,10 @@ void MainWindow::setupSidebar() {
 #ifndef Q_OS_ANDROID
   // Bibliothek | Explorer — compact text segment (exclusive body below).
   {
-    m_libraryModeSwitch = new QWidget(m_sidebarNavPanel ? m_sidebarNavPanel
-                                                       : m_sidebarContainer);
+    m_libraryModeSwitch = new QWidget(
+        m_sidebarNavCard ? static_cast<QWidget *>(m_sidebarNavCard)
+                         : (m_sidebarNavPanel ? m_sidebarNavPanel
+                                              : m_sidebarContainer));
     m_libraryModeSwitch->setObjectName(QStringLiteral("LibraryModeSwitch"));
     m_libraryModeSwitch->setFixedHeight(UiScale::dp(34));
     auto *swLay = new QHBoxLayout(m_libraryModeSwitch);
@@ -12531,7 +12630,9 @@ void MainWindow::setupSidebar() {
 
 #ifndef Q_OS_ANDROID
   m_libraryExplorer = new LibraryExplorerTree(
-      m_sidebarNavPanel ? m_sidebarNavPanel : m_sidebarContainer);
+      m_sidebarNavCard ? static_cast<QWidget *>(m_sidebarNavCard)
+                       : (m_sidebarNavPanel ? m_sidebarNavPanel
+                                            : m_sidebarContainer));
   m_libraryExplorer->setRootPath(m_rootPath);
   m_libraryExplorer->setAccentColor(m_currentAccentColor);
   m_libraryExplorer->hide();
@@ -15049,7 +15150,12 @@ void MainWindow::showOnboardingWizard(bool force) {
     return;
   m_onboardingOpen = true;
   OnboardingWizard dlg(this);
-  BlopModal::execBlocking(this, &dlg);
+  // Der Wizard ist ein eigenstaendiges rahmenloses Vollbild-Fenster (eigene
+  // Fenster-Controls, Intro-Video, fitToHost). Ihn in eine BlopModal-Karte
+  // einzubetten strippt genau diese Window-Flags und quetscht die Intro-
+  // Sequenz in eine kleine Karte — darum hier bewusst exec() statt
+  // BlopModal::execBlocking.
+  dlg.exec();
   m_onboardingOpen = false;
   if (dlg.wasCompleted()) {
     // Finished without signing in -> continue as guest (Notes unlocked).
@@ -15707,13 +15813,16 @@ void MainWindow::setupRightSidebar() {
     return b;
   };
   m_pageSettingsNavOptions = makeNav(QStringLiteral("Optionen"));
+  m_pageSettingsNavTools = makeNav(QStringLiteral("Werkzeuge"));
   m_pageSettingsNavTags = makeNav(QStringLiteral("Tags"));
   m_pageSettingsNavOptions->setChecked(true);
   auto *navGroup = new QButtonGroup(this);
   navGroup->setExclusive(true);
   navGroup->addButton(m_pageSettingsNavOptions, 0);
-  navGroup->addButton(m_pageSettingsNavTags, 1);
+  navGroup->addButton(m_pageSettingsNavTools, 1);
+  navGroup->addButton(m_pageSettingsNavTags, 2);
   navLay->addWidget(m_pageSettingsNavOptions);
+  navLay->addWidget(m_pageSettingsNavTools);
   navLay->addWidget(m_pageSettingsNavTags);
   navLay->addStretch(1);
   bodyLay->addWidget(navRail);
@@ -16003,94 +16112,6 @@ void MainWindow::setupRightSidebar() {
   inputLay->addWidget(m_btnInputTouch);
   optLayout->addWidget(inputRow);
 
-  // Note toolbar style + scale. Phone bottom-pill hides both.
-  const bool phoneToolbarActive =
-      qobject_cast<AndroidPhoneToolbar *>(m_floatingTools) != nullptr;
-  QLabel *lblToolbarStyle =
-      new QLabel(QStringLiteral("Werkzeugleisten-Layout:"), optContent);
-  lblToolbarStyle->setObjectName(QStringLiteral("pageSettingsToolbarLabel"));
-  optLayout->addWidget(lblToolbarStyle);
-
-  // Keep combo for Android profile parity / refreshPageSettingsTheme styling,
-  // but hide it on desktop in favor of the segment picker.
-  m_comboToolbarStyle = new QComboBox();
-  m_comboToolbarStyle->addItems(
-      {QStringLiteral("Klassisch"), QStringLiteral("A Labels"),
-       QStringLiteral("B Flach"), QStringLiteral("C Radial"),
-       QStringLiteral("D Vertikal")});
-  m_comboToolbarStyle->setCursor(Qt::PointingHandCursor);
-  m_comboToolbarStyle->hide();
-
-#ifndef Q_OS_ANDROID
-  auto *variantRow = new QWidget(optContent);
-  variantRow->setObjectName(QStringLiteral("pageSettingsStudioVariantRow"));
-  auto *variantLay = new QHBoxLayout(variantRow);
-  variantLay->setContentsMargins(0, 0, 0, 0);
-  variantLay->setSpacing(UiScale::dp(6));
-  auto *bgVariant = new QButtonGroup(this);
-  bgVariant->setExclusive(true);
-  // Desktop: pick the note toolbar that is actually rendered
-  // (NoteToolbarHost), same options as Settings > Aussehen.
-  const int savedVariant = static_cast<int>(noteToolbarStyle());
-  const QList<QPair<int, QString>> opts = {
-      {0, QStringLiteral("Balken")},
-      {1, QStringLiteral("Floating")},
-      {2, QStringLiteral("Radiant")},
-      {3, QStringLiteral("Wiss.")},
-  };
-  for (const auto &o : opts) {
-    auto *b = new QPushButton(o.second, variantRow);
-    b->setCheckable(true);
-    b->setCursor(Qt::PointingHandCursor);
-    b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
-    b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    b->setStyleSheet(BlopStyle::paperSegmentQss());
-    bgVariant->addButton(b, o.first);
-    if (o.first == savedVariant)
-      b->setChecked(true);
-    variantLay->addWidget(b);
-  }
-  connect(bgVariant, &QButtonGroup::idClicked, this, [this](int id) {
-    setNoteToolbarStyle(static_cast<NoteToolbarStyle>(id));
-    if (m_noteToolbars) {
-      m_noteToolbars->applyStyle();
-      positionNoteToolbars();
-      syncNoteToolbarUndoState();
-    }
-  });
-  optLayout->addWidget(variantRow);
-#else
-  connect(m_comboToolbarStyle, &QComboBox::currentIndexChanged,
-          [this](int index) {
-            ModernToolbar *tb = qobject_cast<ModernToolbar *>(m_floatingTools);
-            if (!tb)
-              return;
-            if (index <= 0) {
-              tb->setStyle(ModernToolbar::Normal);
-              if (m_radialFab)
-                m_radialFab->hide();
-            } else {
-              tb->setStyle(ModernToolbar::Radial);
-              tb->setRadialType(index == 1 ? ModernToolbar::FullCircle
-                                           : ModernToolbar::HalfEdge);
-              if (m_radialFab)
-                m_radialFab->setVisible(true);
-            }
-            positionNoteChrome();
-          });
-  optLayout->addWidget(m_comboToolbarStyle);
-#endif
-  if (phoneToolbarActive) {
-    lblToolbarStyle->hide();
-#ifndef Q_OS_ANDROID
-    if (auto *row = optContent->findChild<QWidget *>(
-            QStringLiteral("pageSettingsStudioVariantRow")))
-      row->hide();
-#endif
-    if (m_comboToolbarStyle)
-      m_comboToolbarStyle->hide();
-  }
-
   optLayout->addWidget(
       new QLabel(QStringLiteral("UI-Profil:"), optContent));
   m_comboProfiles = new QComboBox();
@@ -16117,6 +16138,9 @@ void MainWindow::setupRightSidebar() {
   });
   optLayout->addWidget(m_comboProfiles);
 
+  // Phone bottom-pill hides toolbar-scale controls.
+  const bool phoneToolbarActive =
+      qobject_cast<AndroidPhoneToolbar *>(m_floatingTools) != nullptr;
   QLabel *lblToolbarSize = new QLabel(QStringLiteral("Toolbar-Größe:"), optContent);
   optLayout->addWidget(lblToolbarSize);
   m_sliderToolbarScale = new QSlider(Qt::Horizontal);
@@ -16146,7 +16170,254 @@ void MainWindow::setupRightSidebar() {
 
 
   // -------------------------------------------------------------------------
-  // PAGE 1: TAGS & META
+  // PAGE 1: WERKZEUGE (toolbar layout + Rest-Einstellungen der Werkzeuge)
+  // -------------------------------------------------------------------------
+  QWidget *tabTools = new QWidget();
+  m_pageSettingsTabTools = tabTools;
+  QVBoxLayout *toolsLayoutMain = new QVBoxLayout(tabTools);
+  toolsLayoutMain->setContentsMargins(0, 0, 0, 0);
+
+  QScrollArea *toolsScroll = new QScrollArea(tabTools);
+  toolsScroll->setWidgetResizable(true);
+  toolsScroll->setFrameShape(QFrame::NoFrame);
+  toolsScroll->setStyleSheet(
+      "QScrollArea { background: transparent; border: none; }");
+  OverlayScrollIndicator::install(toolsScroll);
+
+  QWidget *toolsContent = new QWidget();
+  toolsContent->setStyleSheet("background: transparent;");
+  // Never let the content force a horizontal scrollbar inside the sheet;
+  // rows must always fit the visible column width.
+  toolsContent->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  QVBoxLayout *toolsLayout = new QVBoxLayout(toolsContent);
+  toolsLayout->setContentsMargins(UiScale::dp(24), UiScale::dp(20),
+                                  UiScale::dp(24), UiScale::dp(20));
+  toolsLayout->setSpacing(UiScale::dp(BlopStyle::sectionGapDp()));
+
+  toolsLayout->addWidget(
+      sectionLabel(QStringLiteral("WERKZEUGLEISTE"), toolsContent));
+
+  // Note toolbar style + scale. Phone bottom-pill hides both.
+  const bool phoneToolbarActiveTools =
+      qobject_cast<AndroidPhoneToolbar *>(m_floatingTools) != nullptr;
+  QLabel *lblToolbarStyle =
+      new QLabel(QStringLiteral("Werkzeugleisten-Layout:"), toolsContent);
+  lblToolbarStyle->setObjectName(QStringLiteral("pageSettingsToolbarLabel"));
+  toolsLayout->addWidget(lblToolbarStyle);
+
+  // Keep combo for Android profile parity / refreshPageSettingsTheme styling,
+  // but hide it on desktop in favor of the segment picker.
+  m_comboToolbarStyle = new QComboBox();
+  m_comboToolbarStyle->addItems(
+      {QStringLiteral("Klassisch"), QStringLiteral("A Labels"),
+       QStringLiteral("B Flach"), QStringLiteral("C Radial"),
+       QStringLiteral("D Vertikal")});
+  m_comboToolbarStyle->setCursor(Qt::PointingHandCursor);
+  m_comboToolbarStyle->hide();
+
+  // Narrow side padding so all segments keep their full labels in the
+  // available column width.
+  const QString toolSegQss =
+      BlopStyle::paperSegmentQss() +
+      QStringLiteral(
+          "QPushButton { padding-left: 4px; padding-right: 4px; }");
+
+#ifndef Q_OS_ANDROID
+  auto *variantRow = new QWidget(toolsContent);
+  variantRow->setObjectName(QStringLiteral("pageSettingsStudioVariantRow"));
+  auto *variantLay = new QHBoxLayout(variantRow);
+  variantLay->setContentsMargins(0, 0, 0, 0);
+  variantLay->setSpacing(UiScale::dp(6));
+  auto *bgVariant = new QButtonGroup(this);
+  bgVariant->setExclusive(true);
+  // Desktop: pick the note toolbar that is actually rendered
+  // (NoteToolbarHost), same options as Settings > Aussehen.
+  const int savedVariant = static_cast<int>(noteToolbarStyle());
+  const QList<QPair<int, QString>> opts = {
+      {0, QStringLiteral("Balken")},
+      {1, QStringLiteral("Floating")},
+      {2, QStringLiteral("Radiant")},
+      {3, QStringLiteral("Wiss.")},
+  };
+  for (const auto &o : opts) {
+    auto *b = new QPushButton(o.second, variantRow);
+    b->setCheckable(true);
+    b->setCursor(Qt::PointingHandCursor);
+    b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
+    b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    b->setMinimumWidth(0);
+    b->setStyleSheet(toolSegQss);
+    bgVariant->addButton(b, o.first);
+    if (o.first == savedVariant)
+      b->setChecked(true);
+    variantLay->addWidget(b);
+  }
+  connect(bgVariant, &QButtonGroup::idClicked, this, [this](int id) {
+    setNoteToolbarStyle(static_cast<NoteToolbarStyle>(id));
+    if (m_noteToolbars) {
+      m_noteToolbars->applyStyle();
+      positionNoteToolbars();
+      syncNoteToolbarUndoState();
+    }
+  });
+  toolsLayout->addWidget(variantRow);
+#else
+  connect(m_comboToolbarStyle, &QComboBox::currentIndexChanged,
+          [this](int index) {
+            ModernToolbar *tb = qobject_cast<ModernToolbar *>(m_floatingTools);
+            if (!tb)
+              return;
+            if (index <= 0) {
+              tb->setStyle(ModernToolbar::Normal);
+              if (m_radialFab)
+                m_radialFab->hide();
+            } else {
+              tb->setStyle(ModernToolbar::Radial);
+              tb->setRadialType(index == 1 ? ModernToolbar::FullCircle
+                                           : ModernToolbar::HalfEdge);
+              if (m_radialFab)
+                m_radialFab->setVisible(true);
+            }
+            positionNoteChrome();
+          });
+  toolsLayout->addWidget(m_comboToolbarStyle);
+#endif
+  if (phoneToolbarActiveTools) {
+    lblToolbarStyle->hide();
+#ifndef Q_OS_ANDROID
+    if (auto *row = toolsContent->findChild<QWidget *>(
+            QStringLiteral("pageSettingsStudioVariantRow")))
+      row->hide();
+#endif
+    if (m_comboToolbarStyle)
+      m_comboToolbarStyle->hide();
+  }
+
+  // Aus/An-Segmentzeile (K/J-Sprache wie der Rest des Sheets).
+  auto makeToggleRow = [&](const QString &label, bool on,
+                           QWidget *parent) -> QPair<QPushButton *, QPushButton *> {
+    QLabel *lbl = new QLabel(label, parent);
+    lbl->setStyleSheet(QStringLiteral(
+        "color: %1; font-size: 11px; background: transparent;")
+                           .arg(BlopStyle::paperInkMuted().name(
+                               QColor::HexRgb)));
+    toolsLayout->addWidget(lbl);
+    auto *row = new QWidget(parent);
+    auto *lay = new QHBoxLayout(row);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(UiScale::dp(6));
+    auto *bOff = new QPushButton(QStringLiteral("Aus"), row);
+    auto *bOn = new QPushButton(QStringLiteral("An"), row);
+    auto *bg = new QButtonGroup(row);
+    bg->setExclusive(true);
+    bg->addButton(bOff, 0);
+    bg->addButton(bOn, 1);
+    for (QPushButton *b : {bOff, bOn}) {
+      b->setCheckable(true);
+      b->setCursor(Qt::PointingHandCursor);
+      b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
+      b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+      b->setMinimumWidth(0);
+      b->setStyleSheet(toolSegQss);
+      lay->addWidget(b);
+    }
+    (on ? bOn : bOff)->setChecked(true);
+    toolsLayout->addWidget(row);
+    return {bOff, bOn};
+  };
+
+  {
+    const auto pair =
+        makeToggleRow(QStringLiteral("MINT-Werkzeuge"),
+                      noteMintToolsVisible(), toolsContent);
+    connect(pair.second, &QPushButton::clicked, this, [this]() {
+      if (m_noteToolbars)
+        m_noteToolbars->setMintToolsVisible(true);
+      else
+        setNoteMintToolsVisible(true);
+    });
+    connect(pair.first, &QPushButton::clicked, this, [this]() {
+      if (m_noteToolbars)
+        m_noteToolbars->setMintToolsVisible(false);
+      else
+        setNoteMintToolsVisible(false);
+    });
+  }
+  {
+    const auto pair =
+        makeToggleRow(QStringLiteral("Eigenschaften-Panel"),
+                      m_toolPropertiesVisible, toolsContent);
+    connect(pair.second, &QPushButton::clicked, this,
+            [this]() { setToolPropertiesVisible(true); });
+    connect(pair.first, &QPushButton::clicked, this,
+            [this]() { setToolPropertiesVisible(false); });
+  }
+
+  // Rest-Einstellungen pro Werkzeug (alles ausser Farbe/Staerke — die
+  // leben im Schnell-Panel der Leisten).
+  const ToolMode toolModes[] = {ToolMode::Pen,        ToolMode::Pencil,
+                                ToolMode::Highlighter, ToolMode::Eraser,
+                                ToolMode::Lasso,       ToolMode::Text,
+                                ToolMode::StickyNote};
+  for (const ToolMode mode : toolModes) {
+    const QVector<NoteToolSettings::Group> groups =
+        NoteToolSettings::overlayGroupsFor(mode);
+    if (groups.isEmpty())
+      continue;
+    toolsLayout->addWidget(sectionLabel(
+        NoteToolSettings::modelFor(mode).title.toUpper(), toolsContent));
+    for (const NoteToolSettings::Group &g : groups) {
+      QLabel *lbl = new QLabel(g.title, toolsContent);
+      lbl->setStyleSheet(QStringLiteral(
+          "color: %1; font-size: 11px; background: transparent;")
+                             .arg(BlopStyle::paperInkMuted().name(
+                                 QColor::HexRgb)));
+      toolsLayout->addWidget(lbl);
+      auto *row = new QWidget(toolsContent);
+      auto *lay = new QHBoxLayout(row);
+      lay->setContentsMargins(0, 0, 0, 0);
+      lay->setSpacing(UiScale::dp(6));
+      auto *bg = new QButtonGroup(row);
+      bg->setExclusive(true);
+      const int sel = NoteToolSettings::selectedIndex(
+          g, ToolManager::instance().configFor(mode));
+      for (int i = 0; i < g.opts.size(); ++i) {
+        auto *b = new QPushButton(g.opts[i].label, row);
+        b->setObjectName(QStringLiteral("toolOpt:%1:%2:%3")
+                             .arg(int(mode))
+                             .arg(g.key)
+                             .arg(i));
+        b->setCheckable(true);
+        b->setCursor(Qt::PointingHandCursor);
+        b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
+        b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        b->setMinimumWidth(0);
+        b->setStyleSheet(toolSegQss);
+        bg->addButton(b, i);
+        if (i == sel)
+          b->setChecked(true);
+        lay->addWidget(b);
+        connect(b, &QPushButton::clicked, this,
+                [mode, g, i]() { NoteToolSettings::apply(mode, g, i); });
+      }
+      toolsLayout->addWidget(row);
+    }
+  }
+
+  toolsLayout->addStretch();
+  toolsScroll->setWidget(toolsContent);
+  toolsLayoutMain->addWidget(toolsScroll);
+  BlopScroll::enableFingerScroll(toolsScroll);
+  settingsStack->addWidget(tabTools);
+
+  // Nach Wechsel der Werkzeug-Optionen (Schnell-Panel, Ringe, …) die
+  // Checked-Zustaende dieses Tabs nachziehen.
+  connect(&ToolManager::instance(), &ToolManager::configChanged, this,
+          [this](const ToolConfig &) { refreshToolOptionButtons(); });
+
+
+  // -------------------------------------------------------------------------
+  // PAGE 2: TAGS & META
   // -------------------------------------------------------------------------
   QWidget *tabTags = new QWidget();
   m_pageSettingsTabTags = tabTags;
@@ -16303,11 +16574,16 @@ void MainWindow::refreshPageSettingsTheme() {
   const QString navQss = BlopStyle::paperSideNavQss();
   if (m_pageSettingsNavOptions)
     m_pageSettingsNavOptions->setStyleSheet(navQss);
+  if (m_pageSettingsNavTools)
+    m_pageSettingsNavTools->setStyleSheet(navQss);
   if (m_pageSettingsNavTags)
     m_pageSettingsNavTags->setStyleSheet(navQss);
 
   if (m_pageSettingsTabOptions)
     m_pageSettingsTabOptions->setStyleSheet(
+        QStringLiteral("background: %1;").arg(surfaceBg));
+  if (m_pageSettingsTabTools)
+    m_pageSettingsTabTools->setStyleSheet(
         QStringLiteral("background: %1;").arg(surfaceBg));
   if (m_pageSettingsTabTags)
     m_pageSettingsTabTags->setStyleSheet(
@@ -16343,8 +16619,12 @@ void MainWindow::refreshPageSettingsTheme() {
   if (m_btnInputTouch) m_btnInputTouch->setStyleSheet(inputBtnQss);
   if (auto *variantRow = m_pageSettingsCard->findChild<QWidget *>(
           QStringLiteral("pageSettingsStudioVariantRow"))) {
+    const QString toolSegQss =
+        segmentBtnQss + QStringLiteral(
+                            "QPushButton { padding-left: 4px;"
+                            " padding-right: 4px; }");
     for (auto *b : variantRow->findChildren<QPushButton *>())
-      b->setStyleSheet(segmentBtnQss);
+      b->setStyleSheet(toolSegQss);
   }
 
   if (m_btnColorWhite && m_btnColorDark) {
@@ -16870,13 +17150,8 @@ void MainWindow::switchToApp(bool notesApp) {
             "QWidget#SidebarContainer {"
             "  background-color: %1;"
             "  border: none;"
-            "  %2"
             "}")
-            .arg(BlopStyle::librarySidebar().name(QColor::HexRgb),
-                 (notesApp && !BlopTheme::instance().isDark())
-                     ? QStringLiteral(
-                           "border-right: 1px solid rgba(255,255,255,0.10);")
-                     : QStringLiteral("")));
+            .arg(BlopShell::frameColor().name(QColor::HexRgb)));
   }
 #endif
 }
@@ -17355,6 +17630,18 @@ void MainWindow::updateSidebarState() {
   syncPhoneShell();
 }
 
+void MainWindow::setToolPropertiesVisible(bool on) {
+  m_toolPropertiesVisible = on;
+  if (m_toolPropertiesPanel) {
+    m_toolPropertiesPanel->setVisible(m_toolPropertiesVisible);
+    if (m_toolPropertiesVisible)
+      m_toolPropertiesPanel->syncFromToolManager();
+  }
+  positionNoteChrome();
+  if (m_toolPropertiesPanel && m_toolPropertiesVisible)
+    m_toolPropertiesPanel->raise();
+}
+
 void MainWindow::setPageSettingsOverlayVisible(bool show) {
   // v3.17.0: route through BlopModal. On Android phones this gives us a
   // proper bottom-sheet (rounded top corners, drag-to-dismiss); on desktop
@@ -17369,6 +17656,7 @@ void MainWindow::setPageSettingsOverlayVisible(bool show) {
       return; // already presented
     syncPageSettingsPanelFromEditor();
     rebuildPageSettingsTags();
+    refreshToolOptionButtons();
     // BlopModal sizes the card; keep a 520dp floor so content does not clip.
     m_pageSettingsCard->setMinimumWidth(UiScale::dp(520));
     m_pageSettingsCard->setMaximumWidth(QWIDGETSIZE_MAX);
@@ -17408,6 +17696,145 @@ void MainWindow::setPageSettingsOverlayVisible(bool show) {
     if (m_pageSettingsModal) {
       m_pageSettingsModal->dismiss();
     }
+  }
+}
+
+void MainWindow::showPageSettingsTab(int index) {
+  if (!m_pageSettingsTabs)
+    return;
+  index = qBound(0, index, m_pageSettingsTabs->count() - 1);
+  setPageSettingsOverlayVisible(true);
+  m_pageSettingsTabs->setCurrentIndex(index);
+  if (m_pageSettingsNavOptions)
+    m_pageSettingsNavOptions->setChecked(index == 0);
+  if (m_pageSettingsNavTools)
+    m_pageSettingsNavTools->setChecked(index == 1);
+  if (m_pageSettingsNavTags)
+    m_pageSettingsNavTags->setChecked(index == 2);
+}
+
+void MainWindow::refreshToolOptionButtons() {
+  // toolOpt:<mode>:<group.key>:<optIndex> — Checked aus der ToolConfig lesen.
+  if (!m_pageSettingsCard)
+    return;
+  const auto buttons = m_pageSettingsCard->findChildren<QAbstractButton *>(
+      QRegularExpression(QStringLiteral("^toolOpt:")));
+  for (QAbstractButton *b : buttons) {
+    const QStringList parts = b->objectName().split(QLatin1Char(':'));
+    if (parts.size() != 4)
+      continue;
+    const ToolMode mode = static_cast<ToolMode>(parts[1].toInt());
+    const QString key = parts[2];
+    const int optIndex = parts[3].toInt();
+    for (const NoteToolSettings::Group &g :
+         NoteToolSettings::modelFor(mode).groups) {
+      if (g.key != key)
+        continue;
+      const int sel = NoteToolSettings::selectedIndex(
+          g, ToolManager::instance().configFor(mode));
+      QSignalBlocker blocker(b);
+      b->setChecked(sel == optIndex);
+      break;
+    }
+  }
+}
+
+void MainWindow::debugSnapshotToolOverlay(const QString &dir) {
+  auto log = [dir](const QString &msg) {
+    QFile f(QDir(dir).filePath(QStringLiteral("tools.log")));
+    if (f.open(QIODevice::Append | QIODevice::Text))
+      f.write((msg + QLatin1Char('\n')).toUtf8());
+  };
+  auto wait = [](int ms) {
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    loop.exec();
+  };
+  log(QStringLiteral("19 overlay-verify"));
+  showPageSettingsTab(1); // Werkzeuge
+  wait(400);
+  if (m_pageSettingsCard)
+    m_pageSettingsCard->grab().save(
+        QDir(dir).filePath(QStringLiteral("t19_overlay_tools.png")));
+
+  auto &mgr = ToolManager::instance();
+  const ToolMode vtools[] = {ToolMode::Pen,        ToolMode::Pencil,
+                             ToolMode::Highlighter, ToolMode::Eraser,
+                             ToolMode::Lasso,       ToolMode::Text,
+                             ToolMode::StickyNote};
+  QHash<int, ToolConfig> savedCfg;
+  for (ToolMode vm : vtools)
+    savedCfg.insert(int(vm), mgr.configFor(vm));
+  int vpass = 0, vfail = 0;
+  const QList<QAbstractButton *> btns =
+      m_pageSettingsCard
+          ? m_pageSettingsCard->findChildren<QAbstractButton *>(
+                QRegularExpression(QStringLiteral("^toolOpt:")))
+          : QList<QAbstractButton *>();
+  for (QAbstractButton *b : btns) {
+    const QStringList parts = b->objectName().split(QLatin1Char(':'));
+    if (parts.size() != 4)
+      continue;
+    const ToolMode mode = static_cast<ToolMode>(parts[1].toInt());
+    const QString key = parts[2];
+    const int opt = parts[3].toInt();
+    b->click();
+    wait(60);
+    bool ok = false;
+    for (const NoteToolSettings::Group &g :
+         NoteToolSettings::modelFor(mode).groups)
+      if (g.key == key) {
+        ok = NoteToolSettings::selectedIndex(g, mgr.configFor(mode)) == opt;
+        break;
+      }
+    if (ok)
+      ++vpass;
+    else {
+      ++vfail;
+      log(QStringLiteral("19 FAIL %1").arg(b->objectName()));
+    }
+  }
+  for (ToolMode vm : vtools) {
+    mgr.configFor(vm) = savedCfg.value(int(vm));
+    if (mgr.activeTool() && mgr.activeToolMode() == vm)
+      mgr.activeTool()->setConfig(savedCfg.value(int(vm)));
+  }
+  refreshToolOptionButtons();
+  log(QStringLiteral("19 overlay-verify done: pass=%1 fail=%2")
+          .arg(vpass)
+          .arg(vfail));
+  setPageSettingsOverlayVisible(false);
+  wait(200);
+
+  // ⋯-Tile anklicken und das NoteToolMenuPopup vermessen.
+  NoteToolbarBase *tb = nullptr;
+  for (NoteToolbarBase *c : findChildren<NoteToolbarBase *>())
+    if (c->isVisible())
+      tb = c;
+  int moreIdx = -1;
+  if (tb)
+    for (int i = 0; i < tb->debugTileCount(); ++i)
+      if (tb->debugTileInfo(i).startsWith(QLatin1String("More "))) {
+        moreIdx = i;
+        break;
+      }
+  if (moreIdx >= 0) {
+    tb->debugClickTile(moreIdx);
+    wait(450);
+  }
+  NoteToolMenuPopup *mp = nullptr;
+  for (QWidget *w : QApplication::topLevelWidgets())
+    if (NoteToolMenuPopup *cand = qobject_cast<NoteToolMenuPopup *>(w))
+      if (cand->isVisible()) {
+        mp = cand;
+        break;
+      }
+  if (mp) {
+    log(QStringLiteral("19 more-popup tiles=%1").arg(mp->debugTileCount()));
+    mp->grab().save(QDir(dir).filePath(QStringLiteral("t19_more_popup.png")));
+    mp->closePopup();
+  } else {
+    log(QStringLiteral("19 more-popup MISSING (tileIdx=%1)").arg(moreIdx));
   }
 }
 
@@ -20655,12 +21082,12 @@ void MainWindow::refreshNoteChromeStyle() {
 #ifndef Q_OS_ANDROID
   // PageHud + ZoomHud share one chrome family (same height/radius/tokens).
   const bool darkHud = NoteChrome::isDark();
-  const int hudRad = UiScale::dp(10);
+  const int hudRad = UiScale::dp(14);
   const auto hudQss = [&](const QString &name) {
     if (darkHud) {
       return QStringLiteral(
                  "QWidget#%1 {"
-                 "  background: rgba(24, 27, 34, 0.92);"
+                 "  background: rgba(38, 38, 38, 0.94);"
                  "  border: 1px solid rgba(255,255,255,0.12);"
                  "  border-radius: %2px;"
                  "}"
@@ -20919,8 +21346,13 @@ void MainWindow::positionNoteChrome() {
       const QRect tb = m_noteToolbars->activeRect();
       // Radiant: keep ~16px gap left of the fan (bottom: 16).
       if (tb.isValid() && m_noteToolbars->style() == NoteToolbarStyle::Radiant) {
-        zx = qMax(16, tb.left() - m_zoomHud->width() - 16);
+        zx = tb.left() - m_zoomHud->width() - 16;
         zy = qMax(16, H - m_zoomHud->height() - 16);
+        // Not enough room left of the wheel: stack the HUD above it instead.
+        if (zx < 16) {
+          zx = qMax(16, W - m_zoomHud->width() - 16);
+          zy = qMax(16, tb.top() - m_zoomHud->height() - 12);
+        }
       } else {
         QRect hud(zx, zy, m_zoomHud->width(), m_zoomHud->height());
         if (tb.isValid() && tb.intersects(hud.adjusted(-8, -8, 8, 8))) {
@@ -21553,38 +21985,31 @@ void MainWindow::restoreLibrarySidebarSplitter() {
 void MainWindow::applyLibraryNoteFrame(bool on) {
 #ifndef Q_OS_ANDROID
   const bool frame = on && NoteChrome::isDark();
-  const QColor well = NoteChrome::canvasBg();
-  const QColor panel = BlopStyle::librarySidebar();
-  if (m_libraryIconRail)
-    m_libraryIconRail->setInnerEdge(frame);
+  // Three-card shell: the nav panel widget is the frame; its body children
+  // inside SidebarNavCard all paint the nav-card tone in both modes.
+  const QColor well = BlopShell::navCardColor();
+  const QColor panel = BlopShell::navCardColor();
   if (m_sidebarNavPanel) {
     m_sidebarNavPanel->setAttribute(Qt::WA_StyledBackground, true);
     m_sidebarNavPanel->setAutoFillBackground(true);
     m_sidebarNavPanel->setStyleSheet(
-        frame ? QStringLiteral(
-                    "QWidget#SidebarNavPanel { background: %1; border: none; }")
-                    .arg(well.name(QColor::HexRgb))
-              : QStringLiteral(
-                    "QWidget#SidebarNavPanel { background: %1; border: none; }")
-                    .arg(panel.name(QColor::HexRgb)));
+        QStringLiteral(
+            "QWidget#SidebarNavPanel { background: %1; border: none; }")
+            .arg(BlopShell::frameColor().name(QColor::HexRgb)));
+  }
+  if (m_sidebarNavCard) {
+    m_sidebarNavCard->setStyleSheet(
+        QStringLiteral("QWidget#SidebarNavCard { background: %1; }")
+            .arg(BlopShell::navCardColor().name(QColor::HexRgb)));
   }
   if (QWidget *header =
           findChild<QWidget *>(QStringLiteral("SidebarNavHeader"))) {
-    // Dark chrome strip continuing the title bar; body below stays librarySidebar.
-    const QColor headerBg = BlopStyle::libraryTitleBar();
-    header->setStyleSheet(
-        frame ? QStringLiteral(
-                    "QWidget#SidebarNavHeader {"
-                    "  background: %1; border: none;"
-                    "  border-bottom: 1px solid %2;"
-                    "}")
-                    .arg(well.name(QColor::HexRgb),
-                         NoteChrome::frameEdge().name(QColor::HexRgb))
-              : QStringLiteral(
-                    "QWidget#SidebarNavHeader {"
-                    "  background: %1; border: none;"
-                    "}")
-                    .arg(headerBg.name(QColor::HexRgb)));
+    // Dark chrome strip continuing the title bar — part of the L-frame.
+    header->setStyleSheet(QStringLiteral(
+        "QWidget#SidebarNavHeader {"
+        "  background: %1; border: none;"
+        "}")
+                            .arg(BlopShell::frameColor().name(QColor::HexRgb)));
   }
   const auto fill = [frame, well, panel](QWidget *w) {
     if (!w)
@@ -21940,9 +22365,13 @@ void MainWindow::refreshNoteTitleChrome(bool noteChrome) {
 
   const QColor titleBg =
       authChrome ? BlopStyle::obsidianNav()
+#ifdef Q_OS_ANDROID
                  : (libraryShellChrome || noteChrome)
                         ? libraryBarBg
                         : BlopTheme::surfaceBackground();
+#else
+                 : BlopShell::frameColor();
+#endif
   // Icon contrast follows the painted title-bar luminance.
   const bool iconsOnDarkBar =
       authChrome || titleBg.lightness() < 148;

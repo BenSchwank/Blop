@@ -32,9 +32,13 @@
 #include "mainwindow.h"
 #ifndef Q_OS_ANDROID
 #include "desktopdeeplink.h"
+#include "lucideicons.h"
+#include "moderntoolbar.h"
 #endif
 #include <QFont>
 #include <QIcon>
+#include <QImage>
+#include <QPainter>
 #include <QPixmap>
 #include <QPixmapCache>
 
@@ -132,6 +136,57 @@ int main(int argc, char *argv[]) {
     QSslSocket::setActiveBackend(QStringLiteral("schannel"));
 #endif
   BlopScroll::installApplicationWide(&a);
+
+#ifndef Q_OS_ANDROID
+  // Dev hook: BLOP_GLYPH_SHEET=<dir> renders every Lucide-mapped toolbar
+  // glyph at 20/24/48 px on dark + light sheets and exits. Placed before
+  // the single-instance hand-off so it works while another Blop runs.
+  {
+    const QString sheetDir = qEnvironmentVariable("BLOP_GLYPH_SHEET");
+    if (!sheetDir.isEmpty()) {
+      const QStringList names = blopLucideGlyphNames();
+      const int sizes[] = {20, 24, 48};
+      const int cols = 8;
+      const int cellW = 150, cellH = 118, labelH = 14;
+      const int rows = (names.size() + cols - 1) / cols;
+      const int margin = 10;
+      auto renderSheet = [&](const QColor &bg, const QColor &ink,
+                             const QString &file) {
+        QImage img(margin * 2 + cols * cellW, margin * 2 + rows * cellH,
+                   QImage::Format_ARGB32);
+        img.fill(bg);
+        QPainter p(&img);
+        p.setRenderHint(QPainter::Antialiasing);
+        QFont f = p.font();
+        f.setPixelSize(10);
+        p.setFont(f);
+        for (int i = 0; i < names.size(); ++i) {
+          const int cx = margin + (i % cols) * cellW;
+          const int cy = margin + (i / cols) * cellH;
+          int y = cy;
+          for (int sz : sizes) {
+            p.save();
+            p.translate(cx + 6, y);
+            p.scale(double(sz) / 64.0, double(sz) / 64.0);
+            blopDrawToolbarGlyph64(&p, names.at(i), ink);
+            p.restore();
+            y += sz + 4;
+          }
+          p.setPen(ink);
+          p.drawText(cx + 6, cy + cellH - labelH, names.at(i));
+        }
+        p.end();
+        QDir().mkpath(sheetDir);
+        img.save(QDir(sheetDir).filePath(file));
+      };
+      renderSheet(QColor(0x2A, 0x2B, 0x2E), QColor(0xF5, 0xF7, 0xFA),
+                  QStringLiteral("glyphs_dark.png"));
+      renderSheet(QColor(0xFF, 0xFF, 0xFF), QColor(0x20, 0x20, 0x20),
+                  QStringLiteral("glyphs_light.png"));
+      return 0;
+    }
+  }
+#endif
 
 #ifdef Q_OS_ANDROID
   // Env vars alone are not enough on Android 16 / Qt 6.10+: system A11y
