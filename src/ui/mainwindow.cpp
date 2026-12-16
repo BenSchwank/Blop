@@ -8,6 +8,7 @@
 #include "UIStyles.h"
 #include "canvasview.h"
 #include "moderntoolbar.h"
+#include "lucideicons.h"
 #include "studiotoolbardebugpalette.h"
 #include "notechrome.h"
 #include "notechromeedge.h"
@@ -2782,9 +2783,56 @@ MainWindow::MainWindow(QWidget *parent)
         f.write((msg + QLatin1Char('\n')).toUtf8());
     };
     QTimer::singleShot(2000, this, [this, dir, log]() {
+      QDir().mkpath(dir); // harness dir may not exist yet at this point
       log(QStringLiteral("open: authLocked=%1 onboarding=%2")
               .arg(m_authNavigationLocked)
               .arg(m_onboardingOpen));
+#ifndef Q_OS_ANDROID
+      // Shell-Chrome fuer Icon-Review: Dashboard + Bibliothek, dunkel + hell.
+      // Theme-Modus wird anschliessend exakt wiederhergestellt.
+      {
+        auto settle = [](int ms) {
+          QEventLoop loop;
+          QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+          loop.exec();
+        };
+        const bool wasDark = BlopTheme::instance().isDark();
+        const bool followed = BlopTheme::instance().followSystem();
+        if (!wasDark) {
+          BlopTheme::instance().setMode(BlopTheme::Mode::Dark);
+          settle(250);
+        }
+        switchToApp(false); // Dashboard
+        if (m_libraryIconRail)
+          m_libraryIconRail->setActiveId(QStringLiteral("home"));
+        settle(400); // crossfadeStackTo laeuft animiert
+        grab().save(QDir(dir).filePath(
+            QStringLiteral("shell_dashboard_dark.png")));
+        // Bibliothek (nur Navigation, keine Nutzerdatei wird veraendert).
+        switchToApp(true);
+        if (m_libraryOrgBar)
+          m_libraryOrgBar->setSmartView(LibraryOrgBar::SmartView::All);
+        setLibraryFavoritesMode(false);
+        navigateLibraryToPath(m_rootPath);
+        onBackToOverview();
+        if (m_libraryIconRail)
+          m_libraryIconRail->setActiveId(QStringLiteral("library"));
+        settle(400);
+        grab().save(
+            QDir(dir).filePath(QStringLiteral("shell_library_dark.png")));
+        switchToApp(false); // zurueck zum Dashboard fuer die helle Aufnahme
+        BlopTheme::instance().setMode(BlopTheme::Mode::Light);
+        settle(500);
+        grab().save(QDir(dir).filePath(
+            QStringLiteral("shell_dashboard_light.png")));
+        BlopTheme::instance().setMode(wasDark ? BlopTheme::Mode::Dark
+                                              : BlopTheme::Mode::Light);
+        if (followed)
+          BlopTheme::instance().setFollowSystem(true);
+        settle(250);
+        log(QStringLiteral("shell shots done"));
+      }
+#endif
       // Frische 2-seitige A4-Notiz (Kariert) — keine Nutzerdatei anfassen.
       Note snapNote;
       snapNote.ensurePage(1);
@@ -7404,6 +7452,12 @@ QIcon MainWindow::createModernIcon(const QString &name, const QColor &color) {
   pixmap.fill(Qt::transparent);
   QPainter p(&pixmap);
   p.setRenderHint(QPainter::Antialiasing);
+  // Lucide first (desktop chrome shares the toolbar's icon set); the
+  // hand-drawn branches below stay as fallback for unmapped names.
+  const QColor lucideInk =
+      color.isValid() ? color : QColor(QStringLiteral("#C8CDDC"));
+  if (blopDrawLucideGlyph64(&p, name, lucideInk))
+    return QIcon(pixmap);
   if (name == "menu_pill" || name == "settings_pill" || name == "pages_pill" || name == "more_pill") {
     // Quiet glyph only — no colored capsule (avoids leftover Blop-purple pills).
     const QColor glyph = color.isValid() ? color : QColor(QStringLiteral("#C8CDDC"));

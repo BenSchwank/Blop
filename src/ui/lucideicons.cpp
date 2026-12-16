@@ -131,6 +131,149 @@ const char *const kZoomOut[] = {
     "<line x1=\"21\" x2=\"16.65\" y1=\"21\" y2=\"16.65\" />",
     "<line x1=\"8\" x2=\"14\" y1=\"11\" y2=\"11\" />", nullptr};
 
+// Chrome icons (app shell / dashboard / library chrome) — same pinned tag.
+const char *const kArrowLeft[] = {
+    "<path d=\"m12 19-7-7 7-7\" />", "<path d=\"M19 12H5\" />", nullptr};
+const char *const kBell[] = {
+    "<path d=\"M10.268 21a2 2 0 0 0 3.464 0\" />",
+    "<path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\" />",
+    nullptr};
+const char *const kBookmark[] = {
+    "<path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\" />",
+    nullptr};
+const char *const kBookmarkCheck[] = {
+    "<path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\" />",
+    "<path d=\"m9 10 2 2 4-4\" />", nullptr};
+const char *const kCalendar[] = {
+    "<path d=\"M8 2v3\" />", "<path d=\"M16 2v3\" />",
+    "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" />",
+    "<path d=\"M3 9h18\" />", nullptr};
+const char *const kChevronDown[] = {
+    "<path d=\"m6 9 6 6 6-6\" />", nullptr};
+const char *const kChevronLeft[] = {
+    "<path d=\"m15 18-6-6 6-6\" />", nullptr};
+const char *const kChevronRight[] = {
+    "<path d=\"m9 18 6-6-6-6\" />", nullptr};
+const char *const kChevronUp[] = {
+    "<path d=\"m18 15-6-6-6 6\" />", nullptr};
+const char *const kChevronsLeft[] = {
+    "<path d=\"m11 17-5-5 5-5\" />", "<path d=\"m18 17-5-5 5-5\" />",
+    nullptr};
+const char *const kClock[] = {
+    "<circle cx=\"12\" cy=\"12\" r=\"10\" />", "<path d=\"M12 6v6l4 2\" />",
+    nullptr};
+const char *const kCloud[] = {
+    "<path d=\"M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9\" />",
+    nullptr};
+const char *const kFiles[] = {
+    "<path d=\"M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8\" />",
+    "<path d=\"M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z\" />",
+    "<path d=\"M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1\" />",
+    nullptr};
+const char *const kFolder[] = {
+    "<path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" />",
+    nullptr};
+const char *const kHouse[] = {
+    "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\" />",
+    "<path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\" />",
+    nullptr};
+const char *const kLayers[] = {
+    "<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\" />",
+    "<path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\" />",
+    "<path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\" />",
+    nullptr};
+const char *const kLayoutGrid[] = {
+    "<rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\" />",
+    "<rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\" />",
+    "<rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\" />",
+    "<rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\" />", nullptr};
+const char *const kLibraryBig[] = {
+    "<rect width=\"8\" height=\"18\" x=\"3\" y=\"3\" rx=\"1\" />",
+    "<path d=\"M7 3v18\" />",
+    "<path d=\"M20.4 18.9c.2.5-.1 1.1-.6 1.3l-1.9.7c-.5.2-1.1-.1-1.3-.6L11.1 5.1c-.2-.5.1-1.1.6-1.3l1.9-.7c.5-.2 1.1.1 1.3.6Z\" />",
+    nullptr};
+const char *const kList[] = {
+    "<path d=\"M3 5h.01\" />", "<path d=\"M3 12h.01\" />",
+    "<path d=\"M3 19h.01\" />", "<path d=\"M8 5h13\" />",
+    "<path d=\"M8 12h13\" />", "<path d=\"M8 19h13\" />", nullptr};
+const char *const kMenu[] = {
+    "<path d=\"M4 5h16\" />", "<path d=\"M4 12h16\" />",
+    "<path d=\"M4 19h16\" />", nullptr};
+const char *const kMessageCircle[] = {
+    "<path d=\"M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719\" />",
+    nullptr};
+const char *const kMonitorSmartphone[] = {
+    "<path d=\"M10 14v4\" />",
+    "<path d=\"M18 5a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h7\" />",
+    "<path d=\"M7 18h4\" />",
+    "<rect x=\"15\" y=\"9\" width=\"7\" height=\"12\" rx=\"2\" />", nullptr};
+const char *const kNetwork[] = {
+    "<rect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\" />",
+    "<rect x=\"2\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\" />",
+    "<rect x=\"9\" y=\"2\" width=\"6\" height=\"6\" rx=\"1\" />",
+    "<path d=\"M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3\" />",
+    "<path d=\"M12 12V8\" />", nullptr};
+const char *const kNotebookPen[] = {
+    "<path d=\"M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4\" />",
+    "<path d=\"M2 6h4\" />", "<path d=\"M2 10h4\" />",
+    "<path d=\"M2 14h4\" />", "<path d=\"M2 18h4\" />",
+    "<path d=\"M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z\" />",
+    nullptr};
+const char *const kPaintbrush[] = {
+    "<path d=\"m14.622 17.897-10.68-2.913\" />",
+    "<path d=\"M18.376 2.622a1 1 0 1 1 3.002 3.002L17.36 9.643a.5.5 0 0 0 0 .707l.944.944a2.41 2.41 0 0 1 0 3.408l-.944.944a.5.5 0 0 1-.707 0L8.354 7.348a.5.5 0 0 1 0-.707l.944-.944a2.41 2.41 0 0 1 3.408 0l.944.944a.5.5 0 0 0 .707 0z\" />",
+    "<path d=\"M9 8c-1.804 2.71-3.97 3.46-6.583 3.948a.507.507 0 0 0-.302.819l7.32 8.883a1 1 0 0 0 1.185.204C12.735 20.405 16 16.792 16 15\" />",
+    nullptr};
+const char *const kPalette[] = {
+    "<path d=\"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z\" />",
+    "<circle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\" />",
+    "<circle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\" />",
+    "<circle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\" />",
+    "<circle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" />", nullptr};
+const char *const kPanelLeft[] = {
+    "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />",
+    "<path d=\"M9 3v18\" />", nullptr};
+const char *const kPanelRight[] = {
+    "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />",
+    "<path d=\"M15 3v18\" />", nullptr};
+const char *const kPanelTop[] = {
+    "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />",
+    "<path d=\"M3 9h18\" />", nullptr};
+const char *const kPictureInPicture2[] = {
+    "<path d=\"M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4\" />",
+    "<rect width=\"10\" height=\"7\" x=\"12\" y=\"13\" rx=\"2\" />", nullptr};
+const char *const kRows3[] = {
+    "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />",
+    "<path d=\"M21 9H3\" />", "<path d=\"M21 15H3\" />", nullptr};
+const char *const kSave[] = {
+    "<path d=\"M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z\" />",
+    "<path d=\"M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7\" />",
+    "<path d=\"M7 3v4a1 1 0 0 0 1 1h7\" />", nullptr};
+const char *const kSearch[] = {
+    "<path d=\"m21 21-4.34-4.34\" />",
+    "<circle cx=\"11\" cy=\"11\" r=\"8\" />", nullptr};
+const char *const kSettings[] = {
+    "<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" />",
+    "<circle cx=\"12\" cy=\"12\" r=\"3\" />", nullptr};
+const char *const kSquarePen[] = {
+    "<path d=\"M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7\" />",
+    "<path d=\"M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z\" />",
+    nullptr};
+const char *const kStar[] = {
+    "<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z\" />",
+    nullptr};
+const char *const kUser[] = {
+    "<path d=\"M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2\" />",
+    "<circle cx=\"12\" cy=\"7\" r=\"4\" />", nullptr};
+const char *const kWaypoints[] = {
+    "<path d=\"m10.586 5.414-5.172 5.172\" />",
+    "<path d=\"m18.586 13.414-5.172 5.172\" />", "<path d=\"M6 12h12\" />",
+    "<circle cx=\"12\" cy=\"20\" r=\"2\" />", "<circle cx=\"12\" cy=\"4\" r=\"2\" />",
+    "<circle cx=\"20\" cy=\"12\" r=\"2\" />", "<circle cx=\"4\" cy=\"12\" r=\"2\" />",
+    nullptr};
+const char *const kX[] = {
+    "<path d=\"M18 6 6 18\" />", "<path d=\"m6 6 12 12\" />", nullptr};
+
 // Custom icons authored in Lucide style (24 grid, 2-unit stroke).
 const char *const kLine[] = {
     "<line x1=\"7\" y1=\"17\" x2=\"17\" y2=\"7\" />",
@@ -144,33 +287,72 @@ const char *const kSine[] = {
 // clang-format on
 
 const LucideIcon kIcons[] = {
+    {"arrow-left", kArrowLeft},
     {"arrow-up-right", kArrowUpRight},
+    {"bell", kBell},
+    {"bookmark", kBookmark},
+    {"bookmark-check", kBookmarkCheck},
+    {"calendar", kCalendar},
     {"chart-spline", kChartSpline},
+    {"chevron-down", kChevronDown},
+    {"chevron-left", kChevronLeft},
+    {"chevron-right", kChevronRight},
+    {"chevron-up", kChevronUp},
+    {"chevrons-left", kChevronsLeft},
     {"circle", kCircle},
+    {"clock", kClock},
+    {"cloud", kCloud},
     {"ellipsis-vertical", kEllipsisVertical},
     {"eraser", kEraser},
     {"file", kFile},
+    {"files", kFiles},
+    {"folder", kFolder},
     {"hand", kHand},
     {"highlighter", kHighlighter},
+    {"house", kHouse},
     {"image", kImage},
     {"lasso", kLasso},
+    {"layers", kLayers},
+    {"layout-grid", kLayoutGrid},
+    {"library-big", kLibraryBig},
+    {"list", kList},
+    {"menu", kMenu},
+    {"message-circle", kMessageCircle},
+    {"monitor-smartphone", kMonitorSmartphone},
     {"move-horizontal", kMoveHorizontal},
+    {"network", kNetwork},
+    {"notebook-pen", kNotebookPen},
+    {"paintbrush", kPaintbrush},
+    {"palette", kPalette},
+    {"panel-left", kPanelLeft},
+    {"panel-right", kPanelRight},
+    {"panel-top", kPanelTop},
     {"pen", kPen},
     {"pencil", kPencil},
     {"pi", kPi},
+    {"picture-in-picture-2", kPictureInPicture2},
     {"plus", kPlus},
     {"redo-2", kRedo2},
+    {"rows-3", kRows3},
     {"ruler", kRuler},
+    {"save", kSave},
+    {"search", kSearch},
+    {"settings", kSettings},
     {"shapes", kShapes},
     {"sigma", kSigma},
     {"sliders-horizontal", kSlidersHorizontal},
-    {"square-dashed", kSquareDashed},
     {"square", kSquare},
+    {"square-dashed", kSquareDashed},
+    {"square-pen", kSquarePen},
+    {"star", kStar},
     {"sticky-note", kStickyNote},
     {"triangle-right", kTriangleRight},
     {"type", kType},
     {"undo-2", kUndo2},
+    {"user", kUser},
     {"wand-sparkles", kWandSparkles},
+    {"waypoints", kWaypoints},
+    {"x", kX},
     {"zoom-in", kZoomIn},
     {"zoom-out", kZoomOut},
     // custom
@@ -469,19 +651,27 @@ QVector<QPointF> parsePoints(const QString &pts) {
   return out;
 }
 
-void addElement(QPainterPath &path, const QString &el) {
+void addElement(QPainterPath &path, QPainterPath &fillPath,
+                const QString &el) {
+  // Elements with their own fill (e.g. fill="currentColor" dots in the
+  // palette icon) are filled AND stroked like every element, so the shape
+  // goes into both paths.
+  const QString fillAttr = attr(el, QStringLiteral("fill"));
+  const bool filled =
+      !fillAttr.isEmpty() && fillAttr != QLatin1String("none");
+  QPainterPath shape;
   if (el.startsWith(QLatin1String("<path"))) {
-    parsePathData(path, attr(el, QStringLiteral("d")));
+    parsePathData(shape, attr(el, QStringLiteral("d")));
   } else if (el.startsWith(QLatin1String("<circle"))) {
     const qreal r = num(el, QStringLiteral("r"));
-    path.addEllipse(QPointF(num(el, QStringLiteral("cx")),
-                            num(el, QStringLiteral("cy"))),
-                    r, r);
+    shape.addEllipse(QPointF(num(el, QStringLiteral("cx")),
+                             num(el, QStringLiteral("cy"))),
+                     r, r);
   } else if (el.startsWith(QLatin1String("<ellipse"))) {
-    path.addEllipse(QPointF(num(el, QStringLiteral("cx")),
-                            num(el, QStringLiteral("cy"))),
-                    num(el, QStringLiteral("rx")),
-                    num(el, QStringLiteral("ry")));
+    shape.addEllipse(QPointF(num(el, QStringLiteral("cx")),
+                             num(el, QStringLiteral("cy"))),
+                     num(el, QStringLiteral("rx")),
+                     num(el, QStringLiteral("ry")));
   } else if (el.startsWith(QLatin1String("<rect"))) {
     const qreal x = num(el, QStringLiteral("x"));
     const qreal y = num(el, QStringLiteral("y"));
@@ -494,23 +684,26 @@ void addElement(QPainterPath &path, const QString &el) {
     if (ry < 0)
       ry = rx;
     if (rx > 0 || ry > 0)
-      path.addRoundedRect(x, y, w, h, rx, ry);
+      shape.addRoundedRect(x, y, w, h, rx, ry);
     else
-      path.addRect(x, y, w, h);
+      shape.addRect(x, y, w, h);
   } else if (el.startsWith(QLatin1String("<line"))) {
-    path.moveTo(num(el, QStringLiteral("x1")), num(el, QStringLiteral("y1")));
-    path.lineTo(num(el, QStringLiteral("x2")), num(el, QStringLiteral("y2")));
+    shape.moveTo(num(el, QStringLiteral("x1")), num(el, QStringLiteral("y1")));
+    shape.lineTo(num(el, QStringLiteral("x2")), num(el, QStringLiteral("y2")));
   } else if (el.startsWith(QLatin1String("<polyline")) ||
              el.startsWith(QLatin1String("<polygon"))) {
     const auto pts = parsePoints(attr(el, QStringLiteral("points")));
     if (pts.isEmpty())
       return;
-    path.moveTo(pts[0]);
+    shape.moveTo(pts[0]);
     for (int i = 1; i < pts.size(); ++i)
-      path.lineTo(pts[i]);
+      shape.lineTo(pts[i]);
     if (el.startsWith(QLatin1String("<polygon")))
-      path.closeSubpath();
+      shape.closeSubpath();
   }
+  path.addPath(shape);
+  if (filled)
+    fillPath.addPath(shape);
 }
 
 const QHash<QString, QString> &lucideMap() {
@@ -555,6 +748,52 @@ const QHash<QString, QString> &lucideMap() {
       {QStringLiteral("pi"), QStringLiteral("pi")},
       {QStringLiteral("set_square"), QStringLiteral("triangle-right")},
       {QStringLiteral("geodreieck"), QStringLiteral("triangle-right")},
+      // App chrome (library rail, dashboard, note chrome, dialogs).
+      {QStringLiteral("home"), QStringLiteral("house")},
+      {QStringLiteral("folder"), QStringLiteral("folder")},
+      {QStringLiteral("star"), QStringLiteral("star")},
+      {QStringLiteral("search"), QStringLiteral("search")},
+      {QStringLiteral("bell"), QStringLiteral("bell")},
+      {QStringLiteral("person"), QStringLiteral("user")},
+      {QStringLiteral("sidebar_panel"), QStringLiteral("panel-left")},
+      {QStringLiteral("inspector_panel"), QStringLiteral("panel-right")},
+      {QStringLiteral("grid_tiles"), QStringLiteral("layout-grid")},
+      {QStringLiteral("overview"), QStringLiteral("layout-grid")},
+      {QStringLiteral("list_lines"), QStringLiteral("list")},
+      {QStringLiteral("network"), QStringLiteral("network")},
+      {QStringLiteral("graph_links"), QStringLiteral("waypoints")},
+      {QStringLiteral("layers"), QStringLiteral("layers")},
+      {QStringLiteral("calendar"), QStringLiteral("calendar")},
+      {QStringLiteral("chat"), QStringLiteral("message-circle")},
+      {QStringLiteral("apps"), QStringLiteral("layout-grid")},
+      {QStringLiteral("grid_menu"), QStringLiteral("layout-grid")},
+      {QStringLiteral("compose"), QStringLiteral("square-pen")},
+      {QStringLiteral("edit_note"), QStringLiteral("notebook-pen")},
+      {QStringLiteral("bookmark"), QStringLiteral("bookmark")},
+      {QStringLiteral("bookmarks"), QStringLiteral("bookmark-check")},
+      {QStringLiteral("clock"), QStringLiteral("clock")},
+      {QStringLiteral("library"), QStringLiteral("library-big")},
+      {QStringLiteral("chevron_left"), QStringLiteral("chevron-left")},
+      {QStringLiteral("chevron_right"), QStringLiteral("chevron-right")},
+      {QStringLiteral("chevron_up"), QStringLiteral("chevron-up")},
+      {QStringLiteral("chevron_down"), QStringLiteral("chevron-down")},
+      {QStringLiteral("chevron_rail"), QStringLiteral("chevrons-left")},
+      {QStringLiteral("layout_rows"), QStringLiteral("rows-3")},
+      {QStringLiteral("layout_single"), QStringLiteral("square")},
+      {QStringLiteral("save"), QStringLiteral("save")},
+      {QStringLiteral("palette"), QStringLiteral("palette")},
+      {QStringLiteral("brush_size"), QStringLiteral("paintbrush")},
+      {QStringLiteral("dock_float"), QStringLiteral("picture-in-picture-2")},
+      {QStringLiteral("dock_fixed"), QStringLiteral("panel-top")},
+      {QStringLiteral("close"), QStringLiteral("x")},
+      {QStringLiteral("cloud"), QStringLiteral("cloud")},
+      {QStringLiteral("device"), QStringLiteral("monitor-smartphone")},
+      {QStringLiteral("menu"), QStringLiteral("menu")},
+      {QStringLiteral("menu_pill"), QStringLiteral("menu")},
+      {QStringLiteral("pages"), QStringLiteral("files")},
+      {QStringLiteral("pages_pill"), QStringLiteral("files")},
+      {QStringLiteral("settings_pill"), QStringLiteral("settings")},
+      {QStringLiteral("arrow_left"), QStringLiteral("arrow-left")},
       // custom
       {QStringLiteral("line"), QStringLiteral("line")},
       {QStringLiteral("axes"), QStringLiteral("axes")},
@@ -567,8 +806,13 @@ const QHash<QString, QString> &lucideMap() {
 
 QString lucideName(const QString &name) { return lucideMap().value(name); }
 
-QPainterPath iconPath(const QString &name, bool *ok) {
-  static QHash<QString, QPainterPath> cache;
+struct IconPaths {
+  QPainterPath stroke;
+  QPainterPath fill; // elements carrying their own fill (e.g. currentColor)
+};
+
+IconPaths iconPaths(const QString &name, bool *ok) {
+  static QHash<QString, IconPaths> cache;
   if (auto it = cache.constFind(name); it != cache.constEnd()) {
     *ok = true;
     return it.value();
@@ -588,12 +832,12 @@ QPainterPath iconPath(const QString &name, bool *ok) {
     *ok = false;
     return {};
   }
-  QPainterPath path;
+  IconPaths paths;
   for (const char *const *e = icon->elements; *e; ++e)
-    addElement(path, QString::fromLatin1(*e));
-  cache.insert(name, path);
+    addElement(paths.stroke, paths.fill, QString::fromLatin1(*e));
+  cache.insert(name, paths);
   *ok = true;
-  return path;
+  return paths;
 }
 
 } // namespace
@@ -622,14 +866,19 @@ QString blopLucideSvgMarkup(const QString &name) {
 bool blopDrawLucideGlyph64(QPainter *p, const QString &name,
                            const QColor &ink) {
   bool ok = false;
-  const QPainterPath path = iconPath(name, &ok);
-  if (!ok || path.isEmpty())
+  const IconPaths paths = iconPaths(name, &ok);
+  if (!ok || (paths.stroke.isEmpty() && paths.fill.isEmpty()))
     return false;
   p->save();
   p->scale(64.0 / 24.0, 64.0 / 24.0);
   p->setPen(QPen(ink, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
   p->setBrush(Qt::NoBrush);
-  p->drawPath(path);
+  p->drawPath(paths.stroke);
+  if (!paths.fill.isEmpty()) {
+    p->setPen(Qt::NoPen);
+    p->setBrush(ink);
+    p->drawPath(paths.fill);
+  }
   p->restore();
   return true;
 }
