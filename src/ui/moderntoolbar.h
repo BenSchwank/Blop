@@ -292,6 +292,11 @@ public:
     int calculateMinLength();
     void showToolPicker();
     void showMarkupLibrary();
+    /// Dev-Hook (BLOP_UI_OVERLAYS): Rail-Menues direkt oeffnen.
+    void debugShowRailDockMenu() {
+        showRailDockEdgeMenu(mapToGlobal(rect().center()));
+    }
+    void debugShowFlyoutFor(ToolMode m) { showToolFlyout(m); }
     void syncToolBadges();
     void syncDrawboardToolIcons();
     void openToolOptions();

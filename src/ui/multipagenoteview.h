@@ -143,6 +143,11 @@ public:
     void debugSnapshotTools(const QString &dir);
     /// Dev: langsamer Graph-only Smoke — 3 Funktionen + Nullstellen-Log/Shots.
     void debugSnapshotGraphRootsSlow(const QString &dir);
+    /// Dev (BLOP_UI_OVERLAYS): legt einen Graphen mit Funktion an, selektiert
+    /// ihn und oeffnet das Quick-Action-Popup. Gibt das Item zurueck.
+    GraphCanvasItem *debugAddGraphForOverlays();
+    /// Dev (BLOP_UI_OVERLAYS): oeffnet das "Mehr"-Menue der Seitenleiste.
+    void debugShowBottomMoreMenu() { showBottomMoreMenu(); }
 
 public slots:
     void onSelectionChanged();

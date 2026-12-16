@@ -143,6 +143,9 @@ public:
   void wakeChrome();
   /// Activate a tool that lives in the More overflow (and open its studio).
   void activateOverflowTool(ToolMode mode, int shapeKind = -1);
+  /// Dev-Hook (BLOP_UI_OVERLAYS): Float-Popovers direkt oeffnen.
+  void debugShowShapesPopover(const QPoint &g) { showShapesPopover(g); }
+  void debugShowMeasurePopover(const QPoint &g) { showMeasurePopover(g); }
 
 protected:
   void rebuildTiles() override;

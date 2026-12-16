@@ -2597,6 +2597,40 @@ void MultiPageNoteView::accumulateBottomPull(float delta) {
   }
 }
 
+GraphCanvasItem *MultiPageNoteView::debugAddGraphForOverlays() {
+  if (pageItems_.isEmpty())
+    return nullptr;
+  const QPointF origin = pageItems_[0]->scenePos();
+  const QRectF bb(origin + QPointF(120, 140), QSizeF(460, 340));
+  auto *gi = new GraphCanvasItem(bb);
+  GraphObject d;
+  d.rect = bb;
+  d.xMin = -6.0;
+  d.xMax = 6.0;
+  d.yMin = -4.0;
+  d.yMax = 10.0;
+  GraphFunction fn;
+  fn.expression = QStringLiteral("x^2 - 2");
+  fn.color = QColor(91, 157, 255);
+  fn.visible = true;
+  d.functions.push_back(fn);
+  d.selectedFunction = 0;
+  gi->fromData(d);
+  gi->setZValue(4.0);
+  scene_.addItem(gi);
+  bindGraphItemSignals(gi);
+  scene_.clearSelection();
+  m_selectedGraphItem = gi;
+  gi->setSelected(true);
+  m_graphPanelExplicitOpen = true;
+  m_graphPanelTargetGraph = gi;
+  m_graphQuickAnchorScene = bb.topLeft() + QPointF(40, 40);
+  m_graphQuickPopupWanted = true;
+  bindGraphChrome(gi);
+  refreshGraphPanelForSelection();
+  return gi;
+}
+
 void MultiPageNoteView::debugSnapshotPagesBar(const QString &dir) {
   QWidget *win = window();
   QDir().mkpath(dir);

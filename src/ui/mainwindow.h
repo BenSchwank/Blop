@@ -339,6 +339,9 @@ private slots:
   void refreshToolOptionButtons();
   /// Dev harness (BLOP_UI_SNAPSHOT, Schritt 19): Werkzeuge-Tab + ⋯-Panel.
   void debugSnapshotToolOverlay(const QString &dir);
+  /// Dev-Hook BLOP_UI_OVERLAYS: oeffnet alle Overlays/Dialoge/Menues
+  /// einmal, speichert dark/light PNGs + index.log nach `rootDir`.
+  void runOverlayGallery(const QString &rootDir);
   void syncPageSettingsPanelFromEditor();
   void onTogglePageManager();
   void onEditorNoteOverflowMenu();

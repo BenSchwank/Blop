@@ -55,6 +55,19 @@
 #include "phoneshell.h"
 #include "phonechrome.h"
 #include "editoroverlays.h"
+#include "bloommenu.h"
+#include "calendardayview.h"
+#include "calendareventeditor.h"
+#include "dashdeskhero.h"
+#include "dashrightrail.h"
+#include "dashwidget.h"
+#include "donetodosoverlay.h"
+#include "graphaxissettingsdialog.h"
+#include "graphquickactionpopup.h"
+#include "notesettingspopup.h"
+#include "shapescatalogpopover.h"
+#include "toolpickeroverlay.h"
+#include "tools/GraphCanvasItem.h"
 
 // --- WICHTIGE ZUSÄTZLICHE INCLUDES ---
 #include "Note.h"
@@ -207,7 +220,10 @@
 #include <QWidgetAction>
 #include <algorithm>
 #include <functional>
+#include <chrono>
+#include <cstdlib>
 #include <memory>
+#include <thread>
 #include <utility>
 #include <QCloseEvent>
 #include <QShowEvent>
@@ -2745,7 +2761,8 @@ MainWindow::MainWindow(QWidget *parent)
   // First-run wizard before reopening the last note (modal, blocks). The flag
   // is set up-front so the deferred startup tasks below wait for the wizard.
   // Snapshot/smoke must see the canvas — never park on Willkommen.
-  if (qEnvironmentVariableIsSet("BLOP_UI_SNAPSHOT")) {
+  if (qEnvironmentVariableIsSet("BLOP_UI_SNAPSHOT") ||
+      qEnvironmentVariableIsSet("BLOP_UI_OVERLAYS")) {
     m_onboardingOpen = false;
   } else {
     m_onboardingOpen =
@@ -2873,6 +2890,14 @@ MainWindow::MainWindow(QWidget *parent)
       });
       poll->start(500);
     });
+  }
+
+  // Dev-Hook BLOP_UI_OVERLAYS=<dir>: oeffnet alle Overlays/Dialoge/Menues
+  // einmal, speichert dark/light PNGs + index.log und beendet die App.
+  if (qEnvironmentVariableIsSet("BLOP_UI_OVERLAYS")) {
+    const QString dir = qEnvironmentVariable("BLOP_UI_OVERLAYS");
+    QTimer::singleShot(2500, this,
+                       [this, dir]() { runOverlayGallery(dir); });
   }
 
   auto failOAuthFlow = [this](const QString &reason) {
@@ -23620,3 +23645,1419 @@ void MainWindow::resetOAuthTimer() {
     qWarning() << "MainWindow: resetOAuthTimer called but no MainWindow instance found";
 }
 #endif
+
+// ============================================================================
+// BLOP_UI_OVERLAYS — dev gallery: oeffnet jedes Overlay/Dialog/Menue der
+// Desktop-App einmal, speichert <dir>\dark|light\NN_<name>.png + index.log.
+// ============================================================================
+void MainWindow::runOverlayGallery(const QString &root) {
+#ifdef Q_OS_ANDROID
+  Q_UNUSED(root);
+#else
+  // Hard-Watchdog: ein nativer modaler Dialog wuerde den Event-Loop
+  // einfrieren; nach dem Gesamtbudget hart beenden, damit kein Fenster
+  // stehen bleibt. Laueft unabhaengig vom Qt-Loop.
+  std::thread([] {
+    std::this_thread::sleep_for(std::chrono::minutes(8));
+    std::_Exit(0);
+  }).detach();
+
+  QDir().mkpath(root + QStringLiteral("/dark"));
+  QDir().mkpath(root + QStringLiteral("/light"));
+  // Split-Phase (s.u.): eigene Logdatei je Lauf, sonst ueberschreibt
+  // der zweite Prozess das Log des ersten.
+  const QString phaseOnly =
+      qEnvironmentVariable("BLOP_UI_OVERLAYS_PHASE").toLower();
+  QFile lf(QDir(root).filePath(
+      phaseOnly.isEmpty()
+          ? QStringLiteral("index.log")
+          : QStringLiteral("index_%1.log").arg(phaseOnly)));
+  if (!lf.open(QIODevice::WriteOnly | QIODevice::Text)) {
+    qWarning("BLOP_UI_OVERLAYS: cannot write %s",
+             qUtf8Printable(lf.fileName()));
+    QTimer::singleShot(0, qApp, &QCoreApplication::quit);
+    return;
+  }
+  QTextStream ts(&lf);
+  ts.setEncoding(QStringConverter::Utf8);
+  auto lg = [&ts](const QString &m) { ts << m << QLatin1Char('\n'); ts.flush(); };
+
+  auto wait = [](int ms) {
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    loop.exec();
+  };
+  auto defer = [this](std::function<void()> fn) {
+    QTimer::singleShot(0, this, std::move(fn));
+  };
+
+  int counter = 0;
+  QString phase;
+  auto savePng = [&](const QPixmap &pm, const QString &name) {
+    pm.save(QDir(root).filePath(
+        QStringLiteral("%1/%2_%3.png")
+            .arg(phase)
+            .arg(counter, 2, 10, QLatin1Char('0'))
+            .arg(name)));
+  };
+  // Fenster + sichtbare Popup-Top-Level in ein Bild; modale Top-Level-
+  // Dialoge (Onboarding) greifen wir direkt.
+  auto shot = [&](const QString &name) {
+    wait(160);
+    if (QWidget *m = qApp->activeModalWidget()) {
+      if (m->isWindow() && m->isVisible()) {
+        savePng(m->grab(), name);
+        return;
+      }
+    }
+    QPixmap pm = grab();
+    QPainter p(&pm);
+    for (QWidget *w : QApplication::topLevelWidgets()) {
+      if (w == this || !w->isVisible())
+        continue;
+      const Qt::WindowFlags f = w->windowFlags();
+      if (!(f & Qt::Popup) && !(f & Qt::Tool) && !(f & Qt::ToolTip))
+        continue;
+      p.drawPixmap(mapFromGlobal(w->mapToGlobal(QPoint(0, 0))), w->grab());
+    }
+    p.end();
+    savePng(pm, name);
+  };
+  // Frisst DeferredDelete-Events: geschlossene Overlays duerfen in den
+  // verschachtelten Eventloops der Galerie NICHT abgerissen werden.
+  // Ihr Abriss (~BlopModal -> Kind-Destruktoren) crasht dort in
+  // Qt-intern kaputter Reihenfolge (z. B. ~QAbstractItemView vs. ein
+  // bereits geloeschtes Model/SelModel, repoduzierbar an
+  // dash_cal_max / dlg_prompt_choice). Sie bleiben stattdessen
+  // versteckt bestehen — der Hook-Prozess endet ohnehin.
+  struct DeferredDeleteBlocker final : QObject {
+    bool eventFilter(QObject *o, QEvent *e) override {
+      if (e->type() == QEvent::DeferredDelete)
+        return true;
+      return QObject::eventFilter(o, e);
+    }
+  };
+  auto *delBlocker = new DeferredDeleteBlocker;
+  delBlocker->setParent(this);
+  auto blockDeletes = [this, delBlocker]() {
+    for (QWidget *w : findChildren<QWidget *>())
+      w->installEventFilter(delBlocker);
+    for (QWidget *w : QApplication::topLevelWidgets())
+      w->installEventFilter(delBlocker);
+  };
+  auto closePopups = [&]() {
+    blockDeletes();
+    if (QDialog *d = qobject_cast<QDialog *>(qApp->activeModalWidget()))
+      d->reject();
+    for (QWidget *w : QApplication::topLevelWidgets()) {
+      if (w == this || !w->isVisible())
+        continue;
+      const Qt::WindowFlags f = w->windowFlags();
+      if ((f & Qt::Popup) || (f & Qt::Tool) || (f & Qt::ToolTip) ||
+          w->inherits("QDialog"))
+        w->hide();
+    }
+    // In-window Menues (BlopInWindowMenu = QFrame-Kind des Fensters).
+    for (QWidget *b :
+         findChildren<QWidget *>(QStringLiteral("BlopInWindowMenuBackdrop")))
+      b->close();
+    // Klassenweise in-window Popups, die ohne Popup-Flag leben.
+    for (QWidget *w : findChildren<QWidget *>()) {
+      const QLatin1String cn(w->metaObject()->className());
+      if (w->isVisible() &&
+          (cn == QLatin1String("NoteSelectionMenu") ||
+           cn == QLatin1String("GraphQuickActionPopup") ||
+           cn == QLatin1String("DoneTodosOverlay")))
+        w->hide();
+    }
+    for (BlopModal *m : findChildren<BlopModal *>())
+      m->dismiss();
+    wait(160);
+  };
+  auto findBtn = [](QWidget *host, const QString &text) -> QPushButton * {
+    for (QPushButton *b : host->findChildren<QPushButton *>())
+      if (b->text() == text)
+        return b;
+    return nullptr;
+  };
+  auto postCtx = [](QWidget *w, const QPoint &pos) {
+    auto *ev = new QContextMenuEvent(QContextMenuEvent::Mouse, pos,
+                                     w->mapToGlobal(pos));
+    QCoreApplication::postEvent(w, ev);
+  };
+  auto centerGlobal = [this]() {
+    return mapToGlobal(rect().center());
+  };
+  auto sendToView = [](MultiPageNoteView *v, QEvent::Type t,
+                       const QPoint &pos) {
+    const bool rel = t == QEvent::MouseButtonRelease;
+    QMouseEvent e(t, QPointF(pos),
+                  QPointF(v->viewport()->mapToGlobal(pos)),
+                  t == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                  rel ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+    if (t == QEvent::MouseButtonPress)
+      v->mousePressEvent(&e);
+    else if (t == QEvent::MouseMove)
+      v->mouseMoveEvent(&e);
+    else
+      v->mouseReleaseEvent(&e);
+  };
+  auto drawStroke = [&](MultiPageNoteView *v) {
+    const QPointF c = v->mapToScene(v->viewport()->rect().center());
+    QVector<QPointF> pts;
+    for (int i = 0; i <= 10; ++i)
+      pts.append(c + QPointF(-80.0 + i * 16.0, 16.0 * std::sin(i * 0.9)));
+    sendToView(v, QEvent::MouseButtonPress, v->mapFromScene(pts.first()));
+    for (int i = 1; i < pts.size(); ++i)
+      sendToView(v, QEvent::MouseMove, v->mapFromScene(pts[i]));
+    sendToView(v, QEvent::MouseButtonRelease, v->mapFromScene(pts.last()));
+    wait(80);
+    return c;
+  };
+  auto lassoSelect = [&](MultiPageNoteView *v, const QPointF &c) {
+    v->setToolMode(ToolMode::Lasso);
+    QVector<QPointF> loop;
+    const QPointF corners[] = {c + QPointF(-140, -90), c + QPointF(140, -90),
+                               c + QPointF(140, 90), c + QPointF(-140, 90),
+                               c + QPointF(-140, -90)};
+    for (const QPointF &p : corners)
+      loop.append(p);
+    sendToView(v, QEvent::MouseButtonPress, v->mapFromScene(loop.first()));
+    for (int i = 1; i < loop.size(); ++i)
+      sendToView(v, QEvent::MouseMove, v->mapFromScene(loop[i]));
+    wait(120);
+    sendToView(v, QEvent::MouseButtonRelease, v->mapFromScene(loop.last()));
+    wait(200);
+    v->setToolMode(ToolMode::Pen);
+  };
+
+  struct Entry {
+    QString name, cls, how;
+    std::function<bool(QString *)> open;
+    std::function<void()> close;
+    QString nr;
+    /// Steuert Shot/Close/Log komplett selbst ueber interne Timer
+    /// (mehrseitige exec-Dialoge). `waitMs` deckelt die Wartezeit.
+    bool selfManaged = false;
+    int waitMs = 1100;
+  };
+
+  // WICHTIG: Shot/Close laufen ueber Timer — ein QMenu::exec/execBlocking
+  // innerhalb des Openers startet einen tieferen Nested-Loop, aus dem ein
+  // wartendes QEventLoop nicht aufwacht. Timer feuern trotzdem im exec-Loop.
+  auto runEntries = [&](const QVector<Entry> &list) {
+    for (const Entry &e : list) {
+      ++counter;
+      const int num = counter;
+      QString err;
+      bool ok = false;
+      if (e.open)
+        ok = e.open(&err);
+      else
+        err = e.nr;
+      lg(QStringLiteral("%1 %2 %3 — begin").arg(phase).arg(num).arg(e.name));
+      if (ok && e.selfManaged) {
+        blockDeletes();
+        wait(e.waitMs);
+        blockDeletes();
+        wait(60);
+      } else if (ok) {
+        // Widgets koennen beim Oeffnen schon deleteLater()s auf interne
+        // Teile queued haben (z. B. baut QCalendarWidget Views neu) —
+        // lieber sofort flushen, solange der Baum komplett ist.
+        QCoreApplication::sendPostedEvents(nullptr,
+                                           QEvent::DeferredDelete);
+        QTimer::singleShot(500, this, [&, num, e]() {
+          shot(e.name);
+          lg(QStringLiteral("%1 %2 %3 [%4] via %5 — OK")
+                 .arg(phase)
+                 .arg(num, 2, 10, QLatin1Char('0'))
+                 .arg(e.name, e.cls, e.how));
+        });
+        QTimer::singleShot(750, this, [&, e]() {
+          blockDeletes();
+          if (e.close)
+            e.close();
+          else
+            closePopups();
+        });
+        wait(1250);
+      } else {
+        const bool skipped = err.startsWith(QLatin1String("SKIPPED"));
+        lg(QStringLiteral("%1 %2 %3 [%4] via %5 — %6")
+               .arg(phase)
+               .arg(num, 2, 10, QLatin1Char('0'))
+               .arg(e.name, e.cls, e.how)
+               .arg(skipped ? err
+                            : QStringLiteral("NOT REACHABLE (%1)").arg(err)));
+        wait(60);
+      }
+    }
+  };
+
+  // ------------------------------------------------------------------
+  // Dashboard / Shell
+  // ------------------------------------------------------------------
+  QVector<Entry> shellEntries;
+  shellEntries.append(
+      {"dash_overflow", "BlopInWindowMenu", "DashboardPage::showOverflowMenu",
+       [this](QString *err) {
+         if (!m_dashboardPage) {
+           *err = QStringLiteral("no dashboard page");
+           return false;
+         }
+         m_dashboardPage->debugShowOverflowMenu();
+         return true;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"dash_blocks", "BlopInWindowMenu", "DashboardPage::showBlocksMenu",
+       [this](QString *err) {
+         if (!m_dashboardPage) {
+           *err = QStringLiteral("no dashboard page");
+           return false;
+         }
+         m_dashboardPage->debugShowBlocksMenu();
+         return true;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"dash_hero_library", "BlopInWindowMenu", "DashDeskHero::showLibraryMenu",
+       [this](QString *err) {
+         auto *h = m_dashboardPage
+                       ? m_dashboardPage->findChild<DashDeskHero *>()
+                       : nullptr;
+         if (!h) {
+           *err = QStringLiteral("no DashDeskHero");
+           return false;
+         }
+         h->debugShowLibraryMenu();
+         return true;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"dash_hero_secondary", "BlopInWindowMenu",
+       "DashDeskHero::showSecondaryMenu",
+       [this](QString *err) {
+         auto *h = m_dashboardPage
+                       ? m_dashboardPage->findChild<DashDeskHero *>()
+                       : nullptr;
+         if (!h) {
+           *err = QStringLiteral("no DashDeskHero");
+           return false;
+         }
+         h->debugShowSecondaryMenu();
+         return true;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"dash_rail_menu", "BlopInWindowMenu", "DashRightRail::showRailMenu",
+       [this](QString *err) {
+         auto *r = m_dashboardPage
+                       ? m_dashboardPage->findChild<DashRightRail *>()
+                       : nullptr;
+         if (!r || !r->isVisible()) {
+           *err = QStringLiteral("right rail is phone-only (hidden on desktop)");
+           return false;
+         }
+         if (auto *b = r->findChild<QPushButton *>()) {
+           b->click();
+           return true;
+         }
+         *err = QStringLiteral("no rail button");
+         return false;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"dash_style_menu", "BlopInWindowMenu", "DashWidget::showStyleMenu",
+       [this](QString *err) {
+         if (!m_dashboardPage) {
+           *err = QStringLiteral("no dashboard page");
+           return false;
+         }
+         for (DashWidget *w : m_dashboardPage->findChildren<DashWidget *>()) {
+           if (w->isVisible()) {
+             w->debugShowStyleMenu();
+             return true;
+           }
+         }
+         *err = QStringLiteral("no visible dash card");
+         return false;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"dash_calview_menu", "QMenu", "DashWidget m_calViewBtn click",
+       [this, defer](QString *err) {
+         if (!m_dashboardPage) {
+           *err = QStringLiteral("no dashboard page");
+           return false;
+         }
+         for (DashWidget *w : m_dashboardPage->findChildren<DashWidget *>()) {
+           if (auto *b = w->findChild<QPushButton *>(
+                   QStringLiteral("CalView"))) {
+             if (b->isVisible()) {
+               defer([b]() { b->click(); });
+               return true;
+             }
+           }
+         }
+         *err = QStringLiteral("no calendar card / CalView button");
+         return false;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"dash_preset_menu", "QMenu", "DashFocusPreset button click",
+       [this, defer](QString *err) {
+         if (!m_dashboardPage) {
+           *err = QStringLiteral("no dashboard page");
+           return false;
+         }
+         for (DashWidget *w : m_dashboardPage->findChildren<DashWidget *>()) {
+           if (auto *b = w->findChild<QPushButton *>(
+                   QStringLiteral("DashFocusPreset"))) {
+             defer([b]() { b->click(); });
+             return true;
+           }
+         }
+         *err = QStringLiteral("no focus preset link");
+         return false;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"dash_greeting_menu", "BlopInWindowMenu",
+       "intro edit button (edit mode)",
+       [this, findBtn](QString *err) {
+         if (!m_dashboardPage) {
+           *err = QStringLiteral("no dashboard page");
+           return false;
+         }
+         m_dashboardPage->setEditMode(true);
+         for (QPushButton *b :
+              m_dashboardPage->findChildren<QPushButton *>()) {
+           if (b->isVisible() &&
+               (b->text().contains(QLatin1String("anpassen")) ||
+                b->text().contains(QLatin1String("Edit text")))) {
+             b->click();
+             return true;
+           }
+         }
+         *err = QStringLiteral("no greeting edit button");
+         return false;
+       },
+       [this, &closePopups]() {
+         closePopups();
+         if (m_dashboardPage)
+           m_dashboardPage->setEditMode(false);
+       },
+       {}});
+  shellEntries.append(
+      {"cal_mode_menu", "BlopInWindowMenu", "CalendarDayView::showModeMenu",
+       [this](QString *err) {
+         auto *dv = m_dashboardPage
+                        ? m_dashboardPage->findChild<CalendarDayView *>()
+                        : nullptr;
+         if (!dv) {
+           *err = QStringLiteral("no CalendarDayView on dashboard");
+           return false;
+         }
+         dv->debugShowModeMenu();
+         return true;
+       },
+       nullptr, {}});
+  shellEntries.append({"cal_event_menu", "BlopInWindowMenu",
+                       "CalendarDayView::showEventMenu", nullptr, nullptr,
+                       QStringLiteral("needs a calendar event on the shown "
+                                      "day — no user events must be touched")});
+  shellEntries.append(
+      {"dash_cal_max", "BlopModal", "DashboardPage::showCalendarMaximized",
+       [this](QString *err) {
+         if (!m_dashboardPage) {
+           *err = QStringLiteral("no dashboard page");
+           return false;
+         }
+         m_dashboardPage->showCalendarMaximized();
+         return true;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"done_todos", "DoneTodosOverlay", "DoneTodosOverlay::open(anchor)",
+       [this](QString *err) {
+         if (!m_dashboardPage) {
+           *err = QStringLiteral("no dashboard page");
+           return false;
+         }
+         QWidget *anchor = m_dashboardPage->findChild<QWidget *>(
+             QStringLiteral("DashDoneLink"));
+         if (!anchor) {
+           for (QWidget *w : m_dashboardPage->findChildren<QLabel *>())
+             if (w->objectName().contains(QLatin1String("Done"))) {
+               anchor = w;
+               break;
+             }
+         }
+         if (!anchor) {
+           *err = QStringLiteral("no DashDoneLink anchor");
+           return false;
+         }
+         DoneTodosOverlay::open(anchor);
+         return true;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"mode_menu", "QMenu", "MainWindow::openModeMenuAtButton",
+       [this, defer](QString *) {
+         defer([this]() { openModeMenuAtButton(); });
+         return true;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"bookmark_overflow", "QMenu",
+       "MainWindow::openWebBookmarkOverflowMenuFromWidget",
+       [this, defer](QString *err) {
+         QWidget *anchor = m_libraryIconRail ? static_cast<QWidget *>(m_libraryIconRail)
+                                             : static_cast<QWidget *>(this);
+         defer([this, anchor]() {
+           openWebBookmarkOverflowMenuFromWidget(anchor);
+         });
+         (void)err;
+         return true;
+       },
+       nullptr, {}});
+
+  // ------------------------------------------------------------------
+  // Bibliothek
+  // ------------------------------------------------------------------
+  QVector<Entry> libraryEntries;
+  libraryEntries.append(
+      {"lib_sort_menu", "BlopInWindowMenu", "LibraryOrgBar sort button",
+       [this, defer](QString *err) {
+         if (!m_libraryOrgBar) {
+           *err = QStringLiteral("no org bar");
+           return false;
+         }
+         auto *b = m_libraryOrgBar->findChild<QPushButton *>(
+             QStringLiteral("libraryOrgSort"));
+         if (!b) {
+           *err = QStringLiteral("no sort button");
+           return false;
+         }
+         defer([b]() { b->click(); });
+         return true;
+       },
+       nullptr, {}});
+  libraryEntries.append(
+      {"lib_card_ctx", "BlopInWindowMenu",
+       "context event on library card",
+       [this, postCtx](QString *err) {
+         if (!m_fileListView) {
+           *err = QStringLiteral("no file list view");
+           return false;
+         }
+         const QModelIndex idx =
+             m_fileListView->indexAt(QPoint(80, 80));
+         QPoint pos(80, 80);
+         if (idx.isValid())
+           pos = m_fileListView->visualRect(idx).center();
+         postCtx(m_fileListView->viewport(), pos);
+         return true;
+       },
+       nullptr, {}});
+  libraryEntries.append(
+      {"lib_size_menu", "BlopInWindowMenu", "MainWindow::showLibrarySizeMenu",
+       [this](QString *err) {
+         if (!m_fileListView) {
+           *err = QStringLiteral("no file list view");
+           return false;
+         }
+         showLibrarySizeMenu(m_fileListView->viewport()->mapToGlobal(
+             QPoint(m_fileListView->viewport()->width() / 2, 60)));
+         return true;
+       },
+       nullptr, {}});
+  libraryEntries.append(
+      {"lib_detail_panel", "LibraryDetailPanel",
+       "setPath + setCollapsed(false)",
+       [this](QString *err) {
+         if (!m_libraryDetail) {
+           *err = QStringLiteral("no detail panel");
+           return false;
+         }
+         const QStringList recent = LibraryOrgStore::recentPaths(1);
+         if (!recent.isEmpty())
+           m_libraryDetail->setPath(recent.first());
+         else
+           m_libraryDetail->setPath(QStringLiteral("preview.note"));
+         m_libraryDetail->setCollapsed(false);
+         return true;
+       },
+       [this]() {
+         if (m_libraryDetail)
+           m_libraryDetail->setCollapsed(true);
+       },
+       {}});
+  libraryEntries.append(
+      {"lib_tags_ctx", "BlopInWindowMenu",
+       "context event on a tag item",
+       [this, postCtx](QString *err) {
+         if (!m_libraryTagsPanel) {
+           *err = QStringLiteral("no tags panel");
+           return false;
+         }
+         // Suche ein Tag-Item-Widget im Panel.
+         for (QWidget *w : m_libraryTagsPanel->findChildren<QWidget *>()) {
+           if (w->isVisible() && w->height() < 60 && w->width() > 40 &&
+               w->parentWidget() != m_libraryTagsPanel) {
+             postCtx(w, w->rect().center());
+             return true;
+           }
+         }
+         *err = QStringLiteral("no tag items (no user tags)");
+         return false;
+       },
+       nullptr, {}});
+
+  // ------------------------------------------------------------------
+  // Settings-Seiten (eingebetteter Shell-Dialog, jede Sektion)
+  // ------------------------------------------------------------------
+  QVector<Entry> settingsEntries;
+  {
+    openSettingsShell();
+    wait(500);
+    const QStringList titles =
+        m_settingsShellDlg ? m_settingsShellDlg->sectionTitles()
+                           : QStringList();
+    for (int i = 0; i < titles.size(); ++i) {
+      const QString slug =
+          QStringLiteral("settings_%1_%2")
+              .arg(i, 2, 10, QLatin1Char('0'))
+              .arg(QString(titles[i])
+                       .replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9]+")),
+                                QStringLiteral("_"))
+                       .toLower());
+      // Konto-/Anmelde-Sektion: User-Request — kein Auth-Pfad in der Gallery.
+      if (titles[i].contains(QLatin1String("konto"), Qt::CaseInsensitive) ||
+          titles[i].contains(QLatin1String("account"),
+                             Qt::CaseInsensitive) ||
+          titles[i].contains(QLatin1String("anmeld"), Qt::CaseInsensitive)) {
+        settingsEntries.append(
+            {slug, "SettingsDialog", "openSettingsShell + setSectionIndex",
+             nullptr, nullptr,
+             QStringLiteral("SKIPPED (user request: intro/login)")});
+        continue;
+      }
+      settingsEntries.append(
+          {slug, "SettingsDialog", "openSettingsShell + setSectionIndex",
+           [this, i](QString *) {
+             openSettingsShell();
+             if (m_settingsShellDlg)
+               m_settingsShellDlg->setSectionIndex(i);
+             return true;
+           },
+           nullptr, {}});
+    }
+    settingsEntries.append(
+        {"settings_profile_ctx", "BlopInWindowMenu",
+         "context event on profile list",
+         [this, postCtx](QString *err) {
+           openSettingsShell();
+           if (m_settingsShellDlg) {
+             const QStringList t = m_settingsShellDlg->sectionTitles();
+             for (int i = 0; i < t.size(); ++i) {
+               if (t[i].contains(QLatin1String("rofil"))) {
+                 m_settingsShellDlg->setSectionIndex(i);
+                 break;
+               }
+             }
+           }
+           if (m_settingsShellDlg) {
+             for (QListWidget *lw :
+                  m_settingsShellDlg->findChildren<QListWidget *>()) {
+               if (lw->isVisible() && lw->count() > 0) {
+                 postCtx(lw->viewport(), QPoint(40, 20));
+                 return true;
+               }
+             }
+           }
+           *err = QStringLiteral("no profile list widget");
+           return false;
+         },
+         nullptr, {}});
+  }
+
+  // ------------------------------------------------------------------
+  // Dialoge (modal, via execBlocking/exec — deferred aufrufen, waehrend
+  // des Nested-Loop greifen, ueber BlopModal/reject schliessen)
+  // ------------------------------------------------------------------
+  QVector<Entry> dialogEntries;
+  dialogEntries.append(
+      {"dlg_newnote", "NewNoteDialog",
+       "NewNoteDialog + BlopModal::execBlocking (Float, 520dp)",
+       [this, defer](QString *) {
+         defer([this]() {
+           NewNoteDialog dlg(this);
+           BlopModal::execBlocking(this, &dlg, BlopModal::Mode::Float,
+                                   UiScale::dp(520));
+         });
+         return true;
+       },
+       nullptr, {}});
+  dialogEntries.append(
+      {"dlg_help", "HelpDialog", "MainWindow::showHelp (execBlocking Card)",
+       [this, defer](QString *) {
+         defer([this]() { showHelp(); });
+         return true;
+       },
+       nullptr, {}});
+  dialogEntries.append(
+      {"dlg_profile_editor", "ProfileEditorDialog",
+       "ProfileEditorDialog + execBlocking",
+       [this, defer](QString *) {
+         defer([this]() {
+           UiProfile p;
+           ProfileEditorDialog editor(p, this);
+           BlopModal::execBlocking(this, &editor);
+         });
+         return true;
+       },
+       nullptr, {}});
+  // User-Request 2026-12-16: Intro/Login komplett ueberspringen —
+  // OnboardingWizard + jegliche Auth-/Account-Schritte werden nicht geoeffnet
+  // (kein Wizard, kein Sign-in, kein ui/onboardingDone-Write).
+  dialogEntries.append({"dlg_onboarding", "OnboardingWizard",
+                        "showOnboardingWizard", nullptr, nullptr,
+                        QStringLiteral("SKIPPED (user request: "
+                                       "intro/login)")});
+  dialogEntries.append(
+      {"dlg_confirm", "BlopDialogs", "BlopDialogs::confirm",
+       [this, defer](QString *) {
+         defer([this]() {
+           BlopDialogs::confirm(this, QStringLiteral("Eintrag löschen"),
+                                QStringLiteral("Soll der Eintrag wirklich "
+                                               "gelöscht werden?"),
+                                QStringLiteral("Löschen"),
+                                QStringLiteral("Abbrechen"));
+         });
+         return true;
+       },
+       nullptr, {}});
+  dialogEntries.append(
+      {"dlg_prompt_text", "BlopDialogs", "BlopDialogs::promptText",
+       [this, defer](QString *) {
+         defer([this]() {
+           BlopDialogs::promptText(this, QStringLiteral("Umbenennen"),
+                                   QStringLiteral("Neuer Name:"),
+                                   QStringLiteral("Beispiel"));
+         });
+         return true;
+       },
+       nullptr, {}});
+  dialogEntries.append(
+      {"dlg_prompt_choice", "BlopDialogs", "BlopDialogs::promptChoice",
+       [this, defer](QString *) {
+         defer([this]() {
+           BlopDialogs::promptChoice(this, QStringLiteral("Layout wählen"),
+                                     QStringLiteral("Ansicht:"),
+                                     {QStringLiteral("Kacheln"),
+                                      QStringLiteral("Liste"),
+                                      QStringLiteral("Kompakt")},
+                                     0);
+         });
+         return true;
+       },
+       nullptr, {}});
+  dialogEntries.append(
+      {"dlg_prompt_int", "BlopDialogs", "BlopDialogs::promptInt",
+       [this, defer](QString *) {
+         defer([this]() {
+           BlopDialogs::promptInt(this, QStringLiteral("Anzahl"),
+                                  QStringLiteral("Wert:"), 4, 1, 12, nullptr);
+         });
+         return true;
+       },
+       nullptr, {}});
+  dialogEntries.append(
+      {"dlg_notify", "BlopDialogs", "BlopDialogs::notify",
+       [this, defer](QString *) {
+         defer([this]() {
+           BlopDialogs::notify(this, QStringLiteral("Exportiert"),
+                               QStringLiteral("Die Datei wurde gespeichert."));
+         });
+         return true;
+       },
+       nullptr, {}});
+  {
+    auto sess = std::make_shared<BlopDialogs::ProgressSession>();
+    dialogEntries.append(
+        {"dlg_progress", "BlopDialogs", "BlopDialogs::presentProgress",
+         [this, sess](QString *) {
+           *sess = BlopDialogs::presentProgress(
+               this, QStringLiteral("Importiere PDF"),
+               QStringLiteral("Seiten werden übernommen …"));
+           if (sess->isOpen() && sess->bar)
+             sess->setValue(40);
+           return sess->isOpen();
+         },
+         [sess]() { sess->close(); },
+         {}});
+  }
+  dialogEntries.append(
+      {"dlg_event_editor", "CalendarEventEditor",
+       "CalendarEventEditor::promptNew",
+       [this, defer](QString *) {
+         defer([this]() {
+           CalendarEvent draft;
+           CalendarEventEditor::promptNew(
+               this, QDateTime::currentDateTime(), &draft);
+         });
+         return true;
+       },
+       nullptr, {}});
+
+  // ------------------------------------------------------------------
+  // Note-Editor — Eintraege laufen nach Oeffnen der Wegwerf-Notiz.
+  // ------------------------------------------------------------------
+  QVector<Entry> noteEntries;
+  auto needView = [this](QString *err) -> MultiPageNoteView * {
+    MultiPageNoteView *v = currentNoteView();
+    if (!v)
+      *err = QStringLiteral("no note view");
+    return v;
+  };
+  noteEntries.append(
+      {"overlay_options", "Seite & Notiz", "showPageSettingsTab(0)",
+       [this](QString *) {
+         showPageSettingsTab(0);
+         return true;
+       },
+       [this]() { setPageSettingsOverlayVisible(false); }, {}});
+  noteEntries.append(
+      {"overlay_tools", "Seite & Notiz", "showPageSettingsTab(1)",
+       [this](QString *) {
+         showPageSettingsTab(1);
+         return true;
+       },
+       [this]() { setPageSettingsOverlayVisible(false); }, {}});
+  noteEntries.append(
+      {"overlay_tags", "Seite & Notiz", "showPageSettingsTab(2)",
+       [this](QString *) {
+         showPageSettingsTab(2);
+         return true;
+       },
+       [this]() { setPageSettingsOverlayVisible(false); }, {}});
+  noteEntries.append(
+      {"pen_studio", "PenStudioPopover", "PenStudioPopover::present",
+       [this, centerGlobal](QString *err) {
+         if (!m_penStudio) {
+           *err = QStringLiteral("no pen studio");
+           return false;
+         }
+         m_penStudio->present(centerGlobal(), false);
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"shapes_catalog", "ShapesCatalogPopover",
+       "NoteFloatToolbar::showShapesPopover",
+       [this, centerGlobal](QString *err) {
+         auto *ft = m_editorCenterWidget
+                        ? m_editorCenterWidget->findChild<NoteFloatToolbar *>()
+                        : nullptr;
+         if (!ft) {
+           *err = QStringLiteral("no float toolbar");
+           return false;
+         }
+         ft->debugShowShapesPopover(centerGlobal());
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"measure_popover", "QFrame popup",
+       "NoteFloatToolbar::showMeasurePopover",
+       [this, centerGlobal](QString *err) {
+         auto *ft = m_editorCenterWidget
+                        ? m_editorCenterWidget->findChild<NoteFloatToolbar *>()
+                        : nullptr;
+         if (!ft) {
+           *err = QStringLiteral("no float toolbar");
+           return false;
+         }
+         ft->debugShowMeasurePopover(centerGlobal());
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"note_settings_pen", "NoteSettingsPopup",
+       "NoteSettingsPopup::openFor(Pen)",
+       [this, centerGlobal](QString *err) {
+         auto *pop = m_noteToolbars
+                         ? qobject_cast<NoteSettingsPopup *>(
+                               m_noteToolbars->settingsPopup())
+                         : nullptr;
+         if (!pop) {
+           *err = QStringLiteral("no settings popup");
+           return false;
+         }
+         pop->openFor(ToolMode::Pen, centerGlobal());
+         return true;
+       },
+       [this]() {
+         if (auto *pop = qobject_cast<NoteSettingsPopup *>(
+                 m_noteToolbars->settingsPopup()))
+           pop->closePopup();
+       },
+       {}});
+  noteEntries.append(
+      {"note_settings_eraser", "NoteSettingsPopup",
+       "NoteSettingsPopup::openFor(Eraser)",
+       [this, centerGlobal](QString *err) {
+         auto *pop = m_noteToolbars
+                         ? qobject_cast<NoteSettingsPopup *>(
+                               m_noteToolbars->settingsPopup())
+                         : nullptr;
+         if (!pop) {
+           *err = QStringLiteral("no settings popup");
+           return false;
+         }
+         pop->openFor(ToolMode::Eraser, centerGlobal());
+         return true;
+       },
+       [this]() {
+         if (auto *pop = qobject_cast<NoteSettingsPopup *>(
+                 m_noteToolbars->settingsPopup()))
+           pop->closePopup();
+       },
+       {}});
+  noteEntries.append(
+      {"tool_menu_popup", "NoteToolMenuPopup",
+       "NoteToolMenuPopup::openFor",
+       [this, centerGlobal](QString *err) {
+         auto *pop = m_noteToolbars
+                         ? qobject_cast<NoteToolMenuPopup *>(
+                               m_noteToolbars->toolMenuPopup())
+                         : nullptr;
+         if (!pop) {
+           *err = QStringLiteral("no tool menu popup");
+           return false;
+         }
+         pop->openFor(centerGlobal());
+         return true;
+       },
+       [this]() {
+         if (auto *pop = qobject_cast<NoteToolMenuPopup *>(
+                 m_noteToolbars->toolMenuPopup()))
+           pop->closePopup();
+       },
+       {}});
+  noteEntries.append(
+      {"tool_properties", "ToolPropertiesPanel",
+       "setToolPropertiesVisible(true)",
+       [this](QString *err) {
+         if (!m_toolPropertiesPanel) {
+           *err = QStringLiteral("no properties panel");
+           return false;
+         }
+         setToolPropertiesVisible(true);
+         m_toolPropertiesPanel->setVisibleForTool(ToolMode::Pen);
+         return true;
+       },
+       [this]() { setToolPropertiesVisible(false); }, {}});
+  noteEntries.append(
+      {"all_pages", "AllPagesOverlay", "AllPagesOverlay::present",
+       [this, needView](QString *err) {
+         if (!m_allPagesOverlay) {
+           *err = QStringLiteral("no overlay");
+           return false;
+         }
+         if (!needView(err))
+           return false;
+         m_allPagesOverlay->setNoteView(currentNoteView());
+         m_allPagesOverlay->present();
+         return true;
+       },
+       [this]() {
+         if (m_allPagesOverlay)
+           m_allPagesOverlay->hide();
+       },
+       {}});
+  noteEntries.append(
+      {"lasso_menu", "NoteSelectionMenu",
+       "pen stroke + lasso loop on disposable note",
+       [this, drawStroke, lassoSelect](QString *err) {
+         auto *v = currentNoteView();
+         if (!v) {
+           *err = QStringLiteral("no note view");
+           return false;
+         }
+         const QPointF c = drawStroke(v);
+         lassoSelect(v, c);
+         for (QWidget *w : QApplication::topLevelWidgets())
+           if (w->isVisible() && (w->windowFlags() & Qt::Popup))
+             return true;
+         *err = QStringLiteral("no selection menu after lasso");
+         return false;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"transform_overlay", "TransformOverlay",
+       "MultiPageNoteView::startTransformSession",
+       [this, drawStroke, lassoSelect](QString *err) {
+         auto *v = currentNoteView();
+         if (!v) {
+           *err = QStringLiteral("no note view");
+           return false;
+         }
+         if (v->scene()->selectedItems().isEmpty()) {
+           const QPointF c = drawStroke(v);
+           lassoSelect(v, c);
+         }
+         if (v->scene()->selectedItems().isEmpty()) {
+           *err = QStringLiteral("no selection for transform");
+           return false;
+         }
+         v->startTransformSession();
+         return true;
+       },
+       [this, &closePopups]() {
+         if (auto *v = currentNoteView()) {
+           v->applyTransform();
+         }
+         closePopups();
+       },
+       {}});
+  noteEntries.append(
+      {"crop_menu", "CropMenu", "MultiPageNoteView::startCropSession",
+       [this](QString *err) {
+         auto *v = currentNoteView();
+         if (!v) {
+           *err = QStringLiteral("no note view");
+           return false;
+         }
+         v->startCropSession();
+         return true;
+       },
+       [this]() {
+         if (auto *v = currentNoteView())
+           v->cancelCrop();
+       },
+       {}});
+  {
+    auto gi = std::make_shared<GraphCanvasItem *>(nullptr);
+    noteEntries.append(
+        {"graph_quick", "GraphQuickActionPopup",
+         "debugAddGraphForOverlays (Graph + Funktion)",
+         [this, gi](QString *err) {
+           auto *v = currentNoteView();
+           if (!v) {
+             *err = QStringLiteral("no note view");
+             return false;
+           }
+           *gi = v->debugAddGraphForOverlays();
+           if (!*gi) {
+             *err = QStringLiteral("graph creation failed");
+             return false;
+           }
+           return true;
+         },
+         [this, &closePopups]() {
+           if (auto *v = currentNoteView()) {
+             if (auto *pop = v->findChild<GraphQuickActionPopup *>())
+               pop->hide();
+             v->scene()->clearSelection();
+           }
+           closePopups();
+         },
+         {}});
+    noteEntries.append(
+        {"graph_axis_settings", "GraphAxisSettingsDialog",
+         "GraphAxisSettingsDialog + execBlocking",
+         [this, defer, gi](QString *err) {
+           GraphCanvasItem *item = *gi;
+           if (!item || item->scene() == nullptr) {
+             *err = QStringLiteral("no graph item (needs graph_quick first)");
+             return false;
+           }
+           defer([this, item]() {
+             GraphAxisSettingsDialog dlg(item, this);
+             BlopModal::execBlocking(this, &dlg);
+           });
+           return true;
+         },
+         nullptr, {}});
+  }
+  noteEntries.append(
+      {"bloom_menu", "BloomMenu", "BloomMenu::popup",
+       [this](QString *) {
+         QVector<BloomItem> items;
+         for (const auto &spec : std::initializer_list<
+                                  std::pair<const char *, ToolMode>>{
+                  {"pen", ToolMode::Pen},
+                  {"highlighter", ToolMode::Highlighter},
+                  {"eraser", ToolMode::Eraser},
+                  {"lasso", ToolMode::Lasso},
+                  {"text", ToolMode::Text},
+                  {"sticky-note", ToolMode::StickyNote}}) {
+           BloomItem it;
+           it.icon = QString::fromLatin1(spec.first);
+           it.mode = spec.second;
+           items.append(it);
+         }
+         BloomMenu::popup(this, rect().center(), items, ToolMode::Pen,
+                          NoteChrome::accent());
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"tool_picker", "ToolPickerOverlay", "ToolPickerOverlay::present",
+       [this](QString *err) {
+         QWidget *host =
+             m_editorCenterWidget ? static_cast<QWidget *>(m_editorCenterWidget)
+                                  : static_cast<QWidget *>(this);
+         ToolPickerOverlay::present(host, NoteChrome::accent(),
+                                    QSet<ToolMode>(),
+                                    [](ToolMode) {});
+         (void)err;
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"radial_fab", "RadialToolbarFab", "setExpanded(true)",
+       [this](QString *err) {
+         if (!m_radialFab || !m_radialFab->isVisible()) {
+           *err = QStringLiteral("fab not visible in this chrome mode");
+           return false;
+         }
+         m_radialFab->setExpanded(true);
+         return true;
+       },
+       [this]() {
+         if (m_radialFab)
+           m_radialFab->setExpanded(false);
+       },
+       {}});
+  noteEntries.append(
+      {"radial_rings", "NoteRadiantToolbar rings", "second click on tile",
+       nullptr, nullptr,
+       QStringLiteral("rings need radiant toolbar style; not switched in "
+                      "hook")});
+  noteEntries.append(
+      {"editor_overflow", "BlopInWindowMenu",
+       "MainWindow::onEditorNoteOverflowMenu", nullptr, nullptr,
+       QStringLiteral("overflow menu is NoteEditor/CanvasView-only; the "
+                      "snapshot note uses MultiPageNoteView")});
+  noteEntries.append(
+      {"note_chrome_edge", "QMenu", "MainWindow::showNoteChromeEdgeMenu",
+       [this, defer](QString *err) {
+         if (!m_btnEditorNoteOverflow) {
+           *err = QStringLiteral("no overflow button");
+           return false;
+         }
+         defer([this]() {
+           showNoteChromeEdgeMenu(mapToGlobal(
+               QPoint(width() / 2, UiScale::dp(60))));
+         });
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"note_bookmarks_menu", "BlopInWindowMenu",
+       "MainWindow::showNoteBookmarksMenu",
+       [this, needView](QString *err) {
+         if (!needView(err))
+           return false;
+         showNoteBookmarksMenu();
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"note_history_menu", "BlopInWindowMenu",
+       "MainWindow::showNoteHistoryMenu",
+       [this, needView](QString *err) {
+         if (!needView(err))
+           return false;
+         showNoteHistoryMenu();
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"note_export_menu", "QMenu",
+       "MainWindow::showNoteExportMenu",
+       [this, needView, defer](QString *err) {
+         if (!needView(err))
+           return false;
+         // showOverflowMenuFromAnchor endet in menu->exec() — darf nicht
+         // direkt im Opener laufen, sonst haengt der Loop; defer + die
+         // Shot/Close-Timer feuern im exec-Loop.
+         defer([this]() { showNoteExportMenu(m_btnEditorNoteOverflow); });
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"thumb_ctx", "BlopInWindowMenu",
+       "context event on page thumbnail item",
+       [this, postCtx](QString *err) {
+         if (!m_pageThumbnailSidebar) {
+           *err = QStringLiteral("no thumbnail sidebar");
+           return false;
+         }
+         for (QAbstractItemView *lv :
+              m_pageThumbnailSidebar->findChildren<QAbstractItemView *>()) {
+           if (lv->model() && lv->model()->rowCount() > 0) {
+             const QModelIndex idx = lv->model()->index(0, 0);
+             postCtx(lv->viewport(), lv->visualRect(idx).center());
+             return true;
+           }
+         }
+         *err = QStringLiteral("no populated thumbnail list");
+         return false;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"bm_rail_ctx", "BlopInWindowMenu",
+       "context event on PageBookmarkRail",
+       [this, postCtx](QString *err) {
+         if (!m_pageBookmarkRail) {
+           *err = QStringLiteral("no bookmark rail");
+           return false;
+         }
+         postCtx(m_pageBookmarkRail,
+                 m_pageBookmarkRail->rect().center());
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"bottom_more_menu", "BlopInWindowMenu",
+       "MultiPageNoteView::showBottomMoreMenu",
+       [this, findBtn](QString *err) {
+         auto *v = currentNoteView();
+         if (!v) {
+           *err = QStringLiteral("no note view");
+           return false;
+         }
+         auto *b = findBtn(v, QStringLiteral("Mehr"));
+         if (!b) {
+           *err = QStringLiteral("no Mehr button (pages bar)");
+           return false;
+         }
+         v->debugShowBottomMoreMenu();
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"import_menu", "BlopInWindowMenu",
+       "pages bar Importieren button",
+       [this, findBtn](QString *err) {
+         auto *v = currentNoteView();
+         if (!v) {
+           *err = QStringLiteral("no note view");
+           return false;
+         }
+         auto *b = findBtn(v, QStringLiteral("Importieren"));
+         if (!b) {
+           *err = QStringLiteral("no Importieren button");
+           return false;
+         }
+         b->click();
+         return true;
+       },
+       nullptr, {}});
+
+  // ---------- ModernToolbar (Top-Rail) ----------
+  auto topTb = [this]() -> ModernToolbar * {
+    return m_editorCenterWidget
+               ? m_editorCenterWidget->findChild<ModernToolbar *>()
+               : nullptr;
+  };
+  noteEntries.append(
+      {"tb_btn_ctx", "BlopInWindowMenu",
+       "context event on a toolbar button",
+       [this, topTb, postCtx](QString *err) {
+         ModernToolbar *tb = topTb();
+         if (!tb || !tb->isVisible()) {
+           *err = QStringLiteral("no ModernToolbar");
+           return false;
+         }
+         const auto btns = tb->findChildren<ToolbarBtn *>();
+         if (btns.isEmpty()) {
+           *err = QStringLiteral("no toolbar buttons");
+           return false;
+         }
+         postCtx(btns.first(), btns.first()->rect().center());
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"tb_rail_dock", "QMenu",
+       "ModernToolbar::showRailDockEdgeMenu",
+       [this, topTb, defer](QString *err) {
+         ModernToolbar *tb = topTb();
+         if (!tb || !tb->isVisible()) {
+           *err = QStringLiteral("no ModernToolbar");
+           return false;
+         }
+         defer([tb]() { tb->debugShowRailDockMenu(); });
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"tb_tool_flyout", "QMenu",
+       "ModernToolbar::showToolFlyout",
+       [this, topTb, defer](QString *err) {
+         ModernToolbar *tb = topTb();
+         if (!tb || !tb->isVisible()) {
+           *err = QStringLiteral("no ModernToolbar");
+           return false;
+         }
+         defer([tb]() { tb->debugShowFlyoutFor(ToolMode::Highlighter); });
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"tb_markup_library", "Markup library popup",
+       "ModernToolbar::showMarkupLibrary",
+       [this, topTb, defer](QString *err) {
+         ModernToolbar *tb = topTb();
+         if (!tb) {
+           *err = QStringLiteral("no ModernToolbar");
+           return false;
+         }
+         defer([tb]() { tb->showMarkupLibrary(); });
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append({"tb_markup_item_ctx", "QMenu",
+                      "context event on markup item", nullptr, nullptr,
+                      QStringLiteral("needs saved markup items (user data)")});
+  noteEntries.append(
+      {"page_manager", "PageManager", "MainWindow::onTogglePageManager",
+       nullptr, nullptr,
+       QStringLiteral("desktop uses PageBookmarkRail; PageManager toggle "
+                      "branches away before show()")});
+  noteEntries.append({"noteeditor_ctx", "BlopInWindowMenu",
+                      "NoteEditor context menu", nullptr, nullptr,
+                      QStringLiteral("snapshot note is MultiPageNoteView; "
+                                     "NoteEditor not instantiated")});
+  noteEntries.append({"struktur_insert", "BlopInWindowMenu",
+                      "StrukturNoteEditor::showInsertMenuAt", nullptr, nullptr,
+                      QStringLiteral("needs a Struktur note; creation path "
+                                     "would touch note storage")});
+  noteEntries.append({"struktur_block_ctx", "BlopInWindowMenu",
+                      "StrukturNoteEditor block context menu", nullptr, nullptr,
+                      QStringLiteral("needs a Struktur note; creation path "
+                                     "would touch note storage")});
+  noteEntries.append({"wordframe_ctx", "QMenu",
+                      "text frame context menu on canvas", nullptr, nullptr,
+                      QStringLiteral("needs a text frame item on the canvas")});
+  noteEntries.append({"pinned_link_ctx", "QMenu",
+                      "pinned web bookmark link context menu", nullptr, nullptr,
+                      QStringLiteral("no pinned web bookmarks (user data)")});
+  noteEntries.append({"cloud_ctx", "BlopInWindowMenu",
+                      "MainWindow::showCloudContextMenu", nullptr, nullptr,
+                      QStringLiteral("SKIPPED (user request: intro/login) — "
+                                     "cloud notes mode requires login")});
+
+  // ------------------------------------------------------------------
+  // Ablauf: Dark → Light, gleiche Reihenfolge.
+  // ------------------------------------------------------------------
+  // Persistierte Originalwerte merken — am Ende werden sie ohne
+  // setMode() direkt zurueckgeschrieben (siehe Restore-Kommentar).
+  const QString savedModeKey =
+      QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+          .value(QStringLiteral("ui/theme_mode"),
+                 QStringLiteral("dark"))
+          .toString();
+  const bool savedFollow =
+      QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+          .value(QStringLiteral("ui/theme_follow_system"), false)
+          .toBool();
+  lg(QStringLiteral("BLOP_UI_OVERLAYS run start"));
+
+  auto runPhase = [&](const QString &ph) {
+    phase = ph;
+    counter = 0;
+    switchToApp(false);
+    if (m_libraryIconRail)
+      m_libraryIconRail->setActiveId(QStringLiteral("home"));
+    wait(600);
+    runEntries(shellEntries);
+
+    switchToApp(true);
+    if (m_libraryOrgBar)
+      m_libraryOrgBar->setSmartView(LibraryOrgBar::SmartView::All);
+    setLibraryFavoritesMode(false);
+    navigateLibraryToPath(m_rootPath);
+    onBackToOverview();
+    if (m_libraryIconRail)
+      m_libraryIconRail->setActiveId(QStringLiteral("library"));
+    wait(600);
+    runEntries(libraryEntries);
+
+    switchToApp(false);
+    wait(400);
+    runEntries(settingsEntries);
+    if (m_settingsShellActive)
+      closeSettingsShell();
+    wait(300);
+    runEntries(dialogEntries);
+
+    // Wegwerf-Notiz oeffnen (nie Nutzerdaten).
+    Note snapNote;
+    snapNote.ensurePage(1);
+    openLoadedA4Note(QDir(root).filePath(QStringLiteral("_overlay_test.note")),
+                     QStringLiteral("OverlayTest"), std::move(snapNote));
+    MultiPageNoteView *v = nullptr;
+    for (int i = 0; i < 60 && !v; ++i) {
+      wait(250);
+      v = currentNoteView();
+    }
+    wait(1000);
+    if (!v)
+      lg(QStringLiteral("%1 !! note view did not open — %2 note entries fail")
+             .arg(phase)
+             .arg(noteEntries.size()));
+    runEntries(noteEntries);
+    lg(QStringLiteral("%1 — note entries done, closing note").arg(phase));
+    onBackToOverview();
+    wait(900);
+    lg(QStringLiteral("%1 — phase end").arg(phase));
+  };
+
+  // Der Theme-Wechsel mitten im Lauf poliert alle inkl. der bewusst
+  // geleakten Overlay-Widgets neu (stale Effekte/Animationen → Crash).
+  // Deshalb: Phase per Env aufteilen — zwei saubere Prozess-Starts.
+  // BLOP_UI_OVERLAYS_PHASE=dark|light (unset = beide nacheinander).
+  const QString only = phaseOnly;
+  const bool doDark = only.isEmpty() || only == QLatin1String("dark");
+  const bool doLight = only.isEmpty() || only == QLatin1String("light");
+
+  if (doDark) {
+    BlopTheme::instance().setMode(BlopTheme::Mode::Dark);
+    wait(500);
+    lg(QStringLiteral("phase dark begin"));
+    runPhase(QStringLiteral("dark"));
+  }
+  if (doLight) {
+    lg(QStringLiteral("switching theme to light"));
+    BlopTheme::instance().setMode(BlopTheme::Mode::Light);
+    wait(900);
+    lg(QStringLiteral("phase light begin"));
+    runPhase(QStringLiteral("light"));
+  }
+
+  // Theme exakt zurueck — NUR persistent. Ein setMode() wuerde hier
+  // alle geleakten Overlay-Widgets neu polieren (stale Effekte /
+  // laufende Animationen -> Crash, siehe gdb-trace3). Die gespeicherten
+  // Originalwerte direkt schreiben; der Prozess endet ohnehin sofort.
+  {
+    QSettings s(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
+    s.setValue(QStringLiteral("ui/theme_mode"), savedModeKey);
+    s.setValue(QStringLiteral("ui/theme_follow_system"), savedFollow);
+    s.sync();
+  }
+  lg(QStringLiteral("BLOP_UI_OVERLAYS run done"));
+  // Kein normaler quit(): der Abriss der geleakten Widget-Baeume beim
+  // App-Exit kann in Qt-interner Reihenfolge crashen — PNGs + index.log
+  // sind eh schon synchron auf Platte, hart aber sauber beenden.
+  QTimer::singleShot(200, qApp, []() { std::_Exit(0); });
+#endif
+}
+

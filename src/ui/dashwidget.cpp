@@ -1688,6 +1688,11 @@ void DashWidget::showStyleMenu() {
   BlopInWindowMenu::show(this, g, items);
 }
 
+void DashWidget::debugShowCalViewMenu() {
+  if (m_calViewBtn)
+    m_calViewBtn->click();
+}
+
 #ifdef Q_OS_ANDROID
 QWidget *DashWidget::buildToday() {
   auto *body = new QWidget();

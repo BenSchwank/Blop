@@ -29,6 +29,9 @@ public:
   Mode mode() const { return m_mode; }
   void refresh();
 
+  /// Dev-Hook (BLOP_UI_OVERLAYS): Ansicht-Menue direkt oeffnen.
+  void debugShowModeMenu() { showModeMenu(); }
+
 signals:
   void dateChanged(const QDate &date);
 

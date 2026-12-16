@@ -105,6 +105,12 @@ const char *const kSquare[] = {
 const char *const kStickyNote[] = {
     "<path d=\"M21 9a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2z\" />",
     "<path d=\"M15 3v5a1 1 0 0 0 1 1h5\" />", nullptr};
+// lucide "trash" (alias at 1.89.0: trash-2).
+const char *const kTrash[] = {
+    "<path d=\"M10 11v6\" />", "<path d=\"M14 11v6\" />",
+    "<path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\" />",
+    "<path d=\"M3 6h18\" />",
+    "<path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\" />", nullptr};
 const char *const kTriangleRight[] = {
     "<path d=\"M22 18a2 2 0 0 1-2 2H3c-1.1 0-1.3-.6-.4-1.3L20.4 4.3c.9-.7 1.6-.4 1.6.7Z\" />",
     nullptr};
@@ -159,6 +165,11 @@ const char *const kChevronUp[] = {
 const char *const kChevronsLeft[] = {
     "<path d=\"m11 17-5-5 5-5\" />", "<path d=\"m18 17-5-5 5-5\" />",
     nullptr};
+// lucide "circle-question-mark" (aliases at 1.89.0: help-circle, circle-help).
+const char *const kCircleQuestionMark[] = {
+    "<circle cx=\"12\" cy=\"12\" r=\"10\" />",
+    "<path d=\"M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5\" />",
+    "<path d=\"M12 17h.01\" />", nullptr};
 const char *const kClock[] = {
     "<circle cx=\"12\" cy=\"12\" r=\"10\" />", "<path d=\"M12 6v6l4 2\" />",
     nullptr};
@@ -242,6 +253,11 @@ const char *const kPanelTop[] = {
 const char *const kPictureInPicture2[] = {
     "<path d=\"M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4\" />",
     "<rect width=\"10\" height=\"7\" x=\"12\" y=\"13\" rx=\"2\" />", nullptr};
+// lucide "rotate-ccw-clock" (alias at 1.89.0: history).
+const char *const kRotateCcwClock[] = {
+    "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" />",
+    "<path d=\"M3 3v5h5\" />",
+    "<path d=\"M12 7v5l4 2\" />", nullptr};
 const char *const kRows3[] = {
     "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />",
     "<path d=\"M21 9H3\" />", "<path d=\"M21 15H3\" />", nullptr};
@@ -300,6 +316,7 @@ const LucideIcon kIcons[] = {
     {"chevron-up", kChevronUp},
     {"chevrons-left", kChevronsLeft},
     {"circle", kCircle},
+    {"circle-question-mark", kCircleQuestionMark},
     {"clock", kClock},
     {"cloud", kCloud},
     {"ellipsis-vertical", kEllipsisVertical},
@@ -333,6 +350,7 @@ const LucideIcon kIcons[] = {
     {"picture-in-picture-2", kPictureInPicture2},
     {"plus", kPlus},
     {"redo-2", kRedo2},
+    {"rotate-ccw-clock", kRotateCcwClock},
     {"rows-3", kRows3},
     {"ruler", kRuler},
     {"save", kSave},
@@ -346,6 +364,7 @@ const LucideIcon kIcons[] = {
     {"square-pen", kSquarePen},
     {"star", kStar},
     {"sticky-note", kStickyNote},
+    {"trash", kTrash},
     {"triangle-right", kTriangleRight},
     {"type", kType},
     {"undo-2", kUndo2},
@@ -755,6 +774,10 @@ const QHash<QString, QString> &lucideMap() {
       {QStringLiteral("search"), QStringLiteral("search")},
       {QStringLiteral("bell"), QStringLiteral("bell")},
       {QStringLiteral("person"), QStringLiteral("user")},
+      {QStringLiteral("help"), QStringLiteral("circle-question-mark")},
+      {QStringLiteral("trash"), QStringLiteral("trash")},
+      {QStringLiteral("delete"), QStringLiteral("trash")},
+      {QStringLiteral("history"), QStringLiteral("rotate-ccw-clock")},
       {QStringLiteral("sidebar_panel"), QStringLiteral("panel-left")},
       {QStringLiteral("inspector_panel"), QStringLiteral("panel-right")},
       {QStringLiteral("grid_tiles"), QStringLiteral("layout-grid")},
