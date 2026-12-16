@@ -143,6 +143,8 @@ private:
         s.replace(QRegularExpression("\\bSqrt\\b"), "sqrt");
         s.replace(QRegularExpression("\\broot\\s*\\(", QRegularExpression::CaseInsensitiveOption), "sqrt(");
         s.replace(QRegularExpression("\\bpi\\b", QRegularExpression::CaseInsensitiveOption), "pi");
+        // Euler's number as bare "e" (not part of exp/…).
+        s.replace(QRegularExpression("\\be\\b", QRegularExpression::CaseInsensitiveOption), "e");
         s.replace('{', '(');
         s.replace('}', ')');
         s.replace('[', '(');
@@ -164,6 +166,10 @@ private:
             const QString before = s;
             // 2x, 3X -> 2*x
             s.replace(QRegularExpression("(\\d)([xX])"), "\\1*\\2");
+            // 2e, 3pi (word-bound — not 2exp)
+            s.replace(QRegularExpression("(\\d)(e|pi)\\b",
+                                       QRegularExpression::CaseInsensitiveOption),
+                      "\\1*\\2");
             // 2( -> 2*(
             s.replace(QRegularExpression("(\\d)\\("), "\\1*(");
             // )3 -> )*3
@@ -172,8 +178,25 @@ private:
             s.replace(QStringLiteral(")("), QStringLiteral(")*("));
             // )x -> )*x
             s.replace(QRegularExpression("\\)([xX])"), ")*\\1");
+            // )e )pi
+            s.replace(QRegularExpression("\\)(e|pi)\\b",
+                                       QRegularExpression::CaseInsensitiveOption),
+                      ")*\\1");
             // x2 -> x*2 (schueler notation)
             s.replace(QRegularExpression("([xX])(\\d)"), "\\1*\\2");
+            // xe, xpi → x*e, x*pi
+            s.replace(QRegularExpression("([xX])(e|pi)\\b",
+                                       QRegularExpression::CaseInsensitiveOption),
+                      "\\1*\\2");
+            // ex / pix → e*x / pi*x — but never touch "exp(...)"
+            s.replace(QRegularExpression(
+                          "\\be(?=[xX](?:[^a-zA-Z]|$))",
+                          QRegularExpression::CaseInsensitiveOption),
+                      "e*");
+            s.replace(QRegularExpression(
+                          "\\bpi(?=[xX](?:[^a-zA-Z]|$))",
+                          QRegularExpression::CaseInsensitiveOption),
+                      "pi*");
             // 3sin( -> 3*sin(
             s.replace(QRegularExpression(R"((\d)(sin|cos|tan|sqrt|log|exp|abs)\s*\()",
                                        QRegularExpression::CaseInsensitiveOption),
@@ -298,6 +321,12 @@ private:
                 auto n = std::make_unique<Node>();
                 n->type = NodeType::Constant;
                 n->value = M_PI;
+                return n;
+            }
+            if (id == "e") {
+                auto n = std::make_unique<Node>();
+                n->type = NodeType::Constant;
+                n->value = M_E;
                 return n;
             }
             skipWs();
@@ -725,6 +754,8 @@ QString nodeToString(const Node* n) {
     case NodeType::Constant: {
         if (qFuzzyCompare(n->value, M_PI))
             return QStringLiteral("pi");
+        if (std::fabs(n->value - M_E) < 1e-12)
+            return QStringLiteral("e");
         const double r = std::round(n->value);
         if (qFuzzyCompare(n->value, r) && std::fabs(r) <= 9e15)
             return QString::number(static_cast<qint64>(r));

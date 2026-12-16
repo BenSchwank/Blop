@@ -65,6 +65,7 @@ Zusätzlich: Graph-UI (`GraphCanvasItem`, Formelzonen) hängt an Formula/Shape; 
 26. ~~**Graph Erkennung lebendig**~~ ✅ OCR local-first (kein 15s-Hang an totem Localhost); HTTP-Upgrade ≤1.8s; Heuristik abs/frac/x³/trig; EntryBar ↻-Kandidaten; Commit setzt Roots/Extrema für Poly/Trig automatisch
 27. ~~**Graph Place → Stift**~~ ✅ Nach Formel-Platzierung: `activatePlacedGraph` wechselt auf Pen + öffnet EntryBar (kein Multi-Spawn bei weiteren Klicks); EntryBar-Fade darf Session nicht mehr wegklicken; Livesmoke `10c`/`10d` grün
 28. ~~**Graph Recognition Quality**~~ ✅ Local-Heuristik: Soft-Scoring + Ranking (≤6), nur parsebare Kandidaten; EntryBar Chips klickbar + ↻; Livesmoke `10e` ink-inject; Test `mathInk_rankedCandidatesAreParseable`
+29. ~~**Parser e + xe^2**~~ ✅ Freies `e` (Euler), implizite Multiplikation `xe`/`2e`/`ex`; `exp()` unverändert; Slow-Smoke tippt `xe^2`; Test `mathExpr_eulerConstantAndXe2`
 
 
 

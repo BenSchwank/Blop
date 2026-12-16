@@ -3922,11 +3922,11 @@ void MultiPageNoteView::debugSnapshotGraphRootsSlow(const QString &dir) {
     QColor colorInk;
     bool expectRoot;
   };
-  // xe^2 → x*exp(2) (Parser hat kein freies e); Nullstelle bei 0.
+  // xe^2: freies e + implizite Multiplikation → x*e^2; Nullstelle bei 0.
   const QVector<Case> cases = {
       {QStringLiteral("3x^2+1"), QStringLiteral("3*x^2+1"),
        QColor(91, 157, 255), QColor(120, 180, 255), false},
-      {QStringLiteral("xe^2"), QStringLiteral("x*exp(2)"),
+      {QStringLiteral("xe^2"), QStringLiteral("xe^2"),
        QColor(255, 159, 67), QColor(255, 190, 110), true},
       {QStringLiteral("4x^4+2x^2+3"), QStringLiteral("4*x^4+2*x^2+3"),
        QColor(70, 200, 140), QColor(110, 220, 170), false},

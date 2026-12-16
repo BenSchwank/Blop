@@ -507,6 +507,32 @@ private slots:
     svc.abortPending();
   }
 
+  // #29: bare e + xe^2 implicit multiply (Euler), exp() still a function.
+  void mathExpr_eulerConstantAndXe2() {
+    const auto eAlone = MathExpressionParser::parseFunctionExpression(
+        QStringLiteral("e"));
+    QVERIFY(eAlone.ok);
+    QVERIFY(qAbs(eAlone.fn(0.0) - M_E) < 1e-9);
+
+    const auto xe2 = MathExpressionParser::parseFunctionExpression(
+        QStringLiteral("xe^2"));
+    QVERIFY2(xe2.ok, qPrintable(xe2.error));
+    QVERIFY(qAbs(xe2.fn(0.0)) < 1e-9);
+    QVERIFY(qAbs(xe2.fn(1.0) - M_E * M_E) < 1e-9);
+    QVERIFY(xe2.normalizedInput.contains(QLatin1Char('e')));
+
+    const auto exp1 = MathExpressionParser::parseFunctionExpression(
+        QStringLiteral("exp(1)"));
+    QVERIFY(exp1.ok);
+    QVERIFY(qAbs(exp1.fn(0.0) - M_E) < 1e-9);
+
+    // No real roots for 3x^2+1; poly still parses.
+    const auto poly = MathExpressionParser::parseFunctionExpression(
+        QStringLiteral("3x^2+1"));
+    QVERIFY(poly.ok);
+    QVERIFY(poly.fn(0.0) > 0.0);
+  }
+
   // #28: ranking keeps several parseable chips; top expression is in the list.
   void mathInk_rankedCandidatesAreParseable() {
     // Wide wavy stroke → trig-ish family should rank high.
