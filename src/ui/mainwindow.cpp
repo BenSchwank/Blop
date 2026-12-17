@@ -3416,7 +3416,6 @@ void MainWindow::applyThemeRefresh() {
       styleStrukturBackPill();
       applyLibraryNoteFrame(NoteChrome::isDark());
     }
-    refreshEditorThemeToggle();
   }
 #endif
 
@@ -4937,24 +4936,6 @@ void MainWindow::setupTitleBar() {
   navLayout->addWidget(m_btnTitleBarBell);
   navLayout->addSpacing(4);
 #endif
-
-  m_btnEditorThemeToggle = new ModernButton(m_topNavControls);
-  m_btnEditorThemeToggle->setText(QString());
-  m_btnEditorThemeToggle->setToolButtonStyle(Qt::ToolButtonIconOnly);
-  m_btnEditorThemeToggle->setFixedSize(kTitleBarNavH, kTitleBarNavH);
-  m_btnEditorThemeToggle->setIconSize(
-      QSize(kTitleBarNavH - 4, kTitleBarNavH - 4));
-  m_btnEditorThemeToggle->setToolTip(QStringLiteral("Hell / Dunkel"));
-  m_btnEditorThemeToggle->setCursor(Qt::PointingHandCursor);
-  m_btnEditorThemeToggle->setStyleSheet(
-      BlopStyle::quietIconButtonQss(BlopStyle::radiusMdDp()));
-  connect(m_btnEditorThemeToggle, &QAbstractButton::clicked, this, [this]() {
-    NoteChrome::toggleMode();
-    applyThemeRefresh();
-  });
-  m_btnEditorThemeToggle->hide();
-  navLayout->addWidget(m_btnEditorThemeToggle);
-  navLayout->addSpacing(2);
 
   m_btnEditorNoteOverflow = new ModernButton(m_topNavControls);
   m_btnEditorNoteOverflow->setIcon(
@@ -7414,8 +7395,7 @@ void MainWindow::applyProfile(const UiProfile &profile) {
 #ifndef Q_OS_ANDROID
     // Desktop-Titelleiste: ⋯ + Seitenmanager — feste Maße aus setupTitleBar(),
     // nicht durch Profil-„Button-Größe“ überschreiben (war immer wieder winzig).
-    if (btn == m_btnEditorNoteOverflow || btn == m_btnEditorThemeToggle ||
-        btn == m_btnTitleBarPageManager) {
+    if (btn == m_btnEditorNoteOverflow || btn == m_btnTitleBarPageManager) {
       continue;
     }
 #endif
@@ -16447,7 +16427,7 @@ void MainWindow::setupRightSidebar() {
   variantRow->setObjectName(QStringLiteral("pageSettingsStudioVariantRow"));
   auto *variantLay = new QHBoxLayout(variantRow);
   variantLay->setContentsMargins(0, 0, 0, 0);
-  variantLay->setSpacing(UiScale::dp(6));
+  variantLay->setSpacing(UiScale::dp(8));
   auto *bgVariant = new QButtonGroup(this);
   bgVariant->setExclusive(true);
   // Desktop: pick the note toolbar that is actually rendered
@@ -16463,7 +16443,13 @@ void MainWindow::setupRightSidebar() {
     auto *b = new QPushButton(o.second, variantRow);
     b->setCheckable(true);
     b->setCursor(Qt::PointingHandCursor);
-    b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
+    b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
+    QFont segFont = b->font();
+    segFont.setPixelSize(int(13 * UiScale::dp(1)));
+    segFont.setWeight(QFont::DemiBold);
+    b->setMinimumWidth(
+        QFontMetrics(segFont).horizontalAdvance(o.second) +
+        UiScale::dp(28));
     b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     b->setStyleSheet(toolSegQss);
     bgVariant->addButton(b, o.first);
@@ -16517,7 +16503,8 @@ void MainWindow::setupRightSidebar() {
                            QWidget *parent) -> QPair<QPushButton *, QPushButton *> {
     QLabel *lbl = new QLabel(label, parent);
     lbl->setStyleSheet(QStringLiteral(
-        "color: %1; font-size: 11px; background: transparent;")
+        "color: %1; font-size: 12px; background: transparent;"
+        "padding-top: 2px;")
                            .arg(BlopStyle::paperInkMuted().name(
                                QColor::HexRgb)));
     toolsLayout->addWidget(lbl);
@@ -16525,7 +16512,7 @@ void MainWindow::setupRightSidebar() {
     row->setObjectName(QStringLiteral("pageSettingsToggleRow"));
     auto *lay = new QHBoxLayout(row);
     lay->setContentsMargins(0, 0, 0, 0);
-    lay->setSpacing(UiScale::dp(6));
+    lay->setSpacing(UiScale::dp(8));
     auto *bOff = new QPushButton(QStringLiteral("Aus"), row);
     auto *bOn = new QPushButton(QStringLiteral("An"), row);
     auto *bg = new QButtonGroup(row);
@@ -16535,7 +16522,7 @@ void MainWindow::setupRightSidebar() {
     for (QPushButton *b : {bOff, bOn}) {
       b->setCheckable(true);
       b->setCursor(Qt::PointingHandCursor);
-      b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
+      b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
       b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
       b->setStyleSheet(toolSegQss);
       lay->addWidget(b);
@@ -16610,14 +16597,15 @@ void MainWindow::setupRightSidebar() {
     for (const NoteToolSettings::Group &g : groups) {
       QLabel *lbl = new QLabel(g.title, toolsContent);
       lbl->setStyleSheet(QStringLiteral(
-          "color: %1; font-size: 11px; background: transparent;")
+          "color: %1; font-size: 12px; background: transparent;"
+          "padding-top: 2px;")
                              .arg(BlopStyle::paperInkMuted().name(
                                  QColor::HexRgb)));
       toolsLayout->addWidget(lbl);
       auto *row = new QWidget(toolsContent);
       auto *lay = new QHBoxLayout(row);
       lay->setContentsMargins(0, 0, 0, 0);
-      lay->setSpacing(UiScale::dp(6));
+      lay->setSpacing(UiScale::dp(8));
       if (g.kind == NoteToolSettings::Kind::Slider) {
         auto *sl = new QSlider(Qt::Horizontal, row);
         sl->setObjectName(QStringLiteral("toolSlider:%1:%2")
@@ -16645,7 +16633,7 @@ void MainWindow::setupRightSidebar() {
                                .arg(i));
           b->setCheckable(true);
           b->setCursor(Qt::PointingHandCursor);
-          b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
+          b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
           b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
           b->setStyleSheet(toolSegQss);
           b->setChecked(
@@ -16669,7 +16657,7 @@ void MainWindow::setupRightSidebar() {
                                .arg(i));
           b->setCheckable(true);
           b->setCursor(Qt::PointingHandCursor);
-          b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
+          b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
           b->setStyleSheet(toolSegQss);
           if (colorRow) {
             b->setIcon(swatchIcon(g.opts[i].swatch));
@@ -16976,11 +16964,20 @@ void MainWindow::refreshPageSettingsTheme() {
   if (m_sliderToolbarScale) m_sliderToolbarScale->setStyleSheet(sliderQss);
 
   // Werkzeuge-Tab: Toggle-Zeilen (Aus/An) + Werkzeug-Chips + Regler auf
-  // Editor-Tokens (checked = Akzent-Soft + Akzent-Rand, nie Papier-Weiss).
+  // Editor-Tokens. Chips bekommen eine luftigere, modernere Form
+  // (hoeher, runder, mehr Innenabstand) statt der quetschen Default-
+  // Segment-Optik.
   const QString toolChipQss =
       segmentBtnQss + QStringLiteral(
-                          "QPushButton { padding-left: 4px;"
-                          " padding-right: 4px; }");
+                          "QPushButton {"
+                          "  padding: 8px 16px;"
+                          "  border-radius: %1px;"
+                          "  font-size: 13px;"
+                          "  min-height: %2px;"
+                          "}")
+                          .arg(QString::number(UiScale::dp(11)),
+                               QString::number(UiScale::dp(
+                                   BlopStyle::touchTargetMinDp())));
   if (m_pageSettingsTabTools) {
     for (QPushButton *b :
          m_pageSettingsTabTools->findChildren<QPushButton *>()) {
@@ -17765,7 +17762,6 @@ void MainWindow::updateSidebarState() {
     }
     if (m_btnEditorNoteOverflow)
       m_btnEditorNoteOverflow->setVisible(inNotesMode && showNoteOverflow);
-    refreshEditorThemeToggle();
 #ifndef Q_OS_ANDROID
     // Stub bell stays hidden until real notifications exist.
     if (m_btnTitleBarBell)
@@ -18046,12 +18042,12 @@ void MainWindow::setPageSettingsOverlayVisible(bool show) {
     m_pageSettingsModal = BlopModal::present(this, m_pageSettingsCard,
                                              BlopModal::Mode::Card);
     if (m_pageSettingsModal) {
-      const int targetW = qMin(UiScale::dp(720),
-                               qMax(UiScale::dp(660), int(width() * 0.78)));
+      const int targetW = qMin(UiScale::dp(840),
+                               qMax(UiScale::dp(660), int(width() * 0.82)));
       m_pageSettingsCard->setMinimumWidth(UiScale::dp(660));
       m_pageSettingsCard->setMinimumHeight(0);
       m_pageSettingsModal->setPreferredCardWidth(targetW);
-      m_pageSettingsModal->setPreferredCardHeightFrac(0.82);
+      m_pageSettingsModal->setPreferredCardHeightFrac(0.88);
 #else
     m_pageSettingsModal = BlopModal::present(this, m_pageSettingsCard,
                                              BlopModal::Mode::Auto);
@@ -22671,7 +22667,6 @@ void MainWindow::applyNoteChromeTheme() {
   applyLibraryNoteFrame(true);
   positionNoteChrome();
   styleStrukturBackPill();
-  refreshEditorThemeToggle();
 #endif
   styleNoteHeaderChrome();
   refreshTopNavChrome();
@@ -22702,34 +22697,6 @@ void MainWindow::styleStrukturBackPill() {
                      "QPushButton#StrukturBackPill:hover { background: %4; }"
                      "QPushButton#StrukturBackPill:pressed { background: %5; }")
           .arg(bg, fg, border, hover, pressed));
-}
-
-void MainWindow::refreshEditorThemeToggle() {
-  if (!m_btnEditorThemeToggle)
-    return;
-  const bool onDashboard =
-      m_shellStack && m_shellStack->currentIndex() == 0;
-  const bool inEditor =
-      m_rightStack && m_rightStack->currentWidget() == m_editorContainer &&
-      !onDashboard;
-  const bool notesMode =
-      m_modeSelector && m_modeSelector->currentIndex() == 0;
-  const bool hasOpen =
-      m_editorTabs && m_editorTabs->count() > 0 &&
-      m_documentTabBar && m_documentTabBar->noteChromeMode();
-  const bool show =
-      notesMode && inEditor && hasOpen && !m_authNavigationLocked;
-  m_btnEditorThemeToggle->setVisible(show);
-  if (!show)
-    return;
-  const QColor ink = NoteChrome::textSecondary();
-  m_btnEditorThemeToggle->setIcon(
-      createModernIcon(QStringLiteral("palette"), ink));
-  m_btnEditorThemeToggle->setToolTip(
-      NoteChrome::isDark() ? QStringLiteral("Hell")
-                           : QStringLiteral("Dunkel"));
-  m_btnEditorThemeToggle->setStyleSheet(
-      BlopStyle::quietIconButtonQss(BlopStyle::radiusMdDp()));
 }
 
 void MainWindow::refreshTopNavChrome() {

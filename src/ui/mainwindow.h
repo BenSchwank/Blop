@@ -575,7 +575,6 @@ private:
   void showStrukturBackPill(StrukturNoteEditor *source, const QString &notePath);
   void syncStrukturBackPill();
   void styleStrukturBackPill();
-  void refreshEditorThemeToggle();
   void returnToStruktur();
   void applyNoteChromeTheme();
   /// Dark note: icon rail + sidebar header stay the title-bar color; the list well shifts.
@@ -979,8 +978,6 @@ private:
 
   /// A4-Notiz: ⋯-Menü in der Desktop-Titelleiste (kein Floating-Button)
   ModernButton *m_btnEditorNoteOverflow{nullptr};
-  /// Open note: Hell/Dunkel without leaving the editor (sidebar stays Obsidian).
-  ModernButton *m_btnEditorThemeToggle{nullptr};
   ModernButton *m_btnTitleBarBell{nullptr};
   /// A4-Notiz: Seitenmanager (gleiche Rolle wie Android-Topbar-Button)
   ModernButton *m_btnTitleBarPageManager{nullptr};
