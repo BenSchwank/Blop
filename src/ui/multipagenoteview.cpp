@@ -3706,10 +3706,11 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
       savedCfg.insert(int(vm), mgr.configFor(vm));
     int vpass = 0, vfail = 0;
     for (ToolMode vm : vtools) {
+      // Popup zeigt das VOLL-Modell; die Ringe weiterhin nur quickModelFor.
       const NoteToolSettings::Model model =
-          NoteToolSettings::quickModelFor(vm);
+          NoteToolSettings::modelFor(vm);
       if (model.empty) {
-        log(QStringLiteral("18 mode=%1: skipped (empty quick model)")
+        log(QStringLiteral("18 mode=%1: skipped (empty model)")
                 .arg(int(vm)));
         continue;
       }
@@ -3769,22 +3770,60 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
       }
       int clicks = 0;
       if (pp) {
+        const QRegularExpression rx(
+            QStringLiteral(
+                "g=(\\d+)\\((\\w+)\\) kind=(\\w+) opt=(\\d+)\\((.*)\\) "
+                "sel=(\\d+) val=(.*)"));
         for (int c = 0; c < pp->debugChipCount(); ++c) {
           const QString inf = pp->debugChipInfo(c);
           if (inf == QLatin1String("close") || inf == QLatin1String("editor"))
             continue;
+          const QRegularExpressionMatch mch = rx.match(inf);
+          if (!mch.hasMatch())
+            continue;
+          const int g = mch.captured(1).toInt();
+          const QString kind = mch.captured(3);
+          const int o = mch.captured(4).toInt();
+          const int preSel = mch.captured(6).toInt();
           pp->debugClickChip(c);
           wait(120);
           ++clicks;
-          // Erwartung: die Gruppe des Chips zeigt danach auf dessen Option.
-          const QRegularExpression rx(
-              QStringLiteral("g=(\\d+)\\((\\w+)\\) opt=(\\d+)"));
-          const QRegularExpressionMatch mch = rx.match(inf);
-          if (mch.hasMatch()) {
-            const int g = mch.captured(1).toInt();
-            const int o = mch.captured(3).toInt();
+          const ToolConfig cfgAfter = mgr.configFor(vm);
+          if (kind == QLatin1String("toggle")) {
+            // Schalter: Zustand muss umgekippt sein.
+            const int post = NoteToolSettings::optState(model.groups[g], o,
+                                                      cfgAfter);
+            if (post != preSel)
+              ++vpass;
+            else {
+              ++vfail;
+              log(QStringLiteral("18 %1 FAIL toggle %2 blieb bei %3")
+                      .arg(model.title, inf)
+                      .arg(post));
+            }
+          } else if (kind == QLatin1String("slider")) {
+            // Slider: Klick bei 70% der Spur -> erwarteter Wert.
+            const NoteToolSettings::Group &gr = model.groups[g];
+            const double expected =
+                qRound(((gr.minV + (gr.maxV - gr.minV) * 0.7) - gr.minV) /
+                       gr.step) *
+                    gr.step +
+                gr.minV;
+            const double got =
+                NoteToolSettings::valueOf(gr, cfgAfter);
+            if (qAbs(got - expected) <= gr.step)
+              ++vpass;
+            else {
+              ++vfail;
+              log(QStringLiteral("18 %1 FAIL slider %2 -> %3 statt %4")
+                      .arg(model.title, inf)
+                      .arg(got)
+                      .arg(expected));
+            }
+          } else {
+            // Erwartung: die Gruppe des Chips zeigt danach auf dessen Option.
             const int sel = NoteToolSettings::selectedIndex(
-                model.groups[g], mgr.configFor(vm));
+                model.groups[g], cfgAfter);
             if (sel == o)
               ++vpass;
             else {
@@ -3800,6 +3839,9 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
         // Radiant: Einstellungs-Ring-Tiles (ring 1..3) der Reihe nach
         // klicken. Erwartung: die Gruppe des Tiles (grp) zeigt danach auf
         // dessen Option (value) — egal ob sie vorher schon gewaehlt war.
+        // Ringe indexieren in das SCHNELL-Modell (Farbe/Staerke).
+        const NoteToolSettings::Model ringModel =
+            NoteToolSettings::quickModelFor(vm);
         for (int i = 0; i < tb->debugTileCount(); ++i) {
           const QString inf = tb->debugTileInfo(i);
           const QRegularExpression rxr(
@@ -3813,9 +3855,9 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
           wait(140);
           ++clicks;
           bool ok = false;
-          if (grp >= 0 && grp < model.groups.size()) {
+          if (grp >= 0 && grp < ringModel.groups.size()) {
             const int sel = NoteToolSettings::selectedIndex(
-                model.groups[grp], mgr.configFor(vm));
+                ringModel.groups[grp], mgr.configFor(vm));
             ok = (sel == opt);
           }
           if (ok)

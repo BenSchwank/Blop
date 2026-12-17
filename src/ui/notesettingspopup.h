@@ -8,6 +8,8 @@
 #include <QVector>
 #include <QWidget>
 
+class QFont;
+class QFontMetrics;
 class QVariantAnimation;
 
 /// Kontextabhaengiges Schnell-Einstellungen-Panel: zeigt genau die Gruppen des
@@ -52,6 +54,11 @@ private:
   };
   void rebuild();
   int chipAt(const QPointF &pos) const;
+  qreal chipWidth(const NoteToolSettings::Group &g,
+                  const NoteToolSettings::Opt &o,
+                  const QFontMetrics &fm, qreal s) const;
+  double sliderFrac(const Chip &c, const QPointF &pos) const;
+  QString fmElide(const QFont &f, const QString &text, qreal width) const;
 
   ToolMode m_mode{ToolMode::Pen};
   NoteToolSettings::Model m_model;

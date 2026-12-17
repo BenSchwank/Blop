@@ -9,6 +9,7 @@
 #include <QEvent>
 #include <QPainter>
 #include <QPoint>
+#include <QSettings>
 #include <QString>
 #include <QWidget>
 
@@ -59,8 +60,30 @@ inline QColor textPrimary() {
 inline QColor textSecondary() {
   return isDark() ? QColor(0xAB, 0xAB, 0xAB) : QColor(0x52, 0x52, 0x52);
 }
-inline QColor accent() { return QColor(91, 157, 255); }
-inline QColor accentSoft() { return QColor(91, 157, 255, 40); }
+/// Nutzer-Akzent (Seite & Notiz > AKZENT): faerbt das gesamte Editor-Chrome.
+/// Default = Blop-Blau #5B9DFF, persistiert in ui/note_accent.
+inline QColor &accentStorage() {
+  static QColor s_acc = [] {
+    const QColor c(
+        QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+            .value(QStringLiteral("ui/note_accent"))
+            .toString());
+    return c.isValid() ? c : QColor(91, 157, 255);
+  }();
+  return s_acc;
+}
+inline QColor accent() { return accentStorage(); }
+inline QColor accentSoft() {
+  QColor c = accent();
+  c.setAlpha(40);
+  return c;
+}
+inline void setAccent(const QColor &c) {
+  accentStorage() = c.isValid() ? c : QColor(91, 157, 255);
+  QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+      .setValue(QStringLiteral("ui/note_accent"),
+                accentStorage().name(QColor::HexRgb));
+}
 
 /// Satin popup card shared by the note settings popup and the ⋯ tool menu:
 /// soft shadow stack + matte gradient + hairline + top bevel. Colours follow

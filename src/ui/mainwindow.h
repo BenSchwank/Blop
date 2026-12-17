@@ -958,6 +958,7 @@ private:
   QPushButton *m_btnUiTouch{nullptr};
 
   QButtonGroup *m_grpPageStyle{nullptr};
+  QButtonGroup *m_grpPaperColor{nullptr};
   QPushButton *m_btnStyleBlank{nullptr};
   QPushButton *m_btnStyleLined{nullptr};
   QPushButton *m_btnStyleSquared{nullptr};

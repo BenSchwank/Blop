@@ -15802,8 +15802,9 @@ void MainWindow::setupRightSidebar() {
   m_pageSettingsCard->setObjectName(QStringLiteral("PageSettingsCard"));
   m_pageSettingsCard->setProperty("blopOwnsBackground", true);
   m_pageSettingsCard->setProperty("blopForcePaper", true);
-  m_pageSettingsCard->setMinimumWidth(UiScale::dp(520));
-  m_pageSettingsCard->setMinimumHeight(UiScale::dp(420));
+  m_pageSettingsCard->setMinimumWidth(UiScale::dp(660));
+  m_pageSettingsCard->setMaximumWidth(UiScale::dp(920));
+  m_pageSettingsCard->setMinimumHeight(UiScale::dp(520));
   const int radLg = UiScale::dp(BlopStyle::radiusLgDp());
   m_pageSettingsCard->setStyleSheet(
       QStringLiteral("QWidget#PageSettingsCard { background: %1; border: 1px solid %2; "
@@ -15867,7 +15868,7 @@ void MainWindow::setupRightSidebar() {
 
   auto *navRail = new QWidget(body);
   navRail->setObjectName(QStringLiteral("PageSettingsNav"));
-  navRail->setFixedWidth(UiScale::dp(130));
+  navRail->setFixedWidth(UiScale::dp(148));
   navRail->setAttribute(Qt::WA_StyledBackground, true);
   auto *navLay = new QVBoxLayout(navRail);
   navLay->setContentsMargins(UiScale::dp(8), UiScale::dp(8), UiScale::dp(8),
@@ -16013,6 +16014,59 @@ void MainWindow::setupRightSidebar() {
   styleBtnsLayout->addWidget(m_btnStyleDotted);
   optLayout->addWidget(styleBtnsContainer);
 
+  // --- Papierfarbe der aktuellen Seite (A4-Notizen) ---
+  optLayout->addWidget(
+      sectionLabel(QStringLiteral("PAPIERFARBE"), optContent));
+  auto *paperRow = new QWidget(optContent);
+  paperRow->setObjectName(QStringLiteral("pageSettingsPaperRow"));
+  auto *paperLay = new QHBoxLayout(paperRow);
+  paperLay->setContentsMargins(0, 0, 0, 0);
+  paperLay->setSpacing(UiScale::dp(8));
+  m_grpPaperColor = new QButtonGroup(this);
+  m_grpPaperColor->setExclusive(true);
+  const QList<QPair<QString, QColor>> paperTones = {
+      {QStringLiteral("Weiss"), QColor(0xFF, 0xFF, 0xFF)},
+      {QStringLiteral("Creme"), QColor(0xFD, 0xF6, 0xE3)},
+      {QStringLiteral("Sepia"), QColor(0xF4, 0xE8, 0xD0)},
+      {QStringLiteral("Grau"), QColor(0xF1, 0xF5, 0xF9)},
+      {QStringLiteral("Blau"), QColor(0xEA, 0xF2, 0xFB)},
+      {QStringLiteral("Dunkel"), QColor(0x23, 0x26, 0x2B)},
+  };
+  for (int i = 0; i < paperTones.size(); ++i) {
+    auto *b = new QPushButton(paperRow);
+    b->setObjectName(QStringLiteral("paperColor:%1").arg(i));
+    b->setCheckable(true);
+    b->setCursor(Qt::PointingHandCursor);
+    b->setToolTip(paperTones[i].first);
+    b->setFixedSize(UiScale::dp(36), UiScale::dp(36));
+    const QColor c = paperTones[i].second;
+    const int d = UiScale::dp(22);
+    QPixmap pm(d, d);
+    pm.fill(Qt::transparent);
+    QPainter pp(&pm);
+    pp.setRenderHint(QPainter::Antialiasing);
+    pp.setPen(QPen(QColor(0, 0, 0, 60), 1));
+    pp.setBrush(c);
+    pp.drawRoundedRect(QRectF(0.5, 0.5, d - 1, d - 1), 4, 4);
+    pp.end();
+    b->setIcon(QIcon(pm));
+    b->setIconSize(pm.size());
+    m_grpPaperColor->addButton(b, i);
+    paperLay->addWidget(b);
+    connect(b, &QPushButton::clicked, this, [this, i, paperTones]() {
+      if (MultiPageNoteView *nv = currentNoteView()) {
+        const int idx = nv->currentPageIndex();
+        if (nv->note() && idx >= 0 && idx < nv->note()->pages.size()) {
+          nv->applyLayoutToPages({idx},
+                                 nv->note()->pages[idx].backgroundType,
+                                 paperTones[i].second);
+        }
+      }
+    });
+  }
+  paperLay->addStretch();
+  optLayout->addWidget(paperRow);
+
 #ifndef Q_OS_ANDROID
   // --- Seitenleisten-Layout (hide / move) ---
   optLayout->addWidget(
@@ -16094,6 +16148,44 @@ void MainWindow::setupRightSidebar() {
   edgeLay->addWidget(rRight);
   edgeLay->addStretch();
   optLayout->addWidget(edgeRow);
+
+  // HUD-Pille (Undo/Zoom) — Seite waehlbar.
+  auto *lblHud = new QLabel(QStringLiteral("HUD-Position:"), optContent);
+  lblHud->setObjectName(QStringLiteral("pageSettingsHudLabel"));
+  lblHud->setStyleSheet(
+      QStringLiteral("color: %1; font-size: 11px; background: transparent;")
+          .arg(BlopStyle::paperInkMuted().name(QColor::HexRgb)));
+  optLayout->addWidget(lblHud);
+  auto *hudRow = new QWidget(optContent);
+  hudRow->setObjectName(QStringLiteral("pageSettingsHudRow"));
+  auto *hudLay = new QHBoxLayout(hudRow);
+  hudLay->setContentsMargins(0, 0, 0, 0);
+  hudLay->setSpacing(12);
+  auto *rHudLeft = new QRadioButton(QStringLiteral("Links"), hudRow);
+  auto *rHudRight = new QRadioButton(QStringLiteral("Rechts"), hudRow);
+  rHudLeft->setStyleSheet(radioCss);
+  rHudRight->setStyleSheet(radioCss);
+  const bool hudRightNow =
+      QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+          .value(QStringLiteral("ui/zoom_hud_side"),
+                 QStringLiteral("left"))
+          .toString() == QLatin1String("right");
+  rHudLeft->setChecked(!hudRightNow);
+  rHudRight->setChecked(hudRightNow);
+  auto *hudGroup = new QButtonGroup(hudRow);
+  hudGroup->addButton(rHudLeft, 0);
+  hudGroup->addButton(rHudRight, 1);
+  connect(hudGroup, &QButtonGroup::idClicked, this, [this](int id) {
+    QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+        .setValue(QStringLiteral("ui/zoom_hud_side"),
+                  id == 1 ? QStringLiteral("right")
+                          : QStringLiteral("left"));
+    positionNoteChrome();
+  });
+  hudLay->addWidget(rHudLeft);
+  hudLay->addWidget(rHudRight);
+  hudLay->addStretch();
+  optLayout->addWidget(hudRow);
 #endif
 
   QLabel *lblGrid = new QLabel(QStringLiteral("Rasterabstand (px):"), optContent);
@@ -16152,6 +16244,64 @@ void MainWindow::setupRightSidebar() {
   themeLay->addWidget(m_btnColorWhite, 1);
   themeLay->addWidget(m_btnColorDark, 1);
   optLayout->addWidget(themeRow);
+
+  // --- Akzentfarbe des Editors (persoenlich) — faerbt gesamtes Note-Chrome.
+  optLayout->addWidget(
+      sectionLabel(QStringLiteral("AKZENTFARBE"), optContent));
+  auto *accentRow = new QWidget(optContent);
+  accentRow->setObjectName(QStringLiteral("pageSettingsAccentRow"));
+  auto *accentLay = new QHBoxLayout(accentRow);
+  accentLay->setContentsMargins(0, 0, 0, 0);
+  accentLay->setSpacing(UiScale::dp(8));
+  const QList<QPair<QString, QColor>> accentTones = {
+      {QStringLiteral("Blau"), QColor(0x5B, 0x9D, 0xFF)},
+      {QStringLiteral("Tuerkis"), QColor(0x2D, 0xD4, 0xBF)},
+      {QStringLiteral("Gruen"), QColor(0x34, 0xD3, 0x99)},
+      {QStringLiteral("Gelb"), QColor(0xFB, 0xBF, 0x24)},
+      {QStringLiteral("Orange"), QColor(0xFB, 0x92, 0x3C)},
+      {QStringLiteral("Rot"), QColor(0xF8, 0x71, 0x71)},
+      {QStringLiteral("Violett"), QColor(0xA7, 0x8B, 0xFA)},
+      {QStringLiteral("Pink"), QColor(0xF4, 0x72, 0xB6)},
+  };
+  {
+    auto *grpAccent = new QButtonGroup(this);
+    grpAccent->setExclusive(true);
+    const QColor curAccent = NoteChrome::accent();
+    for (int i = 0; i < accentTones.size(); ++i) {
+      auto *b = new QPushButton(accentRow);
+      b->setObjectName(QStringLiteral("accentColor:%1").arg(i));
+      b->setCheckable(true);
+      b->setCursor(Qt::PointingHandCursor);
+      b->setToolTip(accentTones[i].first);
+      b->setFixedSize(UiScale::dp(36), UiScale::dp(36));
+      const QColor c = accentTones[i].second;
+      const int d = UiScale::dp(20);
+      QPixmap pm(d, d);
+      pm.fill(Qt::transparent);
+      QPainter pp(&pm);
+      pp.setRenderHint(QPainter::Antialiasing);
+      pp.setPen(QPen(QColor(0, 0, 0, 50), 1));
+      pp.setBrush(c);
+      pp.drawEllipse(QRectF(0.5, 0.5, d - 1, d - 1));
+      pp.end();
+      b->setIcon(QIcon(pm));
+      b->setIconSize(pm.size());
+      b->setProperty("accentHex", c.name(QColor::HexRgb));
+      b->setChecked(c == curAccent);
+      grpAccent->addButton(b, i);
+      accentLay->addWidget(b);
+      connect(b, &QPushButton::clicked, this, [this, c]() {
+        NoteChrome::setAccent(c);
+        refreshPageSettingsTheme();
+        applyThemeRefresh();
+        positionNoteChrome();
+        if (m_noteToolbars)
+          m_noteToolbars->applyStyle();
+      });
+    }
+    accentLay->addStretch();
+    optLayout->addWidget(accentRow);
+  }
 
   optLayout->addWidget(sectionLabel(QStringLiteral("EINGABE"), optContent));
   m_btnInputPen = new QPushButton(QStringLiteral("Nur Stift\n(1 Finger scrollt)"));
@@ -16314,8 +16464,7 @@ void MainWindow::setupRightSidebar() {
     b->setCheckable(true);
     b->setCursor(Qt::PointingHandCursor);
     b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
-    b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    b->setMinimumWidth(0);
+    b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     b->setStyleSheet(toolSegQss);
     bgVariant->addButton(b, o.first);
     if (o.first == savedVariant)
@@ -16373,6 +16522,7 @@ void MainWindow::setupRightSidebar() {
                                QColor::HexRgb)));
     toolsLayout->addWidget(lbl);
     auto *row = new QWidget(parent);
+    row->setObjectName(QStringLiteral("pageSettingsToggleRow"));
     auto *lay = new QHBoxLayout(row);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(UiScale::dp(6));
@@ -16386,8 +16536,7 @@ void MainWindow::setupRightSidebar() {
       b->setCheckable(true);
       b->setCursor(Qt::PointingHandCursor);
       b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
-      b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-      b->setMinimumWidth(0);
+      b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
       b->setStyleSheet(toolSegQss);
       lay->addWidget(b);
     }
@@ -16423,19 +16572,41 @@ void MainWindow::setupRightSidebar() {
             [this]() { setToolPropertiesVisible(false); });
   }
 
-  // Rest-Einstellungen pro Werkzeug (alles ausser Farbe/Staerke — die
-  // leben im Schnell-Panel der Leisten).
+  // Saemtliche Einstellungs-Gruppen pro Werkzeug (volles Modell):
+  // Farbe = Swatch-Reihe, Staerke/Choice = Segmente, Toggle = Schalter,
+  // Slider = Regler. Gleiche Sprache wie das Schnell-Panel an den Leisten.
   const ToolMode toolModes[] = {ToolMode::Pen,        ToolMode::Pencil,
                                 ToolMode::Highlighter, ToolMode::Eraser,
                                 ToolMode::Lasso,       ToolMode::Text,
-                                ToolMode::StickyNote};
+                                ToolMode::StickyNote,  ToolMode::Image,
+                                ToolMode::Ruler,       ToolMode::Shape};
+  auto swatchIcon = [](const QColor &c) -> QIcon {
+    const int d = UiScale::dp(18);
+    QPixmap pm(d, d);
+    pm.fill(Qt::transparent);
+    QPainter pp(&pm);
+    pp.setRenderHint(QPainter::Antialiasing);
+    if (c.isValid()) {
+      pp.setPen(QPen(QColor(0, 0, 0, 60), 1));
+      pp.setBrush(c);
+      pp.drawEllipse(QRectF(0.5, 0.5, d - 1, d - 1));
+    } else {
+      pp.setPen(QPen(BlopStyle::paperInkMuted(), 1.6));
+      pp.setBrush(Qt::NoBrush);
+      pp.drawEllipse(QRectF(1.5, 1.5, d - 3, d - 3));
+      pp.drawLine(QPointF(4, 4), QPointF(d - 4, d - 4));
+    }
+    pp.end();
+    return QIcon(pm);
+  };
   for (const ToolMode mode : toolModes) {
     const QVector<NoteToolSettings::Group> groups =
-        NoteToolSettings::overlayGroupsFor(mode);
+        NoteToolSettings::modelFor(mode).groups;
     if (groups.isEmpty())
       continue;
     toolsLayout->addWidget(sectionLabel(
         NoteToolSettings::modelFor(mode).title.toUpper(), toolsContent));
+    const ToolConfig modeCfg = ToolManager::instance().configFor(mode);
     for (const NoteToolSettings::Group &g : groups) {
       QLabel *lbl = new QLabel(g.title, toolsContent);
       lbl->setStyleSheet(QStringLiteral(
@@ -16447,28 +16618,74 @@ void MainWindow::setupRightSidebar() {
       auto *lay = new QHBoxLayout(row);
       lay->setContentsMargins(0, 0, 0, 0);
       lay->setSpacing(UiScale::dp(6));
-      auto *bg = new QButtonGroup(row);
-      bg->setExclusive(true);
-      const int sel = NoteToolSettings::selectedIndex(
-          g, ToolManager::instance().configFor(mode));
-      for (int i = 0; i < g.opts.size(); ++i) {
-        auto *b = new QPushButton(g.opts[i].label, row);
-        b->setObjectName(QStringLiteral("toolOpt:%1:%2:%3")
-                             .arg(int(mode))
-                             .arg(g.key)
-                             .arg(i));
-        b->setCheckable(true);
-        b->setCursor(Qt::PointingHandCursor);
-        b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
-        b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-        b->setMinimumWidth(0);
-        b->setStyleSheet(toolSegQss);
-        bg->addButton(b, i);
-        if (i == sel)
-          b->setChecked(true);
-        lay->addWidget(b);
-        connect(b, &QPushButton::clicked, this,
-                [mode, g, i]() { NoteToolSettings::apply(mode, g, i); });
+      if (g.kind == NoteToolSettings::Kind::Slider) {
+        auto *sl = new QSlider(Qt::Horizontal, row);
+        sl->setObjectName(QStringLiteral("toolSlider:%1:%2")
+                              .arg(int(mode))
+                              .arg(g.key));
+        sl->setRange(int(g.minV), int(g.maxV));
+        sl->setSingleStep(qMax(1, int(g.step)));
+        sl->setPageStep(qMax(1, int(g.step)) * 2);
+        sl->setValue(
+            int(NoteToolSettings::valueOf(g, modeCfg) + 0.5));
+        sl->setCursor(Qt::PointingHandCursor);
+        lay->addWidget(sl, 1);
+        connect(sl, &QSlider::valueChanged, this,
+                [mode, g](int v) { NoteToolSettings::applyValue(mode, g, v); });
+      } else if (g.kind == NoteToolSettings::Kind::Toggle) {
+        // Schalter: je Option ein checkbarer Chip (an = Akzent).
+        for (int i = 0; i < g.opts.size(); ++i) {
+          auto *b = new QPushButton(g.opts[i].label, row);
+          const QString optKey = g.opts[i].key.isEmpty()
+                                     ? g.key
+                                     : g.opts[i].key;
+          b->setObjectName(QStringLiteral("toolTgl:%1:%2:%3")
+                               .arg(int(mode))
+                               .arg(optKey)
+                               .arg(i));
+          b->setCheckable(true);
+          b->setCursor(Qt::PointingHandCursor);
+          b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
+          b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+          b->setStyleSheet(toolSegQss);
+          b->setChecked(
+              NoteToolSettings::optState(g, i, modeCfg) == 1);
+          lay->addWidget(b);
+          connect(b, &QPushButton::clicked, this,
+                  [mode, g, i]() {
+                    NoteToolSettings::toggleOpt(mode, g, i);
+                  });
+        }
+      } else {
+        auto *bg = new QButtonGroup(row);
+        bg->setExclusive(true);
+        const int sel = NoteToolSettings::selectedIndex(g, modeCfg);
+        const bool colorRow = g.kind == NoteToolSettings::Kind::Color;
+        for (int i = 0; i < g.opts.size(); ++i) {
+          auto *b = new QPushButton(row);
+          b->setObjectName(QStringLiteral("toolOpt:%1:%2:%3")
+                               .arg(int(mode))
+                               .arg(g.key)
+                               .arg(i));
+          b->setCheckable(true);
+          b->setCursor(Qt::PointingHandCursor);
+          b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
+          b->setStyleSheet(toolSegQss);
+          if (colorRow) {
+            b->setIcon(swatchIcon(g.opts[i].swatch));
+            b->setToolTip(g.opts[i].label);
+            b->setFixedWidth(UiScale::dp(BlopStyle::touchTargetMinDp()));
+          } else {
+            b->setText(g.opts[i].label);
+            b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+          }
+          bg->addButton(b, i);
+          if (i == sel)
+            b->setChecked(true);
+          lay->addWidget(b);
+          connect(b, &QPushButton::clicked, this,
+                  [mode, g, i]() { NoteToolSettings::apply(mode, g, i); });
+        }
       }
       toolsLayout->addWidget(row);
     }
@@ -16757,6 +16974,51 @@ void MainWindow::refreshPageSettingsTheme() {
       .arg(border, surfaceMuted, accent);
   if (m_sliderGridSpacing) m_sliderGridSpacing->setStyleSheet(sliderQss);
   if (m_sliderToolbarScale) m_sliderToolbarScale->setStyleSheet(sliderQss);
+
+  // Werkzeuge-Tab: Toggle-Zeilen (Aus/An) + Werkzeug-Chips + Regler auf
+  // Editor-Tokens (checked = Akzent-Soft + Akzent-Rand, nie Papier-Weiss).
+  const QString toolChipQss =
+      segmentBtnQss + QStringLiteral(
+                          "QPushButton { padding-left: 4px;"
+                          " padding-right: 4px; }");
+  if (m_pageSettingsTabTools) {
+    for (QPushButton *b :
+         m_pageSettingsTabTools->findChildren<QPushButton *>()) {
+      const QString n = b->objectName();
+      if (n.startsWith(QLatin1String("toolOpt:")) ||
+          n.startsWith(QLatin1String("toolTgl:")) ||
+          (b->parentWidget() &&
+           b->parentWidget()->objectName() ==
+               QStringLiteral("pageSettingsToggleRow"))) {
+        b->setStyleSheet(toolChipQss);
+      }
+    }
+    for (QSlider *sl : m_pageSettingsTabTools->findChildren<QSlider *>())
+      sl->setStyleSheet(sliderQss);
+  }
+
+  // Farb-Swatches (Papier + Akzent): dezenter Rahmen, Checked = Akzent-Ring.
+  const QString swatchQss = QStringLiteral(
+      "QPushButton { background: transparent; border: 2px solid transparent;"
+      "  border-radius: %1px; }"
+      "QPushButton:checked { border: 2px solid %2; background: %3; }"
+      "QPushButton:hover:!checked { background: %3; }")
+      .arg(QString::number(UiScale::dp(BlopStyle::radiusMdDp())), accent,
+           BlopOverlay::css(BlopOverlay::hoverFill()));
+  for (const QString &rowName :
+       {QStringLiteral("pageSettingsPaperRow"),
+        QStringLiteral("pageSettingsAccentRow")}) {
+    if (auto *row = m_pageSettingsCard->findChild<QWidget *>(rowName)) {
+      for (QPushButton *b : row->findChildren<QPushButton *>()) {
+        b->setStyleSheet(swatchQss);
+        const QString hex = b->property("accentHex").toString();
+        if (!hex.isEmpty()) {
+          QSignalBlocker blk(b);
+          b->setChecked(QColor(hex) == NoteChrome::accent());
+        }
+      }
+    }
+  }
 
   const QString checkQss = QStringLiteral(
       "QCheckBox { color: %1; background: transparent; spacing: 10px;"
@@ -17770,8 +18032,8 @@ void MainWindow::setPageSettingsOverlayVisible(bool show) {
     syncPageSettingsPanelFromEditor();
     rebuildPageSettingsTags();
     refreshToolOptionButtons();
-    // BlopModal sizes the card; keep a 520dp floor so content does not clip.
-    m_pageSettingsCard->setMinimumWidth(UiScale::dp(520));
+    // BlopModal sizes the card; keep a 660dp floor so content does not clip.
+    m_pageSettingsCard->setMinimumWidth(UiScale::dp(660));
     m_pageSettingsCard->setMaximumWidth(QWIDGETSIZE_MAX);
     m_pageSettingsCard->setMaximumHeight(QWIDGETSIZE_MAX);
     m_pageSettingsCard->setMinimumHeight(0);
@@ -17780,15 +18042,16 @@ void MainWindow::setPageSettingsOverlayVisible(bool show) {
     refreshPageSettingsTheme();
     m_pageSettingsCard->show();
 #ifndef Q_OS_ANDROID
-    // Desktop: compact centered card (540 preferred, min 520).
+    // Desktop: roomy centered card (720 preferred, min 660, ~82% height).
     m_pageSettingsModal = BlopModal::present(this, m_pageSettingsCard,
                                              BlopModal::Mode::Card);
     if (m_pageSettingsModal) {
-      const int targetW = qMin(UiScale::dp(540),
-                               qMax(UiScale::dp(520), int(width() * 0.72)));
-      m_pageSettingsCard->setMinimumWidth(UiScale::dp(520));
+      const int targetW = qMin(UiScale::dp(720),
+                               qMax(UiScale::dp(660), int(width() * 0.78)));
+      m_pageSettingsCard->setMinimumWidth(UiScale::dp(660));
       m_pageSettingsCard->setMinimumHeight(0);
       m_pageSettingsModal->setPreferredCardWidth(targetW);
+      m_pageSettingsModal->setPreferredCardHeightFrac(0.82);
 #else
     m_pageSettingsModal = BlopModal::present(this, m_pageSettingsCard,
                                              BlopModal::Mode::Auto);
@@ -17830,6 +18093,17 @@ void MainWindow::refreshToolOptionButtons() {
   // toolOpt:<mode>:<group.key>:<optIndex> — Checked aus der ToolConfig lesen.
   if (!m_pageSettingsCard)
     return;
+  auto findGroup = [](ToolMode mode, const QString &key,
+                      NoteToolSettings::Group *out) -> bool {
+    for (const NoteToolSettings::Group &g :
+         NoteToolSettings::modelFor(mode).groups)
+      if (g.key == key) {
+        if (out)
+          *out = g;
+        return true;
+      }
+    return false;
+  };
   const auto buttons = m_pageSettingsCard->findChildren<QAbstractButton *>(
       QRegularExpression(QStringLiteral("^toolOpt:")));
   for (QAbstractButton *b : buttons) {
@@ -17839,16 +18113,53 @@ void MainWindow::refreshToolOptionButtons() {
     const ToolMode mode = static_cast<ToolMode>(parts[1].toInt());
     const QString key = parts[2];
     const int optIndex = parts[3].toInt();
+    NoteToolSettings::Group g;
+    if (!findGroup(mode, key, &g))
+      continue;
+    const int sel = NoteToolSettings::selectedIndex(
+        g, ToolManager::instance().configFor(mode));
+    QSignalBlocker blocker(b);
+    b->setChecked(sel == optIndex);
+  }
+  // toolTgl:<mode>:<optKey>:<optIndex> — Schalter = optState 0/1.
+  const auto toggles = m_pageSettingsCard->findChildren<QAbstractButton *>(
+      QRegularExpression(QStringLiteral("^toolTgl:")));
+  for (QAbstractButton *b : toggles) {
+    const QStringList parts = b->objectName().split(QLatin1Char(':'));
+    if (parts.size() != 4)
+      continue;
+    const ToolMode mode = static_cast<ToolMode>(parts[1].toInt());
+    const QString optKey = parts[2];
+    const int optIndex = parts[3].toInt();
     for (const NoteToolSettings::Group &g :
          NoteToolSettings::modelFor(mode).groups) {
-      if (g.key != key)
+      if (g.kind != NoteToolSettings::Kind::Toggle || optIndex >= g.opts.size())
         continue;
-      const int sel = NoteToolSettings::selectedIndex(
-          g, ToolManager::instance().configFor(mode));
+      const QString key = g.opts[optIndex].key.isEmpty()
+                              ? g.key
+                              : g.opts[optIndex].key;
+      if (key != optKey)
+        continue;
       QSignalBlocker blocker(b);
-      b->setChecked(sel == optIndex);
+      b->setChecked(NoteToolSettings::optState(
+          g, optIndex, ToolManager::instance().configFor(mode)) == 1);
       break;
     }
+  }
+  // toolSlider:<mode>:<group.key> — Regler = valueOf.
+  const auto sliders = m_pageSettingsCard->findChildren<QSlider *>(
+      QRegularExpression(QStringLiteral("^toolSlider:")));
+  for (QSlider *sl : sliders) {
+    const QStringList parts = sl->objectName().split(QLatin1Char(':'));
+    if (parts.size() != 3)
+      continue;
+    const ToolMode mode = static_cast<ToolMode>(parts[1].toInt());
+    NoteToolSettings::Group g;
+    if (!findGroup(mode, parts[2], &g))
+      continue;
+    QSignalBlocker blocker(sl);
+    sl->setValue(int(NoteToolSettings::valueOf(
+        g, ToolManager::instance().configFor(mode)) + 0.5));
   }
 }
 
@@ -17864,6 +18175,11 @@ void MainWindow::debugSnapshotToolOverlay(const QString &dir) {
     loop.exec();
   };
   log(QStringLiteral("19 overlay-verify"));
+  showPageSettingsTab(0); // Optionen
+  wait(400);
+  if (m_pageSettingsCard)
+    m_pageSettingsCard->grab().save(
+        QDir(dir).filePath(QStringLiteral("t19_overlay_options.png")));
   showPageSettingsTab(1); // Werkzeuge
   wait(400);
   if (m_pageSettingsCard)
@@ -17905,6 +18221,74 @@ void MainWindow::debugSnapshotToolOverlay(const QString &dir) {
     else {
       ++vfail;
       log(QStringLiteral("19 FAIL %1").arg(b->objectName()));
+    }
+  }
+  // Schalter: Klick kippt den Zustand; isChecked muss der Config folgen.
+  const QList<QAbstractButton *> tgls =
+      m_pageSettingsCard
+          ? m_pageSettingsCard->findChildren<QAbstractButton *>(
+                QRegularExpression(QStringLiteral("^toolTgl:")))
+          : QList<QAbstractButton *>();
+  for (QAbstractButton *b : tgls) {
+    const QStringList parts = b->objectName().split(QLatin1Char(':'));
+    if (parts.size() != 4)
+      continue;
+    const ToolMode mode = static_cast<ToolMode>(parts[1].toInt());
+    const QString optKey = parts[2];
+    const int opt = parts[3].toInt();
+    b->click();
+    wait(60);
+    bool ok = false;
+    for (const NoteToolSettings::Group &g :
+         NoteToolSettings::modelFor(mode).groups) {
+      if (g.kind != NoteToolSettings::Kind::Toggle || opt >= g.opts.size())
+        continue;
+      const QString key =
+          g.opts[opt].key.isEmpty() ? g.key : g.opts[opt].key;
+      if (key != optKey)
+        continue;
+      ok = (NoteToolSettings::optState(g, opt, mgr.configFor(mode)) == 1) ==
+           b->isChecked();
+      break;
+    }
+    if (ok)
+      ++vpass;
+    else {
+      ++vfail;
+      log(QStringLiteral("19 FAIL %1").arg(b->objectName()));
+    }
+  }
+  // Regler: auf 70 % setzen, Wert muss in der Config ankommen.
+  const QList<QSlider *> sliders =
+      m_pageSettingsCard
+          ? m_pageSettingsCard->findChildren<QSlider *>(
+                QRegularExpression(QStringLiteral("^toolSlider:")))
+          : QList<QSlider *>();
+  for (QSlider *sl : sliders) {
+    const QStringList parts = sl->objectName().split(QLatin1Char(':'));
+    if (parts.size() != 3)
+      continue;
+    const ToolMode mode = static_cast<ToolMode>(parts[1].toInt());
+    const QString key = parts[2];
+    bool ok = false;
+    for (const NoteToolSettings::Group &g :
+         NoteToolSettings::modelFor(mode).groups) {
+      if (g.key != key || g.kind != NoteToolSettings::Kind::Slider)
+        continue;
+      const int target =
+          int(((g.maxV - g.minV) * 0.7) / g.step) * int(g.step) +
+          int(g.minV);
+      sl->setValue(target);
+      wait(60);
+      ok = qAbs(NoteToolSettings::valueOf(g, mgr.configFor(mode)) - target) <=
+           g.step;
+      break;
+    }
+    if (ok)
+      ++vpass;
+    else {
+      ++vfail;
+      log(QStringLiteral("19 FAIL %1").arg(sl->objectName()));
     }
   }
   for (ToolMode vm : vtools) {
@@ -17996,6 +18380,29 @@ void MainWindow::syncPageSettingsPanelFromEditor() {
   setNamedVisible("pageSettingsStyleRow");
   setNamedVisible("pageSettingsGridLabel");
   setNamedVisible("pageSettingsGridSlider");
+  // Papierfarbe nur fuer A4-Notizen (MultiPageNoteView).
+  if (m_pageSettingsCard) {
+    if (QWidget *w = m_pageSettingsCard->findChild<QWidget *>(
+            QStringLiteral("pageSettingsPaperRow")))
+      w->setVisible(a4Note);
+  }
+  if (a4Note && m_grpPaperColor) {
+    if (MultiPageNoteView *nv = currentNoteView()) {
+      const int idx = nv->currentPageIndex();
+      if (nv->note() && idx >= 0 && idx < nv->note()->pages.size()) {
+        const QRgb cur = nv->note()->pages[idx].paperColor.rgb();
+        const QRgb tones[] = {QColor(0xFF, 0xFF, 0xFF).rgb(),
+                              QColor(0xFD, 0xF6, 0xE3).rgb(),
+                              QColor(0xF4, 0xE8, 0xD0).rgb(),
+                              QColor(0xF1, 0xF5, 0xF9).rgb(),
+                              QColor(0xEA, 0xF2, 0xFB).rgb(),
+                              QColor(0x23, 0x26, 0x2B).rgb()};
+        for (int i = 0; i < 6; ++i)
+          if (QAbstractButton *b = m_grpPaperColor->button(i))
+            b->setChecked(tones[i] == cur);
+      }
+    }
+  }
   // Theme Light|Dark always available while a note is open (NoteChrome).
   if (auto *themeLbl = m_pageSettingsCard
           ? m_pageSettingsCard->findChild<QWidget *>(
@@ -21488,9 +21895,18 @@ void MainWindow::positionNoteChrome() {
     if (m_zoomHud->width() < 40 || m_zoomHud->height() < 20)
       m_zoomHud->resize(qMax(m_zoomHud->sizeHint().width(), 200),
                         UiScale::dp(34));
-    int zx = qMax(16, W - m_zoomHud->width() - 16);
+    // Position: "ui/zoom_hud_side" (default links — rechts sitzen die
+    // Werkzeug-Leisten/Rad, links bleibt die Pille mit dem Stift erreichbar).
+    const bool hudLeft =
+        QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+            .value(QStringLiteral("ui/zoom_hud_side"),
+                   QStringLiteral("left"))
+            .toString() != QLatin1String("right");
+    int zx = hudLeft
+                 ? 16 + noteChromeClearanceLeft()
+                 : qMax(16, W - m_zoomHud->width() - 16);
     int zy = qMax(16, H - m_zoomHud->height() - 16);
-    if (noteToolbarsActive()) {
+    if (!hudLeft && noteToolbarsActive()) {
       const QRect tb = m_noteToolbars->activeRect();
       // Radiant: keep ~16px gap left of the fan (bottom: 16).
       if (tb.isValid() && m_noteToolbars->style() == NoteToolbarStyle::Radiant) {
