@@ -6,7 +6,9 @@
 #include "uiscale.h"
 
 #include <QApplication>
+#include <QEvent>
 #include <QIcon>
+#include <QMenu>
 #include <QPainter>
 #include <QPixmap>
 #include <QScreen>
@@ -278,7 +280,7 @@ QString menuQss() {
              "  width: 16px; height: 16px; left: %15px;"
              "}"
              "QMenu::right-arrow {"
-             "  image: none; width: 14px; height: 14px;"
+             "  image: url(:/assets/%15); width: 14px; height: 14px;"
              "}")
       .arg(css(cardColor()), css(borderColor()),
            QString::number(dp(kMenuRadiusDp)), QString::number(dp(6)),
@@ -286,7 +288,10 @@ QString menuQss() {
            QString::number(dp(10)), QString::number(dp(30)),
            QString::number(dp(8)), css(hoverFill()), css(textMuted()),
            QString::number(dp(6)), QString::number(dp(10)),
-           QString::number(dp(8)), QString::number(dp(6)));
+           QString::number(dp(8)), QString::number(dp(6)),
+           BlopTheme::instance().isDark()
+               ? QStringLiteral("chevron_right_dark.png")
+               : QStringLiteral("chevron_right_light.png"));
 }
 
 QString sectionLabelQss() {
@@ -315,28 +320,41 @@ QString labelQss() {
 
 ButtonRowMetrics buttonRowMetrics() { return {dp(8), dp(14)}; }
 
+namespace {
+
+// Setzt das einheitliche Menue-QSS direkt auf jedes QMenu. Ein per-Widget-
+// Stylesheet ist robust gegen spaetere qApp->setStyleSheet-Aufrufe (ein
+// ans App-Stylesheet angehaengter Block wird von applyChromeTheme wieder
+// ueberschrieben) und wird bei jedem Show mit den aktuellen Tokens neu
+// gebacken — ein Theme-Wechsel zwischen zwei Oeffnungen ist damit immer
+// korrekt. Menus mit eigenem Stylesheet (z. B. Android-Phone-QSS) bleiben
+// unangetastet.
+class MenuStyleFilter : public QObject {
+ public:
+  using QObject::QObject;
+  bool eventFilter(QObject *obj, QEvent *ev) override {
+    if (ev->type() == QEvent::Show) {
+      if (auto *menu = qobject_cast<QMenu *>(obj)) {
+        static const QString mark = QStringLiteral("/*BLOP_MENU_QSS*/");
+        const QString cur = menu->styleSheet();
+        if (cur.isEmpty() || cur.startsWith(mark))
+          menu->setStyleSheet(mark + BlopOverlay::menuQss());
+      }
+    }
+    return QObject::eventFilter(obj, ev);
+  }
+};
+
+} // namespace
+
 void installMenuStyle() {
   if (!qApp)
     return;
-  const QString qss = menuQss();
-  QString cur = qApp->styleSheet();
-  static const QString marker = QStringLiteral("/*BLOP_MENU_QSS*/");
-  const int idx = cur.indexOf(marker);
-  if (idx >= 0)
-    cur.truncate(idx);
-  qApp->setStyleSheet(cur + QStringLiteral("\n") + marker + qss);
-  QObject::connect(&BlopTheme::instance(), &BlopTheme::themeChanged, qApp,
-                   []() {
-                     QTimer::singleShot(0, qApp, []() {
-                       QString c = qApp->styleSheet();
-                       const int i = c.indexOf(marker);
-                       if (i >= 0)
-                         c.truncate(i);
-                       qApp->setStyleSheet(c + QStringLiteral("\n") + marker +
-                                           menuQss());
-                     });
-                   },
-                   Qt::UniqueConnection);
+  static QObject *filter = nullptr;
+  if (filter)
+    return;
+  filter = new MenuStyleFilter(qApp);
+  qApp->installEventFilter(filter);
 }
 
 } // namespace BlopOverlay

@@ -833,11 +833,19 @@ protected:
     if (ev->type() == QEvent::ContextMenu) {
       auto *ce = static_cast<QContextMenuEvent *>(ev);
       QList<BlopInWindowMenu::Item> items;
-      items.push_back({QStringLiteral("Öffnen"), QIcon(),
-                       [this]() { emit openRequested(); }});
-      items.push_back({QStringLiteral("Entfernen"), QIcon(),
-                       [this]() { emit removeRequested(); }, true});
-      BlopInWindowMenu::show(this, ce->globalPos(), items);
+      BlopInWindowMenu::Item open;
+      open.label = QStringLiteral("Öffnen");
+      open.glyph = QStringLiteral("open");
+      open.handler = [this]() { emit openRequested(); };
+      items.push_back(open);
+      BlopInWindowMenu::Item rem;
+      rem.label = QStringLiteral("Entfernen");
+      rem.glyph = QStringLiteral("trash");
+      rem.destructive = true;
+      rem.handler = [this]() { emit removeRequested(); };
+      items.push_back(rem);
+      BlopInWindowMenu::show(this, ce->globalPos(), items,
+                             BlopOverlay::Context::Editor);
       return true;
     }
     return QWidget::eventFilter(obj, ev);
@@ -2354,30 +2362,52 @@ void StrukturNoteEditor::showInsertMenuAt(int afterBlockIndex,
     }
     insertParagraphAfter(after, QString(), kind);
   };
-  BlopInWindowMenu::show(
-      this, globalPos,
-      {{QStringLiteral("Text"), QIcon(), [place]() { place(QString()); }},
-       {QStringLiteral("Überschrift 1"), QIcon(),
-        [place]() { place(QStringLiteral("h1")); }},
-       {QStringLiteral("Überschrift 2"), QIcon(),
-        [place]() { place(QStringLiteral("h2")); }},
-       {QStringLiteral("Aufzählung"), QIcon(),
-        [place]() { place(QStringLiteral("bullet")); }},
-       {QStringLiteral("To-Do"), QIcon(),
-        [place]() { place(QStringLiteral("todo")); }},
-       {QStringLiteral("Zitat"), QIcon(),
-        [place]() { place(QStringLiteral("quote")); }},
-       {QStringLiteral("Code"), QIcon(),
-        [place]() { place(QStringLiteral("code")); }},
-       sep,
-       {QStringLiteral("Notiz einbetten"), QIcon(),
-        [this, after]() { promptLinkedNoteTitle(after, false); }},
-       {QStringLiteral("Neues Raster"), QIcon(),
-        [this, after]() { promptLinkedNoteTitle(after, true); }},
-       {QStringLiteral("Bestehende Notiz wählen…"), QIcon(),
-        [this, after]() { pickExistingNote(after, false); }},
-       {QStringLiteral("Neue Seite in bestehender Notiz…"), QIcon(),
-        [this, after]() { pickExistingNote(after, true); }}});
+  auto mk = [&place](const QString &label, const QString &glyph,
+                     const QString &kind) {
+    BlopInWindowMenu::Item it;
+    it.label = label;
+    it.glyph = glyph;
+    it.handler = [place, kind]() { place(kind); };
+    return it;
+  };
+  QList<BlopInWindowMenu::Item> items;
+  items.push_back(mk(QStringLiteral("Text"), QStringLiteral("text"),
+                     QString()));
+  items.push_back(mk(QStringLiteral("Überschrift 1"),
+                     QStringLiteral("heading_1"), QStringLiteral("h1")));
+  items.push_back(mk(QStringLiteral("Überschrift 2"),
+                     QStringLiteral("heading_2"), QStringLiteral("h2")));
+  items.push_back(mk(QStringLiteral("Aufzählung"),
+                     QStringLiteral("list_lines"), QStringLiteral("bullet")));
+  items.push_back(mk(QStringLiteral("To-Do"), QStringLiteral("todo"),
+                     QStringLiteral("todo")));
+  items.push_back(mk(QStringLiteral("Zitat"), QStringLiteral("quote"),
+                     QStringLiteral("quote")));
+  items.push_back(mk(QStringLiteral("Code"), QStringLiteral("code"),
+                     QStringLiteral("code")));
+  items.push_back(sep);
+  BlopInWindowMenu::Item embed;
+  embed.label = QStringLiteral("Notiz einbetten");
+  embed.glyph = QStringLiteral("edit_note");
+  embed.handler = [this, after]() { promptLinkedNoteTitle(after, false); };
+  items.push_back(embed);
+  BlopInWindowMenu::Item grid;
+  grid.label = QStringLiteral("Neues Raster");
+  grid.glyph = QStringLiteral("grid_tiles");
+  grid.handler = [this, after]() { promptLinkedNoteTitle(after, true); };
+  items.push_back(grid);
+  BlopInWindowMenu::Item pick;
+  pick.label = QStringLiteral("Bestehende Notiz wählen…");
+  pick.glyph = QStringLiteral("pages");
+  pick.handler = [this, after]() { pickExistingNote(after, false); };
+  items.push_back(pick);
+  BlopInWindowMenu::Item page;
+  page.label = QStringLiteral("Neue Seite in bestehender Notiz…");
+  page.glyph = QStringLiteral("file_output");
+  page.handler = [this, after]() { pickExistingNote(after, true); };
+  items.push_back(page);
+  BlopInWindowMenu::show(this, globalPos, items,
+                         BlopOverlay::Context::Editor);
 }
 
 void StrukturNoteEditor::promptLinkedNoteTitle(int afterBlockIndex,

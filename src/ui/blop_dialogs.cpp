@@ -54,20 +54,23 @@ QLabel *bodyLabel(const QString &text, QWidget *parent, bool secondary) {
 
 /// Bestaetigungs-Buttons: rechtsbuendig, sekundaer zuerst, primaer rechts.
 /// Destruktive Primaer-Buttons (Loeschen etc.) bekommen die rote Fuellung.
+/// withReject=false fuer reine Info-Dialoge (nur OK).
 QHBoxLayout *buttonRow(QDialog *dlg, const QString &rejectLabel,
-                       const QString &acceptLabel) {
+                       const QString &acceptLabel, bool withReject = true) {
   auto *row = new QHBoxLayout();
   const auto m = BlopOverlay::buttonRowMetrics();
   row->setSpacing(m.spacing);
   row->setContentsMargins(0, m.marginTop, 0, 0);
   row->addStretch(1);
 
-  auto *no = new QPushButton(
-      rejectLabel.isEmpty() ? QObject::tr("Abbrechen") : rejectLabel, dlg);
-  no->setStyleSheet(BlopOverlay::buttonSecondaryQss());
-  no->setCursor(Qt::PointingHandCursor);
-  row->addWidget(no);
-  QObject::connect(no, &QPushButton::clicked, dlg, &QDialog::reject);
+  if (withReject) {
+    auto *no = new QPushButton(
+        rejectLabel.isEmpty() ? QObject::tr("Abbrechen") : rejectLabel, dlg);
+    no->setStyleSheet(BlopOverlay::buttonSecondaryQss());
+    no->setCursor(Qt::PointingHandCursor);
+    row->addWidget(no);
+    QObject::connect(no, &QPushButton::clicked, dlg, &QDialog::reject);
+  }
 
   auto *yes = new QPushButton(
       acceptLabel.isEmpty() ? QObject::tr("OK") : acceptLabel, dlg);
@@ -217,7 +220,7 @@ void notify(QWidget *parent, const QString &title, const QString &message) {
   lbl->setMaximumWidth(UiScale::dp(340));
   lbl->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
   lay->addWidget(lbl);
-  lay->addLayout(buttonRow(&dlg, QString(), QString()));
+  lay->addLayout(buttonRow(&dlg, QString(), QObject::tr("OK"), false));
   execDialog(parent, &dlg);
 }
 

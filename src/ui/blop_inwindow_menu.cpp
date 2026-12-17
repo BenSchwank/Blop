@@ -281,20 +281,24 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
       btn->setIcon(ic);
       btn->setIconSize(QSize(glyphPx, glyphPx));
     }
-    // Check-Mark rechts (Akzent) bei checked.
-    if (it.checkable && it.checked) {
-      const QIcon chk = BlopOverlay::glyphIcon(
+    // Rechter Indikator: Akzent-Check bei checked, sonst muted
+    // chevron-right bei submenu-Eintraegen (oeffnet Folgemenue).
+    QIcon rightIc;
+    if (it.checkable && it.checked)
+      rightIc = BlopOverlay::glyphIcon(
           QStringLiteral("check"), BlopOverlay::accent(ctx), glyphPx);
-      if (!chk.isNull()) {
-        auto *mark = new QLabel(btn);
-        mark->setPixmap(chk.pixmap(QSize(glyphPx, glyphPx)));
-        mark->setFixedSize(glyphPx, glyphPx);
-        mark->setAttribute(Qt::WA_TransparentForMouseEvents, true);
-        auto *l = new QHBoxLayout(btn);
-        l->setContentsMargins(0, 0, UiScale::dp(10), 0);
-        l->addStretch();
-        l->addWidget(mark);
-      }
+    else if (it.submenu)
+      rightIc = BlopOverlay::glyphIcon(
+          QStringLiteral("chevron_right"), BlopOverlay::textMuted(), glyphPx);
+    if (!rightIc.isNull()) {
+      auto *mark = new QLabel(btn);
+      mark->setPixmap(rightIc.pixmap(QSize(glyphPx, glyphPx)));
+      mark->setFixedSize(glyphPx, glyphPx);
+      mark->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+      auto *l = new QHBoxLayout(btn);
+      l->setContentsMargins(0, 0, UiScale::dp(10), 0);
+      l->addStretch();
+      l->addWidget(mark);
     }
     btn->setCursor(Qt::PointingHandCursor);
     btn->setMinimumHeight(itemH);

@@ -1048,13 +1048,15 @@ void DashRightRail::showRailMenu() {
       continue;
     const bool visible = isModuleVisible(id);
     BlopInWindowMenu::Item it;
-    if (visible) {
-      it.label = QStringLiteral("✓  %1").arg(moduleTitle(id));
-      it.handler = [this, id]() { hideModule(id); };
-    } else {
-      it.label = QStringLiteral("+  %1").arg(moduleTitle(id));
-      it.handler = [this, id]() { showModule(id); };
-    }
+    it.label = moduleTitle(id);
+    it.checkable = true;
+    it.checked = visible;
+    it.handler = [this, id, visible]() {
+      if (visible)
+        hideModule(id);
+      else
+        showModule(id);
+    };
     items.push_back(it);
   }
   if (items.isEmpty())

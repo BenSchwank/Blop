@@ -72,6 +72,11 @@ const char *const kPi[] = {
     "<path d=\"M18 20c-1.7 0-3-1.3-3-3V4\" />", nullptr};
 const char *const kPlus[] = {
     "<path d=\"M5 12h14\" />", "<path d=\"M12 5v14\" />", nullptr};
+// lucide "quote" (1.89.0)
+const char *const kQuote[] = {
+    "<path d=\"M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z\" />",
+    "<path d=\"M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z\" />",
+    nullptr};
 const char *const kRedo2[] = {
     "<path d=\"m15 14 5-5-5-5\" />",
     "<path d=\"M20 9H9.5A5.5 5.5 0 0 0 4 14.5 5.5 5.5 0 0 0 9.5 20H13\" />",
@@ -176,6 +181,9 @@ const char *const kClock[] = {
 const char *const kCloud[] = {
     "<path d=\"M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9\" />",
     nullptr};
+// lucide "code" (1.89.0)
+const char *const kCode[] = {
+    "<path d=\"m16 18 6-6-6-6\" />", "<path d=\"m8 6-6 6 6 6\" />", nullptr};
 const char *const kFiles[] = {
     "<path d=\"M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8\" />",
     "<path d=\"M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z\" />",
@@ -184,6 +192,14 @@ const char *const kFiles[] = {
 const char *const kFolder[] = {
     "<path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" />",
     nullptr};
+// lucide "heading-1"/"heading-2" (1.89.0)
+const char *const kHeading1[] = {
+    "<path d=\"M4 12h8\" />", "<path d=\"M4 18V6\" />",
+    "<path d=\"M12 18V6\" />", "<path d=\"m17 12 3-2v8\" />", nullptr};
+const char *const kHeading2[] = {
+    "<path d=\"M4 12h8\" />", "<path d=\"M4 18V6\" />",
+    "<path d=\"M12 18V6\" />",
+    "<path d=\"M21 18h-4c0-4 4-3 4-6 0-1.5-2-2.5-4-1\" />", nullptr};
 const char *const kHouse[] = {
     "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\" />",
     "<path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\" />",
@@ -207,6 +223,11 @@ const char *const kList[] = {
     "<path d=\"M3 5h.01\" />", "<path d=\"M3 12h.01\" />",
     "<path d=\"M3 19h.01\" />", "<path d=\"M8 5h13\" />",
     "<path d=\"M8 12h13\" />", "<path d=\"M8 19h13\" />", nullptr};
+// lucide "list-todo" (1.89.0)
+const char *const kListTodo[] = {
+    "<path d=\"M13 5h8\" />", "<path d=\"M13 12h8\" />",
+    "<path d=\"M13 19h8\" />", "<path d=\"m3 17 2 2 4-4\" />",
+    "<rect x=\"3\" y=\"4\" width=\"6\" height=\"6\" rx=\"1\" />", nullptr};
 const char *const kMenu[] = {
     "<path d=\"M4 5h16\" />", "<path d=\"M4 12h16\" />",
     "<path d=\"M4 19h16\" />", nullptr};
@@ -379,6 +400,7 @@ const LucideIcon kIcons[] = {
     {"circle-question-mark", kCircleQuestionMark},
     {"clock", kClock},
     {"cloud", kCloud},
+    {"code", kCode},
     {"copy", kCopy},
     {"download", kDownload},
     {"ellipsis-vertical", kEllipsisVertical},
@@ -391,6 +413,8 @@ const LucideIcon kIcons[] = {
     {"files", kFiles},
     {"folder", kFolder},
     {"hand", kHand},
+    {"heading-1", kHeading1},
+    {"heading-2", kHeading2},
     {"highlighter", kHighlighter},
     {"house", kHouse},
     {"image", kImage},
@@ -400,6 +424,7 @@ const LucideIcon kIcons[] = {
     {"library-big", kLibraryBig},
     {"link", kLink},
     {"list", kList},
+    {"list-todo", kListTodo},
     {"menu", kMenu},
     {"message-circle", kMessageCircle},
     {"monitor-smartphone", kMonitorSmartphone},
@@ -417,6 +442,7 @@ const LucideIcon kIcons[] = {
     {"pi", kPi},
     {"picture-in-picture-2", kPictureInPicture2},
     {"plus", kPlus},
+    {"quote", kQuote},
     {"redo-2", kRedo2},
     {"rotate-ccw-clock", kRotateCcwClock},
     {"rows-3", kRows3},
@@ -905,6 +931,11 @@ const QHash<QString, QString> &lucideMap() {
       {QStringLiteral("panel_bottom"), QStringLiteral("panel-bottom")},
       {QStringLiteral("dock_bottom"), QStringLiteral("panel-bottom")},
       {QStringLiteral("check"), QStringLiteral("check")},
+      {QStringLiteral("heading_1"), QStringLiteral("heading-1")},
+      {QStringLiteral("heading_2"), QStringLiteral("heading-2")},
+      {QStringLiteral("todo"), QStringLiteral("list-todo")},
+      {QStringLiteral("quote"), QStringLiteral("quote")},
+      {QStringLiteral("code"), QStringLiteral("code")},
       {QStringLiteral("open"), QStringLiteral("external-link")},
       {QStringLiteral("external_link"), QStringLiteral("external-link")},
       {QStringLiteral("eye"), QStringLiteral("eye")},

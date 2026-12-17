@@ -66,6 +66,7 @@ GraphQuickActionPopup::GraphQuickActionPopup(QWidget *parent) : QWidget(parent) 
     m_btnAnalyse->setText(QStringLiteral("K"));
     m_btnAnalyse->setToolTip(QStringLiteral("Kurvendiskussion"));
     m_menuAnalyse = new QMenu(this);
+    m_menuAnalyse->setStyleSheet(BlopOverlay::menuQss());
     rebuildAnalyseMenu();
     connect(m_menuAnalyse, &QMenu::aboutToShow, this, [this]() { rebuildAnalyseMenu(); });
     m_btnAnalyse->setMenu(m_menuAnalyse);

@@ -2098,11 +2098,18 @@ MultiPageNoteView::MultiPageNoteView(QWidget *parent) : QGraphicsView(parent) {
     const QPoint globalPos =
         btnImport->mapToGlobal(QPoint(btnImport->width() / 2, btnImport->height()));
     QList<BlopInWindowMenu::Item> items;
-    items.append({QStringLiteral("PDF …"), QIcon(),
-                  [this]() { pickAndImportPdf(); }});
-    items.append({QStringLiteral("Bild …"), QIcon(),
-                  [this]() { pickAndAddImagePage(); }});
-    BlopInWindowMenu::show(this, globalPos, items);
+    BlopInWindowMenu::Item pdf;
+    pdf.label = QStringLiteral("PDF …");
+    pdf.glyph = QStringLiteral("file_input");
+    pdf.handler = [this]() { pickAndImportPdf(); };
+    items.append(pdf);
+    BlopInWindowMenu::Item img;
+    img.label = QStringLiteral("Bild …");
+    img.glyph = QStringLiteral("image");
+    img.handler = [this]() { pickAndAddImagePage(); };
+    items.append(img);
+    BlopInWindowMenu::show(this, globalPos, items,
+                           BlopOverlay::Context::Editor);
   });
   auto *btnMore = new QPushButton(QStringLiteral("Mehr"), m_pagesBarCard);
   btnMore->setToolTip(QStringLiteral("Mehr"));
@@ -4415,13 +4422,16 @@ void MultiPageNoteView::showBottomMoreMenu() {
              : QCursor::pos();
   QList<BlopInWindowMenu::Item> items;
   if (note_ && !note_->pages.isEmpty()) {
-    items.append({QStringLiteral("Letzte Seite duplizieren"), QIcon(), [this]() {
-                    duplicatePage(note_->pages.size() - 1);
-                  }});
+    BlopInWindowMenu::Item dup;
+    dup.label = QStringLiteral("Letzte Seite duplizieren");
+    dup.glyph = QStringLiteral("copy");
+    dup.handler = [this]() { duplicatePage(note_->pages.size() - 1); };
+    items.append(dup);
   }
   if (items.isEmpty())
     return;
-  BlopInWindowMenu::show(this, globalPos, items);
+  BlopInWindowMenu::show(this, globalPos, items,
+                         BlopOverlay::Context::Editor);
 }
 
 void MultiPageNoteView::ensureSceneRectCoversViewport() {

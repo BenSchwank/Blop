@@ -1,5 +1,7 @@
 #include "wordtextframe.h"
 
+#include "blopoverlaystyle.h"
+
 #include <cmath>
 
 #include <QApplication>
@@ -116,6 +118,7 @@ QVariant Item::itemChange(GraphicsItemChange change, const QVariant &value) {
 
 void Item::contextMenuEvent(QGraphicsSceneContextMenuEvent *event) {
   QMenu menu;
+  menu.setStyleSheet(BlopOverlay::menuQss());
   QAction *freeAct = menu.addAction(QStringLiteral("Frei bewegen"));
   QAction *gridAct = menu.addAction(QStringLiteral("Am Raster"));
   freeAct->setCheckable(true);

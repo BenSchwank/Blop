@@ -328,24 +328,29 @@ void CalendarDayView::showModeMenu() {
   QList<BlopInWindowMenu::Item> items;
   const Mode modes[] = {Mode::Day, Mode::Week, Mode::Month};
   for (Mode m : modes) {
-    const QString mark =
-        (m == m_mode) ? QStringLiteral("✓ ") : QStringLiteral("   ");
-    items.push_back({mark + modeLabel(m), QIcon(), [this, m]() { setMode(m); }});
+    BlopInWindowMenu::Item it;
+    it.label = modeLabel(m);
+    it.handler = [this, m]() { setMode(m); };
+    it.checkable = true;
+    it.checked = (m == m_mode);
+    items.push_back(it);
   }
   BlopInWindowMenu::Item sep;
   sep.separator = true;
   items.push_back(sep);
   const bool linked = CalendarService::instance().hasGoogleAccess();
-  items.push_back(
-      {linked ? QStringLiteral("Google trennen")
-              : QStringLiteral("Google verbinden"),
-       QIcon(), [this]() {
+  BlopInWindowMenu::Item google;
+  google.label = linked ? QStringLiteral("Google trennen")
+                        : QStringLiteral("Google verbinden");
+  google.glyph = QStringLiteral("cloud");
+  google.handler = [this]() {
          if (CalendarService::instance().hasGoogleAccess())
            CalendarService::instance().disconnectGoogle();
          else
            CalendarService::instance().connectGoogle();
          refreshGoogleButton();
-       }});
+       };
+  items.push_back(google);
   BlopInWindowMenu::show(
       this, anchor->mapToGlobal(QPoint(0, anchor->height())), items);
 }
@@ -913,6 +918,7 @@ void CalendarDayView::showEventMenu(const CalendarEvent &e,
   QList<BlopInWindowMenu::Item> items;
   BlopInWindowMenu::Item edit;
   edit.label = QStringLiteral("Bearbeiten");
+  edit.glyph = QStringLiteral("pencil");
   edit.handler = [this, e]() {
     // The hit widget only carries id/title; load the full event.
     CalendarEvent full = CalendarService::instance().eventById(e.id);
@@ -927,6 +933,7 @@ void CalendarDayView::showEventMenu(const CalendarEvent &e,
   items.push_back(edit);
   BlopInWindowMenu::Item del;
   del.label = QStringLiteral("Löschen");
+  del.glyph = QStringLiteral("trash");
   del.destructive = true;
   del.handler = [this, e]() { confirmDelete(e); };
   items.push_back(del);

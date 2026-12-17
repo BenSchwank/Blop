@@ -34,6 +34,8 @@ struct Item {
   /// Checkable state: shows an accent "check" glyph on the right when set.
   bool checkable = false;
   bool checked = false;
+  /// Submenu/navigation entry: muted chevron-right on the right.
+  bool submenu = false;
 };
 
 /// Show a menu containing `items` anchored at `anchorGlobal`. The menu is

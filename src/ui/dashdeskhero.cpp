@@ -292,6 +292,8 @@ void DashDeskHero::showLibraryMenu() {
     BlopInWindowMenu::Item it;
     it.label = label;
     it.handler = [this, w]() { applyWash(w); };
+    it.checkable = true;
+    it.checked = (w == m_wash);
     items.push_back(it);
   };
   addWash(QStringLiteral("Wash: Soft"), Wash::Soft);
@@ -304,6 +306,7 @@ void DashDeskHero::showLibraryMenu() {
 
   BlopInWindowMenu::Item pick;
   pick.label = QStringLiteral("Eigenes Bild…");
+  pick.glyph = QStringLiteral("image");
   // Wait until the in-window menu finish-dismisses before the native
   // Windows explorer opens — otherwise it can abort silently.
   pick.handler = [this]() {
@@ -325,17 +328,20 @@ void DashDeskHero::showSecondaryMenu() {
   if (!m_cover.isNull()) {
     BlopInWindowMenu::Item crop;
     crop.label = QStringLiteral("Position zurücksetzen");
+    crop.glyph = QStringLiteral("undo");
     crop.handler = [this]() { resetCrop(); };
     items.push_back(crop);
   }
 
   BlopInWindowMenu::Item reset;
   reset.label = QStringLiteral("Bild / Wash zurücksetzen");
+  reset.glyph = QStringLiteral("undo");
   reset.handler = [this]() { resetCover(); };
   items.push_back(reset);
 
   BlopInWindowMenu::Item remove;
   remove.label = QStringLiteral("Banner entfernen");
+  remove.glyph = QStringLiteral("trash");
   remove.destructive = true;
   remove.handler = [this]() { emit removeRequested(); };
   items.push_back(remove);

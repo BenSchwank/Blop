@@ -251,6 +251,7 @@
 #include "blop_diag.h"
 #include "blop_inwindow_menu.h"
 #include "blop_modal.h"
+#include "blopoverlaystyle.h"
 #include "blop_theme.h"
 #include "blopripple.h"
 
@@ -780,42 +781,8 @@ private:
 };
 
 QString blopWebMenuStyleSheet() {
-  // Light Mode: white surface, text-main, hover #F1F5F9, radius-md.
-  // Dark: elevated theme surface (legacy parity with BlopInWindowMenu).
-  auto rgba = [](const QColor &c) {
-    return QStringLiteral("rgba(%1,%2,%3,%4)")
-        .arg(c.red()).arg(c.green()).arg(c.blue())
-        .arg(QString::number(c.alphaF(), 'f', 3));
-  };
-  const bool dark = BlopTheme::instance().isDark();
-  const QString surface =
-      dark ? BlopTheme::surfaceElevated().name(QColor::HexRgb)
-           : BlopStyle::paperSurface().name(QColor::HexRgb);
-  const QString border =
-      dark ? rgba(BlopTheme::borderSubtle())
-           : BlopStyle::paperBorder().name(QColor::HexRgb);
-  const QString sepBg =
-      dark ? rgba(BlopTheme::borderDefault())
-           : BlopStyle::paperBorder().name(QColor::HexRgb);
-  const QString textCol =
-      dark ? BlopTheme::textPrimary().name(QColor::HexRgb)
-           : BlopStyle::paperInk().name(QColor::HexRgb);
-  const QString hoverBg =
-      dark ? rgba(BlopTheme::accentSubtle())
-           : BlopStyle::paperHover().name(QColor::HexRgb);
-  const QString selText =
-      dark ? BlopTheme::textOnAccent().name(QColor::HexRgb) : textCol;
-  const int rad = UiScale::dp(BlopStyle::radiusMdDp());
-  return QStringLiteral(
-             "QMenu { background-color: %1; border: 1px solid %2; "
-             "border-radius: %7px; padding: 6px; }"
-             "QMenu::separator { height: 1px; background: %3; "
-             "margin: 6px 12px; }"
-             "QMenu::item { color: %4; padding: 10px 22px; border-radius: %7px; "
-             "font-size: 13px; font-weight: 500; }"
-             "QMenu::item:selected { background-color: %5; color: %6; }")
-      .arg(surface, border, sepBg, textCol, hoverBg, selText,
-           QString::number(rad));
+  // Einheitliches Overlay-Menue-Design (Tokens aus BlopOverlay::menuQss).
+  return BlopOverlay::menuQss();
 }
 
 // Lightweight in-window toast. Replaces QMessageBox on Android, where any
@@ -3637,40 +3604,53 @@ void MainWindow::openModeMenuAtButton() {
 #ifdef Q_OS_ANDROID
   QList<BlopInWindowMenu::Item> items;
   items.append({tr("Notizen"), QIcon(),
-                [this]() { selectModeIndex(0); }});
+                [this]() { selectModeIndex(0); },
+                false, false, false, QStringLiteral("pages")});
   items.append({tr("Study"), QIcon(),
-                [this]() { selectModeIndex(1); }});
+                [this]() { selectModeIndex(1); },
+                false, false, false, QStringLiteral("library")});
   if (!m_webBookmarks.isEmpty())
     items.append({QString(), QIcon(), {}, false, true});
   for (int i = 0; i < m_webBookmarks.size(); ++i) {
     const int idx = 2 + i;
     items.append({m_webBookmarks[i].title, QIcon(), [this, idx]() {
       selectModeIndex(idx);
-    }});
+    }, false, false, false, QStringLiteral("link")});
   }
   items.append({QString(), QIcon(), {}, false, true});
   items.append({tr("URL hinzufügen…"), QIcon(),
-                [this]() { showAddWebBookmarkDialog(); }});
+                [this]() { showAddWebBookmarkDialog(); },
+                false, false, false, QStringLiteral("plus")});
   items.append({tr("Web-Lesezeichen verwalten…"), QIcon(),
-                [this]() { showManageWebBookmarksDialog(); }});
+                [this]() { showManageWebBookmarksDialog(); },
+                false, false, false, QStringLiteral("bookmarks")});
   BlopInWindowMenu::show(this, anchor->mapToGlobal(QPoint(0, anchor->height())), items);
 #else
   QMenu menu(this);
   menu.setStyleSheet(blopWebMenuStyleSheet());
-  QAction *aNotes = menu.addAction(tr("Notizen"));
+  const QColor modeInk = BlopOverlay::textPrimary();
+  QAction *aNotes = menu.addAction(
+      createModernIcon(QStringLiteral("pages"), modeInk), tr("Notizen"));
   aNotes->setData(0);
-  QAction *aStudy = menu.addAction(tr("Study"));
+  QAction *aStudy = menu.addAction(
+      createModernIcon(QStringLiteral("library"), modeInk), tr("Study"));
   aStudy->setData(1);
   if (!m_webBookmarks.isEmpty())
     menu.addSeparator();
   for (int i = 0; i < m_webBookmarks.size(); ++i) {
-    QAction *a = menu.addAction(m_webBookmarks[i].title);
+    QAction *a = menu.addAction(
+        createModernIcon(QStringLiteral("link"), modeInk),
+        m_webBookmarks[i].title);
     a->setData(2 + i);
   }
   menu.addSeparator();
-  QAction *aAdd = menu.addAction(tr("URL hinzufügen…"));
+  QAction *aAdd = menu.addAction(
+      createModernIcon(QStringLiteral("plus"), modeInk),
+      tr("URL hinzufügen…"));
   aAdd->setData(-1);
-  QAction *aManage = menu.addAction(tr("Web-Lesezeichen verwalten…"));
+  QAction *aManage = menu.addAction(
+      createModernIcon(QStringLiteral("bookmarks"), modeInk),
+      tr("Web-Lesezeichen verwalten…"));
   aManage->setData(-2);
   QAction *chosen =
       menu.exec(anchor->mapToGlobal(QPoint(0, anchor->height())));
@@ -5792,7 +5772,9 @@ void MainWindow::openSettingsShell() {
               ProfileEditorDialog editor(p, this);
               connect(&editor, &ProfileEditorDialog::previewRequested, this,
                       &MainWindow::applyProfile);
-              if (BlopModal::execBlocking(this, &editor) == QDialog::Accepted) {
+              if (BlopModal::execBlocking(this, &editor, BlopModal::Mode::Auto,
+                                          qMin(UiScale::dp(600), 699)) ==
+                  QDialog::Accepted) {
                 m_profileManager->updateProfile(editor.getProfile(), true);
                 applyProfile(editor.getProfile());
               } else {
@@ -6673,15 +6655,8 @@ void MainWindow::applyTheme() {
           "QTabBar::tab { background: %3; color: #888; padding: 10px "
           "25px; border-top-left-radius: 12px; border-top-right-radius: 12px; "
           "margin-right: 2px;} "
-          "QTabBar::tab:selected { background: %1; color: white; } "
-          "QMenu { background-color: %3; border: 1px solid %4; "
-          "border-radius: 10px; padding: 10px; color: %5; } "
-          "QMenu::item { padding: 8px 20px; border-radius: 5px; } "
-          "QMenu::item:selected { background-color: %2; color: white; } ")
-          .arg(c, c_light,
-               BlopTheme::surfaceBackground().name(QColor::HexRgb),
-               BlopTheme::borderDefault().name(QColor::HexRgb),
-               BlopTheme::textPrimary().name(QColor::HexRgb));
+          "QTabBar::tab:selected { background: %1; color: white; } ")
+          .arg(c, c_light);
 #ifdef Q_OS_ANDROID
   style += QString(
       "QScrollBar:vertical {"
@@ -7372,9 +7347,9 @@ void MainWindow::showLibrarySizeMenu(const QPoint &globalPos) {
     return;
   auto item = [this](const QString &label, int density) {
     BlopInWindowMenu::Item it;
-    it.label = (m_libraryDensity == density ? QStringLiteral("✓  ")
-                                            : QStringLiteral("    ")) +
-               label;
+    it.label = label;
+    it.checkable = true;
+    it.checked = (m_libraryDensity == density);
     it.handler = [this, density]() { setLibraryDensity(density); };
     return it;
   };
@@ -13465,6 +13440,7 @@ void MainWindow::createCloudFolder() {
 void MainWindow::showCloudContextMenu(const QPoint &globalPos,
                                       const QModelIndex &index) {
   QMenu menu(this);
+  menu.setStyleSheet(blopWebMenuStyleSheet());
   if (index.isValid()) {
     const bool isFolder = index.data(Qt::UserRole + 14).toBool();
     menu.addAction(isFolder ? QStringLiteral("Öffnen")
@@ -16598,17 +16574,22 @@ void MainWindow::setupRightSidebar() {
 }
 
 void MainWindow::refreshPageSettingsTheme() {
-  // Light Mode large modal: white surface, left nav, primary-light tiles.
+  // Themengetreue Karte: BlopOverlay-Tokens, Editor-Akzent (#5B9DFF) fuer
+  // Nav-Auswahl, Segmente, Slider und Checkboxen.
   if (!m_pageSettingsCard)
     return;
-  const QString surfaceBg = BlopStyle::paperSurface().name(QColor::HexRgb);
-  const QString appBg = BlopStyle::paperBg().name(QColor::HexRgb);
-  const QString surfaceMuted = BlopStyle::paperChipBg().name(QColor::HexRgb);
-  const QString textPrimary = BlopStyle::paperInk().name(QColor::HexRgb);
-  const QString textSecondary = BlopStyle::paperInkMuted().name(QColor::HexRgb);
-  const QString border = BlopStyle::paperBorder().name(QColor::HexRgb);
-  const QString accent = BlopTheme::accentPrimary().name(QColor::HexRgb);
-  const int radLg = UiScale::dp(BlopStyle::radiusLgDp());
+  const auto kCtx = BlopOverlay::Context::Editor;
+  const QString surfaceBg =
+      BlopOverlay::css(BlopOverlay::cardColor());
+  const QString appBg = BlopOverlay::css(BlopOverlay::inputBg());
+  const QString surfaceMuted = BlopOverlay::css(BlopOverlay::inputBg());
+  const QString textPrimary = BlopOverlay::css(BlopOverlay::textPrimary());
+  const QString textSecondary =
+      BlopOverlay::css(BlopOverlay::textSecondary());
+  const QString border = BlopOverlay::css(BlopOverlay::borderColor());
+  const QString accent = BlopOverlay::css(BlopOverlay::accent(kCtx));
+  const QString accentSoft = BlopOverlay::css(BlopOverlay::accentSoft(kCtx));
+  const int radLg = UiScale::dp(BlopOverlay::kDialogRadiusDp);
 
   m_pageSettingsCard->setAttribute(Qt::WA_StyledBackground, true);
   m_pageSettingsCard->setProperty("blopOwnsBackground", true);
@@ -16656,7 +16637,21 @@ void MainWindow::refreshPageSettingsTheme() {
                                .arg(surfaceBg, QString::number(radLg)));
   }
 
-  const QString navQss = BlopStyle::paperSideNavQss();
+  // Nav-Auswahl: weiche Akzent-Fuellung + Akzent-Randleiste (Editor-Kontext).
+  const QString navQss = QStringLiteral(
+      "QPushButton {"
+      "  background: transparent; color: %1; border: none;"
+      "  border-left: 3px solid transparent; border-radius: %2px;"
+      "  text-align: left; padding: 12px 14px; font-size: 13px;"
+      "  font-weight: 600; min-height: %3px; }"
+      "QPushButton:checked {"
+      "  background: %4; color: %5; border-left: 3px solid %5; }"
+      "QPushButton:hover:!checked { background: %6; color: %7; }")
+      .arg(textSecondary,
+           QString::number(UiScale::dp(BlopStyle::radiusMdDp())),
+           QString::number(UiScale::dp(BlopStyle::touchTargetMinDp())),
+           accentSoft, accent,
+           BlopOverlay::css(BlopOverlay::hoverFill()), textPrimary);
   if (m_pageSettingsNavOptions)
     m_pageSettingsNavOptions->setStyleSheet(navQss);
   if (m_pageSettingsNavTools)
@@ -16681,7 +16676,7 @@ void MainWindow::refreshPageSettingsTheme() {
         .arg(textSecondary));
   }
 
-  const QString segmentBtnQss = BlopStyle::paperSegmentQss();
+  const QString segmentBtnQss = BlopOverlay::segmentQss(kCtx);
   for (QPushButton *b : {m_btnFormatInfinite, m_btnFormatA4, m_btnStyleBlank,
                           m_btnStyleLined, m_btnStyleSquared, m_btnStyleDotted}) {
     if (b) {
@@ -16689,7 +16684,19 @@ void MainWindow::refreshPageSettingsTheme() {
       b->setStyleSheet(segmentBtnQss);
     }
   }
-  const QString themeTileQss = BlopStyle::paperThemeTileQss();
+  // Theme-Kacheln (Hell/Dunkel): Kartenflaeche + Akzent-Rahmen im Checked.
+  const QString themeTileQss = QStringLiteral(
+      "QPushButton {"
+      "  background: %1; color: %2; border: 2px solid %3;"
+      "  border-radius: %4px; padding: 10px 12px; min-height: %5px;"
+      "  max-height: %5px; font-size: 14px; font-weight: 700;"
+      "  text-align: center; }"
+      "QPushButton:checked {"
+      "  background: %6; color: %7; border: 2px solid %7; }"
+      "QPushButton:hover:!checked { background: %8; border-color: %7; }")
+      .arg(surfaceMuted, textPrimary, border, QString::number(radLg),
+           QString::number(UiScale::dp(60)), accentSoft, accent,
+           BlopOverlay::css(BlopOverlay::hoverFill()));
   if (m_btnColorWhite) {
     m_btnColorWhite->setFixedHeight(UiScale::dp(60));
     m_btnColorWhite->setStyleSheet(themeTileQss);
@@ -16726,8 +16733,7 @@ void MainWindow::refreshPageSettingsTheme() {
       "QComboBox::drop-down { border: 0px; }"
       "QComboBox QAbstractItemView { background: %1; color: %2;"
       "  selection-background-color: %4; selection-color: %2; }")
-      .arg(surfaceBg, textPrimary, border,
-           BlopStyle::paperPrimaryLight().name(QColor::HexRgb),
+      .arg(surfaceBg, textPrimary, border, accentSoft,
            QString::number(UiScale::dp(BlopStyle::radiusMdDp())),
            QString::number(UiScale::dp(BlopStyle::touchTargetMinDp() - 8)));
   if (m_comboToolbarStyle) m_comboToolbarStyle->setStyleSheet(comboQss);
@@ -16749,28 +16755,41 @@ void MainWindow::refreshPageSettingsTheme() {
       "QCheckBox::indicator { width: 18px; height: 18px; border-radius: 4px;"
       "  border: 1.5px solid %2; background: %3; }"
       "QCheckBox::indicator:checked {"
-      "  background: #2563EB; border: 1.5px solid #2563EB;"
+      "  background: %5; border: 1.5px solid %5;"
       "  image: url(:/assets/check_white.svg); }")
       .arg(textPrimary, border, surfaceBg,
-           QString::number(UiScale::dp(BlopStyle::touchTargetMinDp() - 4)));
+           QString::number(UiScale::dp(BlopStyle::touchTargetMinDp() - 4)),
+           accent);
   const QString radioQss = QStringLiteral(
       "QRadioButton { color: %1; background: transparent; font-size: 13px;"
       "  spacing: 8px; min-height: %4px; }"
       "QRadioButton::indicator { width: 16px; height: 16px; border-radius: 8px;"
       "  border: 1.5px solid %2; background: %3; }"
       "QRadioButton::indicator:checked {"
-      "  background: #2563EB; border: 1.5px solid #2563EB;"
+      "  background: %5; border: 1.5px solid %5;"
       "  image: url(:/assets/radio_dot_white.svg); }")
       .arg(textPrimary, border, surfaceBg,
-           QString::number(UiScale::dp(BlopStyle::touchTargetMinDp() - 4)));
+           QString::number(UiScale::dp(BlopStyle::touchTargetMinDp() - 4)),
+           accent);
   for (QCheckBox *cb : m_pageSettingsCard->findChildren<QCheckBox *>())
     cb->setStyleSheet(checkQss);
   for (QRadioButton *rb : m_pageSettingsCard->findChildren<QRadioButton *>())
     rb->setStyleSheet(radioQss);
 
+  // + Tag Chip: Outline-Style aus den Overlay-Tokens, Hover = Akzent.
   if (auto *addTag = m_pageSettingsCard->findChild<QPushButton *>(
           QStringLiteral("pageSettingsAddTag")))
-    addTag->setStyleSheet(BlopStyle::paperOutlineChipQss());
+    addTag->setStyleSheet(QStringLiteral(
+        "QPushButton {"
+        "  background: transparent; color: %1; border: 1px solid %2;"
+        "  border-radius: %3px; padding: 10px 12px; min-height: %4px;"
+        "  font-size: 12px; font-weight: 600; }"
+        "QPushButton:hover { background: %5; border-color: %6; color: %6; }"
+        "QPushButton:pressed { background: %5; }")
+        .arg(textPrimary, border,
+             QString::number(UiScale::dp(BlopStyle::radiusMdDp())),
+             QString::number(UiScale::dp(BlopStyle::touchTargetMinDp() - 4)),
+             accentSoft, accent));
 
   for (QLabel *lbl : m_pageSettingsCard->findChildren<QLabel *>()) {
     if (lbl == m_lblActiveNote)
@@ -18077,7 +18096,8 @@ void MainWindow::onEditorNoteOverflowMenu() {
   QList<BlopInWindowMenu::Item> items;
   items.append({QStringLiteral("Optionen && Tags…"),
                 SelectionMenuIcons::gearIcon(),
-                [this]() { setPageSettingsOverlayVisible(true); }});
+                [this]() { setPageSettingsOverlayVisible(true); },
+                false, false, false, QStringLiteral("settings_pill")});
   items.append({QString(), QIcon(), {}, false, true});
   items.append({QStringLiteral("An Breite anpassen"),
                 SelectionMenuIcons::fitWidthIcon(),
@@ -18094,7 +18114,8 @@ void MainWindow::onEditorNoteOverflowMenu() {
                     cv->fitPage();
                     updateNoteBottomChrome();
                   }
-                }});
+                },
+                false, false, false, QStringLiteral("fit_page")});
 #ifdef Q_OS_ANDROID
   items.append({QString(), QIcon(), {}, false, true});
   items.append({QStringLiteral("Als PDF exportieren"), QIcon(),
@@ -18116,7 +18137,8 @@ void MainWindow::onEditorNoteOverflowMenu() {
                          : QStringLiteral("Fehler"),
                       ok ? QStringLiteral("PDF gespeichert:\n%1").arg(path)
                          : QStringLiteral("PDF-Export fehlgeschlagen."));
-                }});
+                },
+                false, false, false, QStringLiteral("file_output")});
   items.append({QStringLiteral("Als Bild exportieren"), QIcon(),
                 [this, cv]() {
                   if (!cv)
@@ -18136,7 +18158,8 @@ void MainWindow::onEditorNoteOverflowMenu() {
                          : QStringLiteral("Fehler"),
                       ok ? QStringLiteral("Bild gespeichert:\n%1").arg(path)
                          : QStringLiteral("Bild-Export fehlgeschlagen."));
-                }});
+                },
+                false, false, false, QStringLiteral("image")});
   items.append({QStringLiteral("PDF importieren"), QIcon(), [this, cv]() {
                   if (!cv)
                     return;
@@ -18156,8 +18179,10 @@ void MainWindow::onEditorNoteOverflowMenu() {
                                : QStringLiteral(
                                      "PDF konnte nicht importiert werden."));
                       });
-                }});
-  BlopInWindowMenu::show(this, globalPos, items);
+                },
+                false, false, false, QStringLiteral("file_input")});
+  BlopInWindowMenu::show(this, globalPos, items,
+                         BlopOverlay::Context::Editor);
 #else
   // Desktop infinite: same export/options actions as the floating ⋯.
   items.append({QString(), QIcon(), {}, false, true});
@@ -18180,7 +18205,8 @@ void MainWindow::onEditorNoteOverflowMenu() {
                          : QStringLiteral("Fehler"),
                       ok ? QStringLiteral("PDF gespeichert:\n%1").arg(path)
                          : QStringLiteral("PDF-Export fehlgeschlagen."));
-                }});
+                },
+                false, false, false, QStringLiteral("file_output")});
   items.append({QStringLiteral("Als Bild exportieren"), QIcon(),
                 [this, cv]() {
                   if (!cv)
@@ -18200,8 +18226,10 @@ void MainWindow::onEditorNoteOverflowMenu() {
                          : QStringLiteral("Fehler"),
                       ok ? QStringLiteral("Bild gespeichert:\n%1").arg(path)
                          : QStringLiteral("Bild-Export fehlgeschlagen."));
-                }});
-  BlopInWindowMenu::show(this, globalPos, items);
+                },
+                false, false, false, QStringLiteral("image")});
+  BlopInWindowMenu::show(this, globalPos, items,
+                         BlopOverlay::Context::Editor);
 #endif
 }
 
@@ -18549,6 +18577,7 @@ protected:
       if (n.isHub || !n.pinned || !n.rect.contains(e->pos()))
         continue;
       QMenu menu(this);
+      menu.setStyleSheet(blopWebMenuStyleSheet());
       QAction *rm = menu.addAction(QStringLiteral("Verknüpfung entfernen"));
       if (menu.exec(e->globalPos()) == rm)
         removeLink(n.path);
@@ -18909,24 +18938,34 @@ void MainWindow::onFileDoubleClicked(const QModelIndex &index) {
       connect(noteBtn, &QPushButton::clicked, this, [this, canvas, capPath](){
           QMenu *menu = new QMenu(this);
           menu->setAttribute(Qt::WA_DeleteOnClose);
-          menu->setStyleSheet(QStringLiteral(
-              "QMenu { background: #FFFFFF; border: 1px solid #E2E8F0;"
-              "  border-radius: 10px; padding: 6px; }"
-              "QMenu::item { color: #1E293B; padding: 10px 20px;"
-              "  border-radius: 6px; font-size: 13px; }"
-              "QMenu::item:selected { background: %1; color: white; }")
-                                  .arg(NoteChrome::accent().name(
-                                      QColor::HexRgb)));
-          auto *actLayout = menu->addAction("Seitenlayout...");
-          auto *actOptions = menu->addAction("Optionen && Tags...");
+          menu->setStyleSheet(BlopOverlay::menuQss());
+          const QColor menuInk = BlopOverlay::textPrimary();
+          auto *actLayout = menu->addAction(
+              createModernIcon(QStringLiteral("layout_rows"), menuInk),
+              QStringLiteral("Seitenlayout..."));
+          auto *actOptions = menu->addAction(
+              createModernIcon(QStringLiteral("settings_pill"), menuInk),
+              QStringLiteral("Optionen && Tags..."));
           menu->addSeparator();
-          auto *actPdf = menu->addAction("\U00002714  Als PDF exportieren");
-          auto *actImg = menu->addAction("\U0001F5BC  Als Bild exportieren");
+          auto *actPdf = menu->addAction(
+              createModernIcon(QStringLiteral("file_output"), menuInk),
+              QStringLiteral("Als PDF exportieren"));
+          auto *actImg = menu->addAction(
+              createModernIcon(QStringLiteral("image"), menuInk),
+              QStringLiteral("Als Bild exportieren"));
           menu->addSeparator();
-          auto *actImportPdf = menu->addAction("PDF importieren");
-          auto *actShareUser = menu->addAction("Mit Username teilen...");
-          auto *actCreateLink = menu->addAction("Share-Link erstellen...");
-          auto *actImportLink = menu->addAction("Datei aus Link importieren...");
+          auto *actImportPdf = menu->addAction(
+              createModernIcon(QStringLiteral("file_input"), menuInk),
+              QStringLiteral("PDF importieren"));
+          auto *actShareUser = menu->addAction(
+              createModernIcon(QStringLiteral("share"), menuInk),
+              QStringLiteral("Mit Username teilen..."));
+          auto *actCreateLink = menu->addAction(
+              createModernIcon(QStringLiteral("link"), menuInk),
+              QStringLiteral("Share-Link erstellen..."));
+          auto *actImportLink = menu->addAction(
+              createModernIcon(QStringLiteral("import"), menuInk),
+              QStringLiteral("Datei aus Link importieren..."));
           auto *chosen = menu->exec(QCursor::pos());
           QFileInfo fi(capPath);
           if (chosen == actLayout || chosen == actOptions) {
@@ -19564,34 +19603,42 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
 
   const auto populateMenu = [this, persistent, doShareUser, doCreateLink,
                              doImportLink, explorerExtras](QMenu *menu) {
+    const QColor menuInk = BlopOverlay::textPrimary();
+    auto act = [this, menu, menuInk](const QString &glyph, const QString &text,
+                                   std::function<void()> fn) {
+      QAction *a = menu->addAction(
+          createModernIcon(glyph, menuInk), text);
+      QObject::connect(a, &QAction::triggered, this, [fn]() { fn(); });
+      return a;
+    };
     const QString pathEarly = m_fileModel->filePath(QModelIndex(persistent));
     const bool isDirEarly = m_fileModel->isDir(QModelIndex(persistent));
     if (explorerExtras && !isPathInLibraryTrash(pathEarly)) {
       const QString folder =
           isDirEarly ? pathEarly : QFileInfo(pathEarly).absolutePath();
-      menu->addAction(QStringLiteral("Neue Notiz hier"),
-                      [this, folder]() {
+      act(QStringLiteral("plus"), QStringLiteral("Neue Notiz hier"),
+          [this, folder]() {
                         navigateLibraryToPath(folder);
                         onNewPage();
                       });
-      menu->addAction(QStringLiteral("Neuer Ordner hier"),
-                      [this, folder]() {
+      act(QStringLiteral("folder"), QStringLiteral("Neuer Ordner hier"),
+          [this, folder]() {
                         navigateLibraryToPath(folder);
                         onCreateFolder();
                       });
       menu->addSeparator();
     }
 
-    menu->addAction(QStringLiteral("Öffnen"), [this, persistent]() {
+    act(QStringLiteral("open"), QStringLiteral("Öffnen"), [this, persistent]() {
       if (!persistent.isValid()) return;
       onFileDoubleClicked(QModelIndex(persistent));
     });
-    menu->addAction(QStringLiteral("Umbenennen"), [this, persistent]() {
+    act(QStringLiteral("pencil"), QStringLiteral("Umbenennen"), [this, persistent]() {
       if (!persistent.isValid()) return;
       startRename(QModelIndex(persistent));
     });
     if (!isPathInLibraryTrash(pathEarly)) {
-      menu->addAction(QStringLiteral("Duplizieren"), [this, pathEarly]() {
+      act(QStringLiteral("copy"), QStringLiteral("Duplizieren"), [this, pathEarly]() {
         duplicateLibraryItem(pathEarly);
       });
     }
@@ -19604,7 +19651,8 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
 
     if (inTrash) {
       menu->addSeparator();
-      menu->addAction(
+      act(
+          QStringLiteral("undo"),
           n > 1 ? QStringLiteral("Wiederherstellen (%1)").arg(n)
                 : QStringLiteral("Wiederherstellen"),
           [this, targets]() {
@@ -19618,10 +19666,11 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
               m_fileListView->viewport()->update();
             }
           });
-      menu->addAction(QStringLiteral("Papierkorb leeren\u2026"), this,
-                      &MainWindow::emptyLibraryTrash);
+      act(QStringLiteral("trash"), QStringLiteral("Papierkorb leeren\u2026"),
+          [this]() { emptyLibraryTrash(); });
       menu->addSeparator();
-      menu->addAction(
+      act(
+          QStringLiteral("trash"),
           n > 1 ? QStringLiteral("Endgültig löschen (%1)").arg(n)
                 : QStringLiteral("Endgültig löschen"),
           [this, targets]() {
@@ -19672,7 +19721,8 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
         return out.isEmpty() ? QStringList{path} : out;
       }();
       const int nn = noteTargets.size();
-      menu->addAction(
+      act(
+          QStringLiteral("star"),
           nn > 1
               ? (fav ? QStringLiteral("Aus Favoriten entfernen (%1)").arg(nn)
                      : QStringLiteral("Zu Favoriten (%1)").arg(nn))
@@ -19711,17 +19761,19 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
       addColor(LibraryOrgStore::ColorLabel::Violet);
       addColor(LibraryOrgStore::ColorLabel::Slate);
 
-      menu->addAction(
+      act(
+          QStringLiteral("tag"),
           nn > 1 ? QStringLiteral("Tags zuweisen\u2026 (%1)").arg(nn)
                  : QStringLiteral("Tags zuweisen\u2026"),
           [this, noteTargets]() { assignTagsForNotePaths(noteTargets); });
     }
 
     menu->addSeparator();
-    menu->addAction(QStringLiteral("Mit Username teilen\u2026"), doShareUser);
-    menu->addAction(QStringLiteral("Share-Link erstellen\u2026"), doCreateLink);
-    menu->addAction(QStringLiteral("Datei aus Link importieren\u2026"), doImportLink);
-    menu->addAction(
+    act(QStringLiteral("share"), QStringLiteral("Mit Username teilen\u2026"), doShareUser);
+    act(QStringLiteral("link"), QStringLiteral("Share-Link erstellen\u2026"), doCreateLink);
+    act(QStringLiteral("import"), QStringLiteral("Datei aus Link importieren\u2026"), doImportLink);
+    act(
+        QStringLiteral("trash"),
         n > 1 ? QStringLiteral("In Papierkorb (%1)").arg(n)
               : QStringLiteral("Löschen"),
         [this, targets]() {
@@ -19772,19 +19824,19 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
                 [this, persistent]() {
                   if (!persistent.isValid()) return;
                   onFileDoubleClicked(QModelIndex(persistent));
-                }, false, false});
+                }, false, false, false, QStringLiteral("open")});
   items.append({QStringLiteral("Umbenennen"), QIcon(),
                 [this, persistent]() {
                   if (!persistent.isValid()) return;
                   startRename(QModelIndex(persistent));
-                }, false, false});
+                }, false, false, false, QStringLiteral("pencil")});
   if (!isPathInLibraryTrash(m_fileModel->filePath(QModelIndex(persistent)))) {
     items.append({QStringLiteral("Duplizieren"), QIcon(),
                   [this, persistent]() {
                     if (!persistent.isValid()) return;
                     duplicateLibraryItem(
                         m_fileModel->filePath(QModelIndex(persistent)));
-                  }, false, false});
+                  }, false, false, false, QStringLiteral("copy")});
   }
   {
     const QString path = m_fileModel->filePath(QModelIndex(persistent));
@@ -19808,9 +19860,10 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
                m_fileListView->viewport()->update();
              }
            },
-           false, false});
+           false, false, false, QStringLiteral("undo")});
       items.append({QStringLiteral("Papierkorb leeren\u2026"), QIcon(),
-                    [this]() { emptyLibraryTrash(); }, false, false});
+                    [this]() { emptyLibraryTrash(); },
+                    false, false, false, QStringLiteral("trash")});
       items.append({QString(), QIcon(), {}, false, true});
       items.append(
           {n > 1 ? QStringLiteral("Endgültig löschen (%1)").arg(n)
@@ -19842,7 +19895,7 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
              applyLibraryFilters();
              updateLibraryHeader();
            },
-           true, false});
+           true, false, false, QStringLiteral("trash")});
       BlopInWindowMenu::show(this, globalPos, items);
       return;
     }
@@ -19870,19 +19923,19 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
                m_fileListView->viewport()->update();
              applyLibraryFilters();
            },
-           false, false});
+           false, false, false, QStringLiteral("star")});
       items.append(
           {nn > 1 ? QStringLiteral("Tags zuweisen\u2026 (%1)").arg(nn)
                   : QStringLiteral("Tags zuweisen\u2026"),
            QIcon(),
            [this, noteTargets]() { assignTagsForNotePaths(noteTargets); },
-           false, false});
+           false, false, false, QStringLiteral("tag")});
     }
   }
   items.append({QString(), QIcon(), {}, false, true});
-  items.append({QStringLiteral("Mit Username teilen\u2026"), QIcon(), doShareUser, false, false});
-  items.append({QStringLiteral("Share-Link erstellen\u2026"), QIcon(), doCreateLink, false, false});
-  items.append({QStringLiteral("Datei aus Link importieren\u2026"), QIcon(), doImportLink, false, false});
+  items.append({QStringLiteral("Mit Username teilen\u2026"), QIcon(), doShareUser, false, false, false, QStringLiteral("share")});
+  items.append({QStringLiteral("Share-Link erstellen\u2026"), QIcon(), doCreateLink, false, false, false, QStringLiteral("link")});
+  items.append({QStringLiteral("Datei aus Link importieren\u2026"), QIcon(), doImportLink, false, false, false, QStringLiteral("import")});
   items.append({QString(), QIcon(), {}, false, true});
   {
     const QString path = m_fileModel->filePath(QModelIndex(persistent));
@@ -19918,7 +19971,7 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
            applyLibraryFilters();
            updateLibraryHeader();
          },
-         true, false});
+         true, false, false, QStringLiteral("trash")});
   }
   BlopInWindowMenu::show(this, globalPos, items);
 #else
@@ -21236,6 +21289,7 @@ void MainWindow::refreshNoteChromeStyle() {
 
 void MainWindow::showNoteChromeEdgeMenu(const QPoint &globalPos) {
   QMenu menu(this);
+  menu.setStyleSheet(blopWebMenuStyleSheet());
   auto addEdge = [&](const QString &label, NoteChromeEdge edge) {
     QAction *a = menu.addAction(label);
     a->setCheckable(true);
@@ -22855,18 +22909,20 @@ void MainWindow::showNoteBookmarksMenu() {
     for (int idx : bms) {
       const QString title = view->pageTitle(idx);
       const bool here = (idx == view->currentPageIndex());
-      items.push_back(
-          {QStringLiteral("%1%2 — %3")
-               .arg(here ? QStringLiteral("★ ") : QString())
-               .arg(idx + 1)
-               .arg(title.isEmpty() ? QStringLiteral("Seite") : title),
-           QIcon(),
-           [this, idx]() {
-             if (auto *v = currentNoteView()) {
-               v->scrollToPage(idx, true);
-               updateNoteBottomChrome();
-             }
-           }});
+      BlopInWindowMenu::Item it;
+      it.label = QStringLiteral("%1 — %2")
+                     .arg(idx + 1)
+                     .arg(title.isEmpty() ? QStringLiteral("Seite") : title);
+      it.glyph = QStringLiteral("bookmark");
+      it.checkable = true;
+      it.checked = here;
+      it.handler = [this, idx]() {
+        if (auto *v = currentNoteView()) {
+          v->scrollToPage(idx, true);
+          updateNoteBottomChrome();
+        }
+      };
+      items.push_back(it);
     }
     BlopInWindowMenu::Item sepBm;
     sepBm.separator = true;
@@ -22889,24 +22945,29 @@ void MainWindow::showNoteBookmarksMenu() {
              next = bms.first(); // wrap
            v->scrollToPage(next, true);
            updateNoteBottomChrome();
-         }});
+         },
+         false, false, false, QStringLiteral("bookmarks")});
   }
   BlopInWindowMenu::Item sep;
   sep.separator = true;
   items.push_back(sep);
   const int cur = view->currentPageIndex();
-  items.push_back({view->isPageBookmarked(cur)
-                       ? QStringLiteral("Lesezeichen hier entfernen")
-                       : QStringLiteral("Aktuelle Seite markieren"),
-                   QIcon(),
-                   [this, cur]() {
-                     if (auto *v = currentNoteView()) {
-                       v->togglePageBookmark(cur);
-                       if (m_pageThumbnailSidebar)
-                         m_pageThumbnailSidebar->rebuild();
-                       updateNoteBottomChrome();
-                     }
-                   }});
+  BlopInWindowMenu::Item bmHere;
+  bmHere.label = view->isPageBookmarked(cur)
+                     ? QStringLiteral("Lesezeichen hier entfernen")
+                     : QStringLiteral("Aktuelle Seite markieren");
+  bmHere.glyph = QStringLiteral("bookmark");
+  bmHere.checkable = true;
+  bmHere.checked = view->isPageBookmarked(cur);
+  bmHere.handler = [this, cur]() {
+    if (auto *v = currentNoteView()) {
+      v->togglePageBookmark(cur);
+      if (m_pageThumbnailSidebar)
+        m_pageThumbnailSidebar->rebuild();
+      updateNoteBottomChrome();
+    }
+  };
+  items.push_back(bmHere);
   // Rename current page for clearer bookmark labels.
   items.push_back(
       {QStringLiteral("Seite umbenennen…"), QIcon(),
@@ -22927,12 +22988,13 @@ void MainWindow::showNoteBookmarksMenu() {
              m_pageThumbnailSidebar->rebuild();
            updateNoteBottomChrome();
          }
-       }});
+       },
+       false, false, false, QStringLiteral("pencil")});
   QPoint anchor(UiScale::dp(60), UiScale::dp(80));
   if (m_noteLeftRail)
     anchor = m_noteLeftRail->mapToGlobal(
         QPoint(m_noteLeftRail->width(), UiScale::dp(80)));
-  BlopInWindowMenu::show(this, anchor, items);
+  BlopInWindowMenu::show(this, anchor, items, BlopOverlay::Context::Editor);
 }
 
 void MainWindow::showNoteHistoryMenu() {
@@ -22948,7 +23010,7 @@ void MainWindow::showNoteHistoryMenu() {
            v->undo();
          updateNoteBottomChrome();
        },
-       false, false});
+       false, false, false, QStringLiteral("undo")});
   items.push_back(
       {QStringLiteral("Wiederholen (%1)").arg(view->redoDepth()),
        QIcon(),
@@ -22957,7 +23019,7 @@ void MainWindow::showNoteHistoryMenu() {
            v->redo();
          updateNoteBottomChrome();
        },
-       false, false});
+       false, false, false, QStringLiteral("redo")});
   BlopInWindowMenu::Item sep;
   sep.separator = true;
   items.push_back(sep);
@@ -22973,13 +23035,14 @@ void MainWindow::showNoteHistoryMenu() {
              v->scrollToPage(i, true);
              updateNoteBottomChrome();
            }
-         }});
+         },
+         false, false, false, QStringLiteral("pages")});
   }
   QPoint anchor(UiScale::dp(60), UiScale::dp(120));
   if (m_noteLeftRail)
     anchor = m_noteLeftRail->mapToGlobal(
         QPoint(m_noteLeftRail->width(), UiScale::dp(120)));
-  BlopInWindowMenu::show(this, anchor, items);
+  BlopInWindowMenu::show(this, anchor, items, BlopOverlay::Context::Editor);
 }
 
 void MainWindow::showNoteExportMenu(QWidget *anchor) {
@@ -23023,7 +23086,8 @@ void MainWindow::showNoteExportMenu(QWidget *anchor) {
                          : QStringLiteral("Fehler"),
                       ok ? QStringLiteral("PDF gespeichert:\n%1").arg(path)
                          : QStringLiteral("PDF-Export fehlgeschlagen."));
-                }});
+                },
+                false, false, false, QStringLiteral("file_output")});
   items.append({QStringLiteral("Als Bild exportieren"), QIcon(),
                 [this, cv]() {
                   if (!cv)
@@ -23043,8 +23107,10 @@ void MainWindow::showNoteExportMenu(QWidget *anchor) {
                          : QStringLiteral("Fehler"),
                       ok ? QStringLiteral("Bild gespeichert:\n%1").arg(path)
                          : QStringLiteral("Bild-Export fehlgeschlagen."));
-                }});
-  BlopInWindowMenu::show(this, globalPos, items);
+                },
+                false, false, false, QStringLiteral("image")});
+  BlopInWindowMenu::show(this, globalPos, items,
+                         BlopOverlay::Context::Editor);
 }
 
 void MainWindow::switchToSelectTool() { onToolSelect(); }
@@ -24374,7 +24440,8 @@ void MainWindow::runOverlayGallery(const QString &root) {
          defer([this]() {
            UiProfile p;
            ProfileEditorDialog editor(p, this);
-           BlopModal::execBlocking(this, &editor);
+           BlopModal::execBlocking(this, &editor, BlopModal::Mode::Auto,
+                                   qMin(UiScale::dp(600), 699));
          });
          return true;
        },

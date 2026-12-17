@@ -3035,11 +3035,13 @@ void SettingsDialog::onProfileContextMenu(const QPoint &pos) {
     QList<BlopInWindowMenu::Item> items;
     BlopInWindowMenu::Item edit;
     edit.label = QStringLiteral("Bearbeiten");
+    edit.glyph = QStringLiteral("pencil");
     edit.handler = [this, itemId]() { openEditor(itemId); };
     items.append(edit);
 
     BlopInWindowMenu::Item rename;
     rename.label = QStringLiteral("Umbenennen");
+    rename.glyph = QStringLiteral("compose");
     rename.handler = [this, itemId, itemText]() {
         bool ok = false;
         QString text = blopPromptText(
@@ -3056,6 +3058,7 @@ void SettingsDialog::onProfileContextMenu(const QPoint &pos) {
 
     BlopInWindowMenu::Item del;
     del.label = QStringLiteral("L\u00F6schen");
+    del.glyph = QStringLiteral("trash");
     del.destructive = true;
     del.handler = [this, itemId]() {
         if (blopConfirm(this, QStringLiteral("L\u00F6schen"),

@@ -81,9 +81,6 @@ ProfileEditorDialog::ProfileEditorDialog(UiProfile profile, QWidget *parent)
         m_previewToolbar->setScale(m_profile.toolbarScale);
     }
 
-    m_simpleContainer->setVisible(m_isSimpleMode);
-    m_complexContainer->setVisible(!m_isSimpleMode);
-
     updateSimpleFromComplex();
 }
 
@@ -96,15 +93,20 @@ void ProfileEditorDialog::setupUi() {
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setStyleSheet("background: transparent;");
+    // QAbstractScrollArea::sizeHint() ist ohne das winzig (Default-
+    // Viewport) — der BlopModal-Messpfad wuerde die Karte zu klein
+    // anlegen und Scrollbars zeigen. AdjustToContents meldet die
+    // volle Inhaltshoehe; scrollen bleibt als Fallback moeglich.
+    scroll->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
     BlopScroll::enableFingerScroll(scroll);
 
     QWidget *contentWidget = new QWidget(scroll);
     contentWidget->setStyleSheet("background: transparent;");
 
     // Das ursprüngliche Layout kommt jetzt in das contentWidget
-    QHBoxLayout *mainLayout = new QHBoxLayout(contentWidget);
-    mainLayout->setContentsMargins(20, 20, 20, 20);
-    mainLayout->setSpacing(20);
+    QVBoxLayout *mainLayout = new QVBoxLayout(contentWidget);
+    mainLayout->setContentsMargins(20, 18, 20, 16);
+    mainLayout->setSpacing(14);
 
     // --- LINKE SEITE ---
     QWidget *leftWidget = new QWidget(contentWidget);
@@ -234,27 +236,14 @@ void ProfileEditorDialog::setupUi() {
 
     leftLayout->addWidget(m_simpleContainer);
     leftLayout->addWidget(m_complexContainer);
+    leftLayout->addStretch(1);
 
-    // Buttons unten
-    QHBoxLayout *btns = new QHBoxLayout;
-    QPushButton *btnCancel = new QPushButton("Abbrechen", this);
-    connect(btnCancel, &QPushButton::clicked, this, &QDialog::reject);
-    QPushButton *btnSave = new QPushButton("Speichern", this);
-    btnSave->setStyleSheet(BlopOverlay::buttonPrimaryQss());
-    BlopRipple::attachPressFeedback(btnSave, 0.92);
-    BlopRipple::attachPressFeedback(btnCancel, 0.92);
-    connect(btnSave, &QPushButton::clicked, this, &QDialog::accept);
-    btnCancel->setStyleSheet(BlopOverlay::buttonSecondaryQss());
-    btnCancel->setCursor(Qt::PointingHandCursor);
-    btnSave->setCursor(Qt::PointingHandCursor);
-    btns->addStretch(1);
-    btns->addWidget(btnCancel);
-    btns->addWidget(btnSave);
-    leftLayout->addLayout(btns);
-
-    // --- RECHTE SEITE ---
+    // --- VORSCHAU (unter dem Inhalt gestapelt, damit die Karte kompakt
+    //     bleibt und nichts horizontal scrollt/clippt) ---
     m_previewBox = new QGroupBox("Vorschau (Radial)", contentWidget);
-    m_previewBox->setFixedWidth(200);
+    m_previewBox->setMinimumHeight(UiScale::dp(170));
+    m_previewBox->setMaximumHeight(UiScale::dp(190));
+    m_previewBox->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_previewBox->setStyleSheet(QStringLiteral(
         "QGroupBox { background: %1; border: 1px solid %2; }")
         .arg(BlopOverlay::css(BlopOverlay::inputBg()),
@@ -276,6 +265,28 @@ void ProfileEditorDialog::setupUi() {
         mainLayout->addWidget(m_previewBox, 0);
     }
 
+    // Standard-Buttonzeile ganz unten (secondary links, primary rechts).
+    QHBoxLayout *btns = new QHBoxLayout;
+    QPushButton *btnCancel = new QPushButton("Abbrechen", this);
+    connect(btnCancel, &QPushButton::clicked, this, &QDialog::reject);
+    QPushButton *btnSave = new QPushButton("Speichern", this);
+    btnSave->setStyleSheet(BlopOverlay::buttonPrimaryQss());
+    BlopRipple::attachPressFeedback(btnSave, 0.92);
+    BlopRipple::attachPressFeedback(btnCancel, 0.92);
+    connect(btnSave, &QPushButton::clicked, this, &QDialog::accept);
+    btnCancel->setStyleSheet(BlopOverlay::buttonSecondaryQss());
+    btnCancel->setCursor(Qt::PointingHandCursor);
+    btnSave->setCursor(Qt::PointingHandCursor);
+    btns->addStretch(1);
+    btns->addWidget(btnCancel);
+    btns->addWidget(btnSave);
+    mainLayout->addLayout(btns);
+
+    // Sichtbaren Modus VOR dem Messen setzen — sonst zaehlt der versteckte
+    // Container noch in den sizeHint und die Karte wird zu gross.
+    m_simpleContainer->setVisible(m_isSimpleMode);
+    m_complexContainer->setVisible(!m_isSimpleMode);
+
     // ScrollArea fertigstellen
     scroll->setWidget(contentWidget);
     dialogLayout->addWidget(scroll);
@@ -283,6 +294,10 @@ void ProfileEditorDialog::setupUi() {
     // Groesse an den Inhalt anpassen — keine Scrollbars im Standardfall.
     contentWidget->adjustSize();
     const QSize hint = contentWidget->sizeHint();
+    // Dem ScrollArea die gemessene Inhaltshoehe als Minimum geben: der
+    // BlopModal-Messpfad nimmt den sizeHint des Dialogs, und ohne Minimum
+    // bleibt der Viewport knapp zu klein (Buttons unten abgeschnitten).
+    scroll->setMinimumHeight(hint.height());
     if (!UiScale::isAndroidPhoneUi(this)) {
         const int maxW = parentWidget() ? parentWidget()->width() - 40
                                         : hint.width();
