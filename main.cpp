@@ -28,6 +28,9 @@
 #include "blop_observability.h"
 #include "blop_scroll.h"
 #include "blop_theme.h"
+#ifndef Q_OS_ANDROID
+#include "src/ui/blopoverlaystyle.h"
+#endif
 #include "bloplocale.h"
 #include "mainwindow.h"
 #ifndef Q_OS_ANDROID
@@ -271,6 +274,11 @@ int main(int argc, char *argv[]) {
   // as a *fallback* for first launch. Forcing setMode/setAccent here would
   // overwrite (and persist over) an explicit user choice on every start.
   BlopTheme::instance().install();
+#ifndef Q_OS_ANDROID
+  // App-weites QMenu-Styling (gleiche Tokens wie BlopInWindowMenu);
+  // erneuert sich bei themeChanged selbst.
+  BlopOverlay::installMenuStyle();
+#endif
 
   blopLogObservabilityBootstrap();
   blopInitCrashReporting();

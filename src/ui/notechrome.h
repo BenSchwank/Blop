@@ -63,7 +63,9 @@ inline QColor accent() { return QColor(91, 157, 255); }
 inline QColor accentSoft() { return QColor(91, 157, 255, 40); }
 
 /// Satin popup card shared by the note settings popup and the ⋯ tool menu:
-/// soft shadow stack + matte gradient + hairline + top bevel.
+/// soft shadow stack + matte gradient + hairline + top bevel. Colours follow
+/// the BlopOverlay card tokens (panelElevated fill, 8% hairline) so editor
+/// popups and shell overlays read as one family.
 inline void paintSatinPopupCard(QPainter &p, const QRectF &card, qreal rad,
                                 qreal s) {
   const bool dark = isDark();
@@ -75,18 +77,19 @@ inline void paintSatinPopupCard(QPainter &p, const QRectF &card, qreal rad,
   }
   QLinearGradient g(card.topLeft(), card.bottomLeft());
   if (dark) {
-    g.setColorAt(0.0, QColor(0x38, 0x39, 0x3E));
-    g.setColorAt(1.0, QColor(0x26, 0x27, 0x2B));
+    g.setColorAt(0.0, panelElevated().lighter(112));
+    g.setColorAt(1.0, panelElevated().darker(104));
   } else {
     g.setColorAt(0.0, QColor(0xFF, 0xFF, 0xFF));
-    g.setColorAt(1.0, QColor(0xEC, 0xED, 0xF0));
+    g.setColorAt(1.0, QColor(0xF2, 0xF3, 0xF5));
   }
   p.setBrush(g);
   p.drawRoundedRect(card, rad, rad);
-  p.setPen(QPen(dark ? QColor(0, 0, 0, 120) : QColor(0, 0, 0, 40), 1));
+  // Hairline = BlopOverlay::borderColor() (8% weiss / 8% schwarz).
+  p.setPen(QPen(dark ? QColor(255, 255, 255, 20) : QColor(0, 0, 0, 20), 1));
   p.setBrush(Qt::NoBrush);
   p.drawRoundedRect(card, rad, rad);
-  p.setPen(QPen(dark ? QColor(255, 255, 255, 40) : QColor(255, 255, 255, 230),
+  p.setPen(QPen(dark ? QColor(255, 255, 255, 22) : QColor(255, 255, 255, 230),
                 1));
   p.drawRoundedRect(card.adjusted(1, 1, -1, -1.6 * s), rad - 1, rad - 1);
 }
@@ -170,7 +173,8 @@ inline void clampPopupToHost(QWidget *popup, const QPoint &globalPos,
 /// die Referenz fuer Aufbau und Farben ist. Folgen dem Darstellungsmodus
 /// (Hell / Dunkel / System -> BlopTheme::isDark()).
 inline QColor studioFill() {
-  return isDark() ? QColor(0x18, 0x18, 0x18) : QColor(0xFF, 0xFF, 0xFF);
+  // Editor-Popover-Karte = BlopOverlay cardColor (eine Material-Familie).
+  return panelElevated();
 }
 inline QColor studioInk() {
   return isDark() ? QColor(0xF4, 0xF6, 0xFA) : QColor(0x22, 0x22, 0x22);
@@ -179,7 +183,8 @@ inline QColor studioMuted() {
   return isDark() ? QColor(0xAB, 0xAB, 0xAB) : QColor(0x6B, 0x6B, 0x6B);
 }
 inline QColor studioEdge() {
-  return isDark() ? QColor(255, 255, 255, 31) : QColor(0xE5, 0xE7, 0xEB);
+  // Hairline = BlopOverlay::borderColor() (8 % weiss / 8 % schwarz).
+  return isDark() ? QColor(255, 255, 255, 20) : QColor(0, 0, 0, 20);
 }
 
 /// Gemeinsames Stylesheet aller Werkzeug-Popover (Radierer, Formen, Messen):
@@ -199,7 +204,7 @@ inline QString studioPopoverStyle(const QString &objectName) {
                              : QStringLiteral("#94A3B8");
   QString qss = QStringLiteral(
       "QFrame#%1, QWidget#%1 {"
-      "  background: %2; border: 1px solid %3; border-radius: 12px;"
+      "  background: %2; border: 1px solid %3; border-radius: 14px;"
       "}"
       "QLabel { color: %5; font-size: 11px; font-weight: 600;"
       "  background: transparent; }"
@@ -276,10 +281,10 @@ protected:
         const QRectF r = QRectF(w->rect()).adjusted(0.5, 0.5, -0.5, -0.5);
         p.setPen(Qt::NoPen);
         p.setBrush(studioFill());
-        p.drawRoundedRect(r, 12, 12);
+        p.drawRoundedRect(r, 14, 14);
         p.setPen(QPen(studioEdge(), 1));
         p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(r, 12, 12);
+        p.drawRoundedRect(r, 14, 14);
       }
     }
     return QObject::eventFilter(obj, e);

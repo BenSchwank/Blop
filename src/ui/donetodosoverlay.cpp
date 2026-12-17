@@ -2,6 +2,7 @@
 
 #include "blop_dialogs.h"
 #include "blop_theme.h"
+#include "blopoverlaystyle.h"
 #include "blopstyle.h"
 #include "dashboardpage.h"
 #include "dashwidget.h"
@@ -27,21 +28,11 @@ namespace {
 
 bool dark() { return BlopTheme::instance().isDark(); }
 
-QString ink() {
-  return dark() ? QColor(255, 255, 255, 220).name(QColor::HexArgb)
-                : BlopStyle::paperInk().name(QColor::HexRgb);
-}
-QString muted() {
-  return dark() ? QColor(255, 255, 255, 150).name(QColor::HexArgb)
-                : BlopStyle::paperInkMuted().name(QColor::HexRgb);
-}
-QString accent() { return BlopTheme::accentPrimary().name(QColor::HexRgb); }
-QColor cardColor() {
-  return dark() ? BlopStyle::obsidianSheet() : QColor(QStringLiteral("#FFFFFF"));
-}
-QColor cardBorderColor() {
-  return dark() ? QColor(255, 255, 255, 22) : QColor(55, 53, 47, 28);
-}
+QString ink() { return BlopOverlay::css(BlopOverlay::textPrimary()); }
+QString muted() { return BlopOverlay::css(BlopOverlay::textSecondary()); }
+QString accent() { return BlopOverlay::css(BlopOverlay::accent()); }
+QColor cardColor() { return BlopOverlay::cardColor(); }
+QColor cardBorderColor() { return BlopOverlay::borderColor(); }
 
 QString quietBtnQss() {
   return QStringLiteral(
@@ -51,9 +42,7 @@ QString quietBtnQss() {
              "  border-radius: 6px;"
              "}"
              "QPushButton:hover { color: %2; background: %3; }")
-      .arg(muted(), ink(),
-           dark() ? QStringLiteral("rgba(255,255,255,0.06)")
-                  : QStringLiteral("rgba(15,23,42,0.05)"));
+      .arg(muted(), ink(), BlopOverlay::css(BlopOverlay::hoverFill()));
 }
 
 QRect lerpRect(const QRect &a, const QRect &b, qreal t) {
@@ -335,10 +324,16 @@ void DoneTodosOverlay::rebuildList() {
                              .arg(muted()));
       rl->addWidget(lbl, 1);
 
-      auto *reopen = new QPushButton(QStringLiteral("↺"), row);
+      auto *reopen = new QPushButton(row);
       reopen->setToolTip(QStringLiteral("Wieder öffnen"));
-      auto *del = new QPushButton(QStringLiteral("🗑"), row);
+      reopen->setIcon(BlopOverlay::glyphIcon(
+          QStringLiteral("undo"), BlopOverlay::textSecondary(),
+          UiScale::dp(13)));
+      auto *del = new QPushButton(row);
       del->setToolTip(QStringLiteral("Löschen"));
+      del->setIcon(BlopOverlay::glyphIcon(
+          QStringLiteral("trash"), BlopOverlay::textSecondary(),
+          UiScale::dp(13)));
       for (auto *b : {reopen, del}) {
         b->setCursor(Qt::PointingHandCursor);
         b->setFlat(true);
@@ -415,8 +410,7 @@ bool DoneTodosOverlay::eventFilter(QObject *watched, QEvent *event) {
 
 void DoneTodosOverlay::paintEvent(QPaintEvent *) {
   QPainter p(this);
-  QColor scrim(0, 0, 0, qRound((dark() ? 64 : 31) * m_t)); // 25% / 12%
-  p.fillRect(rect(), scrim);
+  BlopOverlay::paintScrim(p, rect(), m_t);
 }
 
 void DoneTodosOverlay::mousePressEvent(QMouseEvent *event) {

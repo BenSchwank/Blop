@@ -12,6 +12,7 @@
 #include "blop_dialogs.h"
 #include "blop_theme.h"
 #include "bloplocale.h"
+#include "blopoverlaystyle.h"
 #include "blop_scroll.h"
 #include "blopripple.h"
 #include "blopstyle.h"
@@ -156,13 +157,8 @@ public:
         hl->setContentsMargins(0, 0, 0, 0);
         hl->setSpacing(12);
 
-#ifndef Q_OS_ANDROID
-        const QString titleCol = QStringLiteral("#1C1E24");
-        const QString subCol = QStringLiteral("#6B6F76");
-#else
         const QString titleCol = settingsInk();
         const QString subCol = settingsInkMuted();
-#endif
         m_titleLbl = new QLabel(m_title, m_header);
         setThemedQss(m_titleLbl, QStringLiteral(
             "color: %1; font-size: 22px; font-weight: 700; letter-spacing: -0.3px;"
@@ -545,9 +541,11 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
 #ifndef Q_OS_ANDROID
     setThemedQss(hero, QStringLiteral(
         "#SettingsHero {"
-        "  background-color: #FFFFFF;"
-        "  border-bottom: 1px solid rgba(20,24,40,0.10);"
-        "}"));
+        "  background-color: %1;"
+        "  border-bottom: 1px solid %2;"
+        "}")
+        .arg(settingsContentRowBg().name(QColor::HexRgb),
+             BlopOverlay::css(BlopOverlay::borderColor())));
 #else
     if (useSettingsPaper()) {
         setLiteralQss(hero, QStringLiteral(
@@ -988,14 +986,18 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                 QStringLiteral(
                     "QPushButton { background-color: %1;"
                     "  border-radius: %2px;"
-                    "  border: 2px solid rgba(55,53,47,0.12); }"
-                    "QPushButton:hover { border: 2px solid rgba(55,53,47,0.35); }"
+                    "  border: 2px solid %3; }"
+                    "QPushButton:hover { border: 2px solid %4; }"
                     "QPushButton:checked {"
-                    "  border: 2.5px solid #1D4ED8;"
-                    "  outline: 2px solid #BFDBFE;"
+                    "  border: 2.5px solid %5;"
+                    "  outline: 2px solid %6;"
                     "}")
                     .arg(ch.color.name(QColor::HexRgb),
-                         QString::number(swatch / 2)));
+                         QString::number(swatch / 2),
+                         BlopOverlay::css(BlopOverlay::borderColor()),
+                         BlopOverlay::css(BlopOverlay::accentBorder()),
+                         BlopOverlay::css(BlopOverlay::accent()),
+                         BlopOverlay::css(BlopOverlay::accentSoft())));
             b->setChecked(ch.accent == activeAccent);
             accentGroup->addButton(b, static_cast<int>(ch.accent));
             BlopRipple::attachPressFeedback(b, 0.88);
@@ -1465,10 +1467,14 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                 "  font-size: 12px; font-weight: 600;"
                 "  color: %1; background: %2;"
                 "}")
-                                          .arg(on ? QStringLiteral("#FFFFFF")
-                                                  : QStringLiteral("#475569"),
-                                               on ? QStringLiteral("#2563EB")
-                                                  : QStringLiteral("#E2E8F0")));
+                                          .arg(on ? BlopOverlay::css(
+                                                        BlopOverlay::accentText())
+                                                  : BlopOverlay::css(
+                                                        BlopOverlay::textSecondary()),
+                                               on ? BlopOverlay::css(
+                                                        BlopOverlay::accent())
+                                                  : BlopOverlay::css(
+                                                        BlopOverlay::inputBg())));
         };
         restyleAuto();
         connect(autoToggle, &QPushButton::toggled, this,
@@ -1741,29 +1747,35 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
             "QListWidget {"
             "  background: transparent;"
             "  border: none;"
-            "  color: #334155;"
+            "  color: %1;"
             "  padding: 0;"
             "  outline: none;"
             "}"
             "QListWidget::item {"
-            "  background: #FFFFFF;"
-            "  border: 1px solid #E2E8F0;"
+            "  background: %2;"
+            "  border: 1px solid %3;"
             "  border-radius: 8px;"
             "  margin: 0 0 8px 0;"
             "  padding: 0 14px;"
             "  min-height: 44px;"
-            "  color: #334155;"
+            "  color: %1;"
             "}"
             "QListWidget::item:selected {"
-            "  background: #EFF6FF;"
-            "  border: 1.5px solid #2563EB;"
-            "  color: #1E3A8A;"
+            "  background: %4;"
+            "  border: 1.5px solid %5;"
+            "  color: %5;"
             "  font-weight: 600;"
             "}"
             "QListWidget::item:hover:!selected {"
-            "  background: #F8FAFC;"
-            "  border: 1px solid #CBD5E1;"
-            "}"));
+            "  background: %6;"
+            "  border: 1px solid %3;"
+            "}")
+            .arg(BlopOverlay::css(BlopOverlay::textPrimary()),
+                 BlopOverlay::css(BlopOverlay::inputBg()),
+                 BlopOverlay::css(BlopOverlay::borderColor()),
+                 BlopOverlay::css(BlopOverlay::accentSoft()),
+                 BlopOverlay::css(BlopOverlay::accent()),
+                 BlopOverlay::css(BlopOverlay::hoverFill())));
         m_profileList->setMinimumHeight(UiScale::dp(100));
         m_profileList->setMaximumHeight(UiScale::dp(120));
         m_profileList->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
@@ -1979,11 +1991,15 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
             btnConnect->setMinimumWidth(UiScale::dp(110));
             setLiteralQss(btnConnect, QStringLiteral(
                 "QPushButton {"
-                "  color: #334155; background: #FFFFFF;"
-                "  border: 1px solid #CBD5E1; border-radius: 6px;"
+                "  color: %1; background: %2;"
+                "  border: 1px solid %3; border-radius: 10px;"
                 "  padding: 0 14px; font-size: 12px; font-weight: 600;"
                 "}"
-                "QPushButton:hover { border-color: #94A3B8; background: #F8FAFC; }"));
+                "QPushButton:hover { background: %4; }")
+                .arg(BlopOverlay::css(BlopOverlay::textPrimary()),
+                     BlopOverlay::css(BlopOverlay::inputBg()),
+                     BlopOverlay::css(BlopOverlay::borderColor()),
+                     BlopOverlay::css(BlopOverlay::hoverFill())));
             auto *btnPrimary =
                 makeQuietAction(actions, QStringLiteral("Als Primär"));
             auto *btnFolder =
@@ -2162,17 +2178,7 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         customUrl->setFixedHeight(UiScale::dp(32));
         customUrl->setMinimumWidth(UiScale::dp(220));
         customUrl->setMaximumWidth(UiScale::dp(280));
-#ifndef Q_OS_ANDROID
-        setLiteralQss(customUrl, QStringLiteral(
-            "QLineEdit {"
-            "  background: #FFFFFF; color: #0F172A;"
-            "  border: 1px solid #CBD5E1; border-radius: 6px;"
-            "  padding: 0 10px; font-size: 12px;"
-            "}"
-            "QLineEdit:focus { border-color: #2563EB; }"));
-#else
         setTokenQss(customUrl, "input");
-#endif
         auto *btnEmbed =
             makeQuietAction(cardStorage, QStringLiteral("Verbinden →"));
         connect(btnEmbed, &QPushButton::clicked, this,

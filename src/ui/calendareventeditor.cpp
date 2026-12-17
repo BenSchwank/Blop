@@ -3,13 +3,13 @@
 #include "blop_dialogs.h"
 #include "blop_modal.h"
 #include "blop_theme.h"
+#include "blopoverlaystyle.h"
 #include "blopstyle.h"
 #include "uiscale.h"
 
 #include <QCheckBox>
 #include <QDateEdit>
 #include <QDialog>
-#include <QDialogButtonBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -18,26 +18,12 @@
 #include <QVBoxLayout>
 
 namespace {
-QString fieldQss() {
-  return BlopTheme::themed(
-      QStringLiteral("QLineEdit, QDateEdit, QTimeEdit {"
-                     "  background: %1; color: %2; border: 1px solid %3;"
-                     "  border-radius: 10px; padding: 8px 10px;"
-                     "}"
-                     "QLineEdit:focus, QDateEdit:focus, QTimeEdit:focus {"
-                     "  border: 1px solid %4;"
-                     "}")
-          .arg(BlopTheme::surfaceMuted().name(QColor::HexRgb),
-               BlopTheme::textPrimary().name(QColor::HexRgb),
-               BlopTheme::borderSubtle().name(QColor::HexRgb),
-               BlopTheme::accentPrimary().name(QColor::HexRgb)));
-}
+QString fieldQss() { return BlopOverlay::inputQss(); }
 
 QString captionQss() {
-  return BlopTheme::themed(
-      QStringLiteral("color: %1; font-size: 12px; font-weight: 550;"
-                     "background: transparent;")
-          .arg(BlopTheme::textSecondary().name()));
+  return QStringLiteral("color: %1; font-size: 12px; font-weight: 550;"
+                        "background: transparent;")
+      .arg(BlopOverlay::css(BlopOverlay::textSecondary()));
 }
 } // namespace
 
@@ -56,10 +42,7 @@ static bool runEditor(QWidget *parent, const CalendarEvent *existing,
   root->setSpacing(10);
 
   auto *heading = new QLabel(headingText, &dlg);
-  heading->setStyleSheet(BlopTheme::themed(
-      QStringLiteral("color: %1; font-size: 16px; font-weight: 700;"
-                     "background: transparent;")
-          .arg(BlopTheme::textPrimary().name())));
+  heading->setStyleSheet(BlopOverlay::titleQss());
   root->addWidget(heading);
 
   auto addCaption = [&](const QString &text) {
@@ -192,16 +175,23 @@ static bool runEditor(QWidget *parent, const CalendarEvent *existing,
   }
   paintSwatches();
 
-  auto *btns = new QDialogButtonBox(
-      QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-  btns->button(QDialogButtonBox::Ok)->setText(QStringLiteral("Speichern"));
-  btns->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("Abbrechen"));
-  btns->button(QDialogButtonBox::Ok)->setStyleSheet(BlopTheme::primaryButtonQss());
-  btns->button(QDialogButtonBox::Cancel)
-      ->setStyleSheet(BlopTheme::secondaryButtonQss());
-  QObject::connect(btns, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-  QObject::connect(btns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-  root->addWidget(btns);
+  auto *btnRow = new QHBoxLayout();
+  const auto bm = BlopOverlay::buttonRowMetrics();
+  btnRow->setSpacing(bm.spacing);
+  btnRow->setContentsMargins(0, bm.marginTop, 0, 0);
+  btnRow->addStretch(1);
+  auto *btnCancel = new QPushButton(QStringLiteral("Abbrechen"), &dlg);
+  btnCancel->setStyleSheet(BlopOverlay::buttonSecondaryQss());
+  btnCancel->setCursor(Qt::PointingHandCursor);
+  auto *btnSave = new QPushButton(QStringLiteral("Speichern"), &dlg);
+  btnSave->setStyleSheet(BlopOverlay::buttonPrimaryQss());
+  btnSave->setDefault(true);
+  btnSave->setCursor(Qt::PointingHandCursor);
+  btnRow->addWidget(btnCancel);
+  btnRow->addWidget(btnSave);
+  QObject::connect(btnSave, &QPushButton::clicked, &dlg, &QDialog::accept);
+  QObject::connect(btnCancel, &QPushButton::clicked, &dlg, &QDialog::reject);
+  root->addLayout(btnRow);
 
   title->setFocus();
   if (BlopModal::execBlocking(parent, &dlg, BlopModal::Mode::Card,

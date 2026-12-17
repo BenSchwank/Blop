@@ -2,6 +2,7 @@
 
 #include "blop_modal.h"
 #include "blop_theme.h"
+#include "blopoverlaystyle.h"
 #include "uiscale.h"
 
 #include <QDialog>
@@ -11,12 +12,15 @@
 #include <QListWidget>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSizePolicy>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
 namespace BlopDialogs {
 namespace {
+
+constexpr BlopOverlay::Context kCtx = BlopOverlay::Context::Shell;
 
 int execDialog(QWidget *parent, QDialog *dlg) {
 #ifdef Q_OS_ANDROID
@@ -27,6 +31,67 @@ int execDialog(QWidget *parent, QDialog *dlg) {
 #endif
 }
 
+QLabel *titleLabel(const QString &text, QWidget *parent) {
+  auto *l = new QLabel(text, parent);
+  l->setStyleSheet(QStringLiteral(
+                       "color: %1; font-size: 15px; font-weight: 600;"
+                       "background: transparent; border: none;")
+                       .arg(BlopOverlay::css(BlopOverlay::textPrimary())));
+  return l;
+}
+
+QLabel *bodyLabel(const QString &text, QWidget *parent, bool secondary) {
+  auto *l = new QLabel(text, parent);
+  l->setStyleSheet(QStringLiteral(
+                       "color: %1; font-size: %2px; background: transparent;"
+                       "border: none;")
+                       .arg(BlopOverlay::css(secondary
+                                                 ? BlopOverlay::textSecondary()
+                                                 : BlopOverlay::textPrimary()),
+                            QString::number(secondary ? 12 : 13)));
+  return l;
+}
+
+/// Bestaetigungs-Buttons: rechtsbuendig, sekundaer zuerst, primaer rechts.
+/// Destruktive Primaer-Buttons (Loeschen etc.) bekommen die rote Fuellung.
+QHBoxLayout *buttonRow(QDialog *dlg, const QString &rejectLabel,
+                       const QString &acceptLabel) {
+  auto *row = new QHBoxLayout();
+  const auto m = BlopOverlay::buttonRowMetrics();
+  row->setSpacing(m.spacing);
+  row->setContentsMargins(0, m.marginTop, 0, 0);
+  row->addStretch(1);
+
+  auto *no = new QPushButton(
+      rejectLabel.isEmpty() ? QObject::tr("Abbrechen") : rejectLabel, dlg);
+  no->setStyleSheet(BlopOverlay::buttonSecondaryQss());
+  no->setCursor(Qt::PointingHandCursor);
+  row->addWidget(no);
+  QObject::connect(no, &QPushButton::clicked, dlg, &QDialog::reject);
+
+  auto *yes = new QPushButton(
+      acceptLabel.isEmpty() ? QObject::tr("OK") : acceptLabel, dlg);
+  static const QRegularExpression kDestructive(
+      QStringLiteral("löschen|entfernen|zurücksetzen|delete|remove"),
+      QRegularExpression::CaseInsensitiveOption);
+  yes->setStyleSheet(kDestructive.match(acceptLabel).hasMatch()
+                         ? BlopOverlay::buttonDestructiveQss()
+                         : BlopOverlay::buttonPrimaryQss(kCtx));
+  yes->setDefault(true);
+  yes->setCursor(Qt::PointingHandCursor);
+  row->addWidget(yes);
+  QObject::connect(yes, &QPushButton::clicked, dlg, &QDialog::accept);
+  return row;
+}
+
+QVBoxLayout *dialogLayout(QDialog *dlg) {
+  auto *lay = new QVBoxLayout(dlg);
+  lay->setContentsMargins(UiScale::dp(18), UiScale::dp(16), UiScale::dp(18),
+                          UiScale::dp(14));
+  lay->setSpacing(UiScale::dp(10));
+  return lay;
+}
+
 } // namespace
 
 bool confirm(QWidget *parent, const QString &title, const QString &message,
@@ -34,38 +99,16 @@ bool confirm(QWidget *parent, const QString &title, const QString &message,
   QDialog dlg(parent);
   dlg.setWindowTitle(title);
   dlg.setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
-  auto *lay = new QVBoxLayout(&dlg);
-  lay->setContentsMargins(20, 18, 20, 16);
-  lay->setSpacing(12);
-  auto *titleLbl = new QLabel(title, &dlg);
-  titleLbl->setStyleSheet(BlopTheme::themed(
-      QStringLiteral("color: %1; font-size: 16px; font-weight: 700; "
-                     "background: transparent;")
-          .arg(BlopTheme::textPrimary().name())));
-  lay->addWidget(titleLbl);
-  auto *lbl = new QLabel(message, &dlg);
+  auto *lay = dialogLayout(&dlg);
+  lay->addWidget(titleLabel(title, &dlg));
+  auto *lbl = bodyLabel(message, &dlg, false);
   lbl->setWordWrap(true);
-  lbl->setMaximumWidth(360);
+  lbl->setMaximumWidth(UiScale::dp(340));
   lbl->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
-  lbl->setStyleSheet(BlopTheme::themed(
-      QStringLiteral("color: %1; background: transparent;")
-          .arg(BlopTheme::textPrimary().name())));
   lay->addWidget(lbl);
-
-  auto *btnRow = new QHBoxLayout();
-  btnRow->addStretch(1);
-  auto *no = new QPushButton(
-      rejectLabel.isEmpty() ? QObject::tr("Abbrechen") : rejectLabel, &dlg);
-  no->setStyleSheet(BlopTheme::secondaryButtonQss());
-  auto *yes = new QPushButton(
-      acceptLabel.isEmpty() ? QObject::tr("Ja") : acceptLabel, &dlg);
-  yes->setStyleSheet(BlopTheme::primaryButtonQss());
-  yes->setDefault(true);
-  btnRow->addWidget(no);
-  btnRow->addWidget(yes);
-  lay->addLayout(btnRow);
-  QObject::connect(no, &QPushButton::clicked, &dlg, &QDialog::reject);
-  QObject::connect(yes, &QPushButton::clicked, &dlg, &QDialog::accept);
+  lay->addLayout(buttonRow(&dlg, rejectLabel,
+                           acceptLabel.isEmpty() ? QObject::tr("Ja")
+                                                 : acceptLabel));
   return execDialog(parent, &dlg) == QDialog::Accepted;
 }
 
@@ -74,48 +117,16 @@ QString promptText(QWidget *parent, const QString &title, const QString &label,
   QDialog dlg(parent);
   dlg.setWindowTitle(title);
   dlg.setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
-  auto *lay = new QVBoxLayout(&dlg);
-  lay->setContentsMargins(20, 18, 20, 16);
-  lay->setSpacing(12);
-
-  auto *titleLbl = new QLabel(title, &dlg);
-  titleLbl->setStyleSheet(BlopTheme::themed(
-      QStringLiteral("color: %1; font-size: 16px; font-weight: 700; "
-                     "background: transparent;")
-          .arg(BlopTheme::textPrimary().name())));
-  lay->addWidget(titleLbl);
-
-  if (!label.isEmpty()) {
-    auto *hint = new QLabel(label, &dlg);
-    hint->setStyleSheet(BlopTheme::themed(
-        QStringLiteral("color: %1; background: transparent;")
-            .arg(BlopTheme::textSecondary().name())));
-    lay->addWidget(hint);
-  }
+  auto *lay = dialogLayout(&dlg);
+  lay->addWidget(titleLabel(title, &dlg));
+  if (!label.isEmpty())
+    lay->addWidget(bodyLabel(label, &dlg, true));
 
   auto *edit = new QLineEdit(initial, &dlg);
-  edit->setStyleSheet(BlopTheme::themed(
-      QStringLiteral("QLineEdit { background: %1; color: %2; border: 1px solid %3;"
-                     "  border-radius: 12px; padding: 8px 12px; }"
-                     "QLineEdit:focus { border: 1px solid %4; }")
-          .arg(BlopTheme::surfaceMuted().name(QColor::HexRgb),
-               BlopTheme::textPrimary().name(QColor::HexRgb),
-               BlopTheme::borderSubtle().name(QColor::HexRgb),
-               BlopTheme::accentPrimary().name(QColor::HexRgb))));
+  edit->setStyleSheet(BlopOverlay::inputQss(kCtx));
   lay->addWidget(edit);
 
-  auto *btnRow = new QHBoxLayout();
-  btnRow->addStretch(1);
-  auto *cancel = new QPushButton(QObject::tr("Abbrechen"), &dlg);
-  cancel->setStyleSheet(BlopTheme::secondaryButtonQss());
-  auto *ok = new QPushButton(QObject::tr("OK"), &dlg);
-  ok->setStyleSheet(BlopTheme::primaryButtonQss());
-  ok->setDefault(true);
-  btnRow->addWidget(cancel);
-  btnRow->addWidget(ok);
-  lay->addLayout(btnRow);
-  QObject::connect(cancel, &QPushButton::clicked, &dlg, &QDialog::reject);
-  QObject::connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
+  lay->addLayout(buttonRow(&dlg, QString(), QString()));
   QObject::connect(edit, &QLineEdit::returnPressed, &dlg, &QDialog::accept);
 
   if (execDialog(parent, &dlg) != QDialog::Accepted)
@@ -130,53 +141,35 @@ QString promptChoice(QWidget *parent, const QString &title,
     return {};
   QDialog dlg(parent);
   dlg.setWindowTitle(title);
-  auto *lay = new QVBoxLayout(&dlg);
-  lay->setContentsMargins(20, 18, 20, 16);
-  lay->setSpacing(12);
-
-  auto *titleLbl = new QLabel(title, &dlg);
-  titleLbl->setStyleSheet(BlopTheme::themed(
-      QStringLiteral("color: %1; font-size: 16px; font-weight: 700; "
-                     "background: transparent;")
-          .arg(BlopTheme::textPrimary().name())));
-  lay->addWidget(titleLbl);
-
-  if (!label.isEmpty()) {
-    auto *hint = new QLabel(label, &dlg);
-    hint->setStyleSheet(BlopTheme::themed(
-        QStringLiteral("color: %1; background: transparent;")
-            .arg(BlopTheme::textSecondary().name())));
-    lay->addWidget(hint);
-  }
+  auto *lay = dialogLayout(&dlg);
+  lay->addWidget(titleLabel(title, &dlg));
+  if (!label.isEmpty())
+    lay->addWidget(bodyLabel(label, &dlg, true));
 
   auto *list = new QListWidget(&dlg);
   list->addItems(options);
   list->setCurrentRow(qBound(0, currentIndex, options.size() - 1));
-  list->setStyleSheet(BlopTheme::themed(
-      QStringLiteral("QListWidget { background: %1; color: %2; border: 1px solid %3;"
-                     "  border-radius: 12px; padding: 4px; }"
-                     "QListWidget::item { padding: 10px 12px; border-radius: 8px; }"
-                     "QListWidget::item:selected { background: %4; color: %5; }")
-          .arg(BlopTheme::surfaceMuted().name(QColor::HexRgb),
-               BlopTheme::textPrimary().name(QColor::HexRgb),
-               BlopTheme::borderSubtle().name(QColor::HexRgb),
-               BlopTheme::accentPrimary().name(QColor::HexRgb),
-               BlopTheme::textOnAccent().name(QColor::HexRgb))));
-  list->setMinimumHeight(180);
+  list->setStyleSheet(QStringLiteral(
+                          "QListWidget { background: %1; color: %2;"
+                          "  border: 1px solid %3; border-radius: %4px;"
+                          "  padding: 4px; font-size: 13px; outline: none; }"
+                          "QListWidget::item { padding: 8px 12px;"
+                          "  border-radius: 8px; }"
+                          "QListWidget::item:hover { background: %5; }"
+                          "QListWidget::item:selected {"
+                          "  background: %6; color: %7; font-weight: 600; }")
+                          .arg(BlopOverlay::css(BlopOverlay::inputBg()),
+                               BlopOverlay::css(BlopOverlay::textPrimary()),
+                               BlopOverlay::css(BlopOverlay::borderColor()),
+                               QString::number(UiScale::dp(
+                                   BlopOverlay::kInputRadiusDp)),
+                               BlopOverlay::css(BlopOverlay::hoverFill()),
+                               BlopOverlay::css(BlopOverlay::accentSoft(kCtx)),
+                               BlopOverlay::css(BlopOverlay::accent(kCtx))));
+  list->setMinimumHeight(UiScale::dp(160));
   lay->addWidget(list);
 
-  auto *btnRow = new QHBoxLayout();
-  btnRow->addStretch(1);
-  auto *cancel = new QPushButton(QObject::tr("Abbrechen"), &dlg);
-  cancel->setStyleSheet(BlopTheme::secondaryButtonQss());
-  auto *ok = new QPushButton(QObject::tr("OK"), &dlg);
-  ok->setStyleSheet(BlopTheme::primaryButtonQss());
-  ok->setDefault(true);
-  btnRow->addWidget(cancel);
-  btnRow->addWidget(ok);
-  lay->addLayout(btnRow);
-  QObject::connect(cancel, &QPushButton::clicked, &dlg, &QDialog::reject);
-  QObject::connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
+  lay->addLayout(buttonRow(&dlg, QString(), QString()));
   QObject::connect(list, &QListWidget::itemDoubleClicked, &dlg,
                    &QDialog::accept);
 
@@ -193,48 +186,18 @@ int promptInt(QWidget *parent, const QString &title, const QString &label,
     *ok = false;
   QDialog dlg(parent);
   dlg.setWindowTitle(title);
-  auto *lay = new QVBoxLayout(&dlg);
-  lay->setContentsMargins(20, 18, 20, 16);
-  lay->setSpacing(12);
-
-  auto *titleLbl = new QLabel(title, &dlg);
-  titleLbl->setStyleSheet(BlopTheme::themed(
-      QStringLiteral("color: %1; font-size: 16px; font-weight: 700; "
-                     "background: transparent;")
-          .arg(BlopTheme::textPrimary().name())));
-  lay->addWidget(titleLbl);
-
-  if (!label.isEmpty()) {
-    auto *hint = new QLabel(label, &dlg);
-    hint->setStyleSheet(BlopTheme::themed(
-        QStringLiteral("color: %1; background: transparent;")
-            .arg(BlopTheme::textSecondary().name())));
-    lay->addWidget(hint);
-  }
+  auto *lay = dialogLayout(&dlg);
+  lay->addWidget(titleLabel(title, &dlg));
+  if (!label.isEmpty())
+    lay->addWidget(bodyLabel(label, &dlg, true));
 
   auto *spin = new QSpinBox(&dlg);
   spin->setRange(min, max);
   spin->setValue(qBound(min, value, max));
-  spin->setStyleSheet(BlopTheme::themed(
-      QStringLiteral("QSpinBox { background: %1; color: %2; border: 1px solid %3;"
-                     "  border-radius: 12px; padding: 8px 12px; }")
-          .arg(BlopTheme::surfaceMuted().name(QColor::HexRgb),
-               BlopTheme::textPrimary().name(QColor::HexRgb),
-               BlopTheme::borderSubtle().name(QColor::HexRgb))));
+  spin->setStyleSheet(BlopOverlay::inputQss(kCtx));
   lay->addWidget(spin);
 
-  auto *btnRow = new QHBoxLayout();
-  btnRow->addStretch(1);
-  auto *cancel = new QPushButton(QObject::tr("Abbrechen"), &dlg);
-  cancel->setStyleSheet(BlopTheme::secondaryButtonQss());
-  auto *okBtn = new QPushButton(QObject::tr("OK"), &dlg);
-  okBtn->setStyleSheet(BlopTheme::primaryButtonQss());
-  okBtn->setDefault(true);
-  btnRow->addWidget(cancel);
-  btnRow->addWidget(okBtn);
-  lay->addLayout(btnRow);
-  QObject::connect(cancel, &QPushButton::clicked, &dlg, &QDialog::reject);
-  QObject::connect(okBtn, &QPushButton::clicked, &dlg, &QDialog::accept);
+  lay->addLayout(buttonRow(&dlg, QString(), QString()));
 
   if (execDialog(parent, &dlg) != QDialog::Accepted)
     return value;
@@ -247,31 +210,14 @@ void notify(QWidget *parent, const QString &title, const QString &message) {
   QDialog dlg(parent);
   dlg.setWindowTitle(title);
   dlg.setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
-  auto *lay = new QVBoxLayout(&dlg);
-  lay->setContentsMargins(20, 18, 20, 16);
-  lay->setSpacing(12);
-  auto *titleLbl = new QLabel(title, &dlg);
-  titleLbl->setStyleSheet(BlopTheme::themed(
-      QStringLiteral("color: %1; font-size: 16px; font-weight: 700; "
-                     "background: transparent;")
-          .arg(BlopTheme::textPrimary().name())));
-  lay->addWidget(titleLbl);
-  auto *lbl = new QLabel(message, &dlg);
+  auto *lay = dialogLayout(&dlg);
+  lay->addWidget(titleLabel(title, &dlg));
+  auto *lbl = bodyLabel(message, &dlg, false);
   lbl->setWordWrap(true);
-  lbl->setMaximumWidth(360);
+  lbl->setMaximumWidth(UiScale::dp(340));
   lbl->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
-  lbl->setStyleSheet(BlopTheme::themed(
-      QStringLiteral("color: %1; background: transparent;")
-          .arg(BlopTheme::textPrimary().name())));
   lay->addWidget(lbl);
-  auto *btnRow = new QHBoxLayout();
-  btnRow->addStretch(1);
-  auto *ok = new QPushButton(QObject::tr("OK"), &dlg);
-  ok->setStyleSheet(BlopTheme::primaryButtonQss());
-  ok->setDefault(true);
-  btnRow->addWidget(ok);
-  lay->addLayout(btnRow);
-  QObject::connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
+  lay->addLayout(buttonRow(&dlg, QString(), QString()));
   execDialog(parent, &dlg);
 }
 
@@ -302,32 +248,32 @@ ProgressSession presentProgress(QWidget *parent, const QString &title,
                                 const QString &message) {
   ProgressSession session;
   auto *form = new QWidget;
-  form->setMinimumWidth(320);
+  form->setMinimumWidth(UiScale::dp(300));
   auto *lay = new QVBoxLayout(form);
-  lay->setContentsMargins(8, 4, 8, 8);
-  lay->setSpacing(12);
-  auto *lbl = new QLabel(message.isEmpty() ? QObject::tr("Bitte warten…")
-                                           : message,
-                         form);
+  lay->setContentsMargins(UiScale::dp(8), UiScale::dp(4), UiScale::dp(8),
+                          UiScale::dp(8));
+  lay->setSpacing(UiScale::dp(10));
+  // Titelzeile im Modal-Header; hier nur Meldung + 6dp-Akzentbalken.
+  auto *lbl = new QLabel(
+      message.isEmpty() ? QObject::tr("Bitte warten…") : message, form);
   lbl->setWordWrap(true);
-  lbl->setStyleSheet(BlopTheme::themed(
+  lbl->setStyleSheet(
       QStringLiteral("color: %1; background: transparent; font-size: 13px;")
-          .arg(BlopTheme::textPrimary().name())));
+          .arg(BlopOverlay::css(BlopOverlay::textPrimary())));
   auto *bar = new QProgressBar(form);
   bar->setRange(0, 0); // indeterminate until caller sets a range
-  bar->setTextVisible(true);
-  bar->setStyleSheet(BlopTheme::themed(QStringLiteral(
-      "QProgressBar {"
-      "  background: %1; border: 1px solid %2; border-radius: 8px;"
-      "  min-height: 14px; text-align: center; color: %3;"
-      "}"
-      "QProgressBar::chunk {"
-      "  background: %4; border-radius: 7px;"
-      "}")
-                                           .arg(BlopTheme::surfaceMuted().name(),
-                                                BlopTheme::borderDefault().name(),
-                                                BlopTheme::textSecondary().name(),
-                                                BlopTheme::accentPrimary().name())));
+  bar->setTextVisible(false);
+  bar->setFixedHeight(UiScale::dp(6));
+  bar->setStyleSheet(QStringLiteral(
+                         "QProgressBar {"
+                         "  background: %1; border: none; border-radius: %2px;"
+                         "}"
+                         "QProgressBar::chunk {"
+                         "  background: %3; border-radius: %2px;"
+                         "}")
+                         .arg(BlopOverlay::css(BlopOverlay::trackColor()),
+                              QString::number(UiScale::dp(3)),
+                              BlopOverlay::css(BlopOverlay::accent(kCtx))));
   lay->addWidget(lbl);
   lay->addWidget(bar);
 

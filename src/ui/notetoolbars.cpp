@@ -2317,6 +2317,10 @@ QWidget *NoteToolbarHost::activeWidget() const {
   return m_float;
 }
 
+NoteToolbarBase *NoteToolbarHost::activeToolbar() const {
+  return qobject_cast<NoteToolbarBase *>(activeWidget());
+}
+
 void NoteToolbarHost::setVisible(bool on) {
   m_visible = on;
   applyStyle();

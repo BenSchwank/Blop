@@ -150,6 +150,8 @@ qt_add_executable(Blop
     src/ui/notetoolsettings.h
     src/ui/lucideicons.cpp
     src/ui/lucideicons.h
+    src/ui/blopoverlaystyle.cpp
+    src/ui/blopoverlaystyle.h
     src/ui/notetoolmenu.cpp
     src/ui/notetoolmenu.h
     src/ui/notesettingspopup.cpp

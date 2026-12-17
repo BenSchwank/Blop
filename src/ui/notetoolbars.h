@@ -175,6 +175,8 @@ class NoteRadiantToolbar : public NoteToolbarBase {
   Q_OBJECT
 public:
   explicit NoteRadiantToolbar(QWidget *parent = nullptr);
+  /// Dev harness: sind die Einstellungsringe offen?
+  bool debugSettingsOpen() const { return m_settingsOpen; }
 
 protected:
   void rebuildTiles() override;
@@ -251,6 +253,8 @@ public:
   QWidget *settingsPopup() const;
   /// Dev harness: das geoeffnete "Weitere Werkzeuge"-Panel (oder nullptr).
   QWidget *toolMenuPopup() const;
+  /// Dev harness: das aktuell sichtbare Skin-Widget (oder nullptr).
+  NoteToolbarBase *activeToolbar() const;
   /// MINT-Werkzeuge (Formel usw.) in den Leisten ein-/ausblenden.
   void setMintToolsVisible(bool on);
 

@@ -5,6 +5,7 @@
 #include "blop_inwindow_menu.h"
 #include "blop_theme.h"
 #include "bloplocale.h"
+#include "blopoverlaystyle.h"
 #include "blopstyle.h"
 #include "calendareventeditor.h"
 #include "uiscale.h"
@@ -55,10 +56,7 @@ QString hairline() {
              : QStringLiteral("rgba(55,53,47,0.09)");
 }
 
-QString sheetFill() {
-  return BlopTheme::instance().isDark() ? QStringLiteral("#181B22")
-                                        : QStringLiteral("#FFFFFF");
-}
+QString sheetFill() { return BlopOverlay::css(BlopOverlay::cardColor()); }
 
 QString slimScrollQss() {
   const QString handle = BlopTheme::instance().isDark()
@@ -560,17 +558,14 @@ void CalendarDayView::applyOverlaySheet() {
   const QString quiet = QStringLiteral(
                             "QPushButton {"
                             "  color: %1; background: %4;"
-                            "  border: 1px solid %2; border-radius: 6px;"
+                            "  border: 1px solid %2; border-radius: 10px;"
                             "  padding: 0 10px; font-size: 12px; font-weight: 600;"
                             "}"
                             "QPushButton:hover { background: %3; }")
-                            .arg(dark ? ink() : QStringLiteral("#334155"),
-                                 dark ? QStringLiteral("rgba(255,255,255,0.15)")
-                                      : QStringLiteral("#CBD5E1"),
-                                 dark ? QStringLiteral("#262B34")
-                                      : QStringLiteral("#F8FAFC"),
-                                 dark ? QStringLiteral("transparent")
-                                      : QStringLiteral("#FFFFFF"));
+                            .arg(ink(),
+                                 BlopOverlay::css(BlopOverlay::borderColor()),
+                                 BlopOverlay::css(BlopOverlay::hoverFill()),
+                                 BlopOverlay::css(BlopOverlay::inputBg()));
   if (m_btnOverlayGoogle)
     m_btnOverlayGoogle->setStyleSheet(quiet);
   for (const char *name :
@@ -583,13 +578,17 @@ void CalendarDayView::applyOverlaySheet() {
     }
   }
   if (m_btnOverlayAdd) {
+    QColor ah = BlopOverlay::accent();
+    ah = ah.darker(112);
     m_btnOverlayAdd->setStyleSheet(QStringLiteral(
         "QPushButton {"
-        "  color: #FFFFFF; background: #2563EB; border: none;"
-        "  border-radius: 6px; padding: 0 14px;"
-        "  font-size: 12px; font-weight: 600;"
+        "  color: %1; background: %2; border: none;"
+        "  border-radius: 10px; padding: 0 14px;"
+        "  font-size: 13px; font-weight: 600;"
         "}"
-        "QPushButton:hover { background: #1D4ED8; }"));
+        "QPushButton:hover { background: %3; }")
+        .arg(BlopOverlay::css(BlopOverlay::accentText()),
+             BlopOverlay::css(BlopOverlay::accent()), BlopOverlay::css(ah)));
   }
   if (m_btnClose) {
     m_btnClose->setStyleSheet(QStringLiteral(
@@ -643,23 +642,19 @@ void CalendarDayView::applyCompactChrome() {
             .arg(m_compact ? 12 : 13));
   }
   if (m_btnAdd) {
-    const bool dark = BlopTheme::instance().isDark();
     const QString pill = QStringLiteral(
         "QPushButton {"
         "  color: %1; font-size: 12px; font-weight: 600;"
         "  background: %2; border: 1px solid %3;"
-        "  border-radius: 6px; padding: 0 12px;"
+        "  border-radius: 10px; padding: 0 12px;"
         "  min-height: %4px; max-height: %4px;"
         "}"
         "QPushButton:hover { background: %5; }")
                              .arg(ink(),
-                                  dark ? QStringLiteral("#1C2028")
-                                       : QStringLiteral("#FFFFFF"),
-                                  dark ? QStringLiteral("rgba(255,255,255,0.12)")
-                                       : QStringLiteral("#E5E7EB"),
+                                  BlopOverlay::css(BlopOverlay::inputBg()),
+                                  BlopOverlay::css(BlopOverlay::borderColor()),
                                   QString::number(UiScale::dp(30)),
-                                  dark ? QStringLiteral("#262B34")
-                                       : QStringLiteral("#F9FAFB"));
+                                  BlopOverlay::css(BlopOverlay::hoverFill()));
     if (m_compact) {
       m_btnAdd->setFlat(false);
       m_btnAdd->setFixedHeight(UiScale::dp(30));

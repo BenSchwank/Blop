@@ -263,11 +263,11 @@ void NoteSettingsPopup::paintEvent(QPaintEvent *) {
   const qreal rowH = 34 * s;
   const qreal labelW = 62 * s;
   QFont small(font());
-  small.setPixelSize(int(10.5 * s));
+  small.setPixelSize(int(11 * s));
   qreal y = card.top() + pad + 30 * s;
   for (int gi = 0; gi < m_model.groups.size(); ++gi) {
     p.setFont(small);
-    p.setPen(muted);
+    p.setPen(NoteChrome::textSecondary());
     p.drawText(QRectF(card.left() + pad, y, labelW - 6 * s, rowH),
                Qt::AlignVCenter | Qt::AlignLeft, m_model.groups[gi].title);
     y += rowH + 4 * s;

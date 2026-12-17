@@ -1,6 +1,7 @@
 #include "librarydetailpanel.h"
 
 #include "blop_theme.h"
+#include "blopoverlaystyle.h"
 #include "blopstyle.h"
 #include "libraryorgstore.h"
 #include "librarytagstore.h"
@@ -627,9 +628,10 @@ void LibraryDetailPanel::rebuildTagChips() {
     empty->setObjectName(QStringLiteral("LibraryDetailTagEmpty"));
     empty->setStyleSheet(
         QStringLiteral("QLabel#LibraryDetailTagEmpty {"
-                       "  color: #94A3B8; font-size: 12px; font-weight: 500;"
+                       "  color: %1; font-size: 12px; font-weight: 500;"
                        "  background: transparent; border: none;"
-                       "}"));
+                       "}")
+            .arg(BlopOverlay::css(BlopOverlay::textSecondary())));
     m_tagLay->addWidget(empty, 0, 0, 1, 2);
     Q_UNUSED(catalog);
     return;

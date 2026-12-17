@@ -1,6 +1,7 @@
 #include "blop_modal.h"
 
 #include "blop_theme.h"
+#include "blopoverlaystyle.h"
 #include "blopstyle.h"
 #include "notechrome.h"
 #include "uiscale.h"
@@ -44,36 +45,32 @@ constexpr int kDragDismissThresholdDp = 80;
 constexpr int kDragHandleHeightDp = 28;
 
 QColor ownedSheetFill(QWidget *content) {
+  const bool dark = BlopTheme::instance().isDark();
+  // Erzwungenes Papier gilt nur im Light-Modus (vgl. useSettingsPaper());
+  // im Dark-Mode faellt alles auf die Token-Kartenflaeche zurueck.
   if (content && content->property("blopForcePaper").toBool())
-    return BlopStyle::paperSurface();
+    return dark ? BlopOverlay::cardColor() : BlopStyle::paperSurface();
   if (content && content->property("blopAllPagesSheet").toBool())
-    return BlopTheme::instance().isDark() ? QColor(0x1E, 0x29, 0x3B)
-                                          : QColor(0xFF, 0xFF, 0xFF);
+    return dark ? BlopOverlay::cardColor() : QColor(0xFF, 0xFF, 0xFF);
   if (content && content->property("blopCalendarSheet").toBool())
-    return BlopTheme::instance().isDark() ? QColor(0x18, 0x18, 0x18)
-                                          : QColor(0xFF, 0xFF, 0xFF);
+    return dark ? BlopOverlay::cardColor() : QColor(0xFF, 0xFF, 0xFF);
   // Editor overlays (Alle Seiten, …): NoteChrome elevated panel, not Study purple.
   if (content && content->property("blopNoteChrome").toBool())
     return NoteChrome::panelElevated();
-  if (BlopTheme::instance().isDark())
-    return BlopTheme::surfaceElevated();
-  return BlopStyle::paperSurface();
+  return dark ? BlopOverlay::cardColor() : BlopStyle::paperSurface();
 }
 
 QColor ownedSheetBorder(QWidget *content) {
+  const bool dark = BlopTheme::instance().isDark();
   if (content && content->property("blopForcePaper").toBool())
-    return BlopStyle::paperBorder();
+    return dark ? BlopOverlay::borderColor() : BlopStyle::paperBorder();
   if (content && content->property("blopAllPagesSheet").toBool())
-    return BlopTheme::instance().isDark() ? QColor(255, 255, 255, 26)
-                                          : QColor(0xE5, 0xE7, 0xEB);
+    return dark ? BlopOverlay::borderColor() : QColor(0xE5, 0xE7, 0xEB);
   if (content && content->property("blopCalendarSheet").toBool())
-    return BlopTheme::instance().isDark() ? QColor(255, 255, 255, 26)
-                                          : QColor(0xE5, 0xE7, 0xEB);
+    return dark ? BlopOverlay::borderColor() : QColor(0xE5, 0xE7, 0xEB);
   if (content && content->property("blopNoteChrome").toBool())
     return NoteChrome::border();
-  if (BlopTheme::instance().isDark())
-    return BlopTheme::borderDefault();
-  return BlopStyle::paperBorder();
+  return dark ? BlopOverlay::borderColor() : BlopStyle::paperBorder();
 }
 } // namespace
 
@@ -400,7 +397,8 @@ void BlopModal::applyTheme() {
         "QWidget#BlopModalBackdrop { background: transparent; border: none; }"));
   } else if (m_content && m_content->property("blopCalendarSheet").toBool()) {
     setStyleSheet(QStringLiteral(
-        "QWidget#BlopModalBackdrop { background: rgba(0,0,0,0.55); border: none; }"));
+        "QWidget#BlopModalBackdrop { background: %1; border: none; }")
+                      .arg(BlopOverlay::css(BlopOverlay::scrim())));
   } else {
     setStyleSheet(BlopTheme::scrimQss(QStringLiteral("BlopModalBackdrop")));
   }
@@ -513,9 +511,7 @@ void BlopModal::applyTheme() {
                                                 : BlopStyle::radiusLgDp()));
     if (ownsBg) {
       const QString borderCss =
-          (allPages || calendar) && BlopTheme::instance().isDark()
-              ? QStringLiteral("rgba(255,255,255,0.10)")
-              : ownedSheetBorder(m_content).name(QColor::HexRgb);
+          ownedSheetBorder(m_content).name(QColor::HexArgb);
       m_card->setStyleSheet(
           QStringLiteral("QFrame#%1 {"
                          "  background: %2;"

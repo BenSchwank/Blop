@@ -1,6 +1,7 @@
 #include "graphquickactionpopup.h"
 #include "tools/GraphCanvasItem.h"
 #include "tools/math/NumericAnalysis.h"
+#include "blopoverlaystyle.h"
 #include "notechrome.h"
 
 #include <QDoubleSpinBox>
@@ -167,6 +168,11 @@ void GraphQuickActionPopup::applyCardStyle() {
     const QString page = NoteChrome::panelBg().name(QColor::HexRgb);
     const QString text = NoteChrome::textPrimary().name(QColor::HexRgb);
     const QString sub = NoteChrome::textSecondary().name(QColor::HexRgb);
+    const QString hair = NoteChrome::rgbaCss(NoteChrome::studioEdge());
+    const bool dark = NoteChrome::isDark();
+    const QString btnBg = dark ? QStringLiteral("rgba(255,255,255,0.06)")
+                               : QStringLiteral("rgba(0,0,0,0.05)");
+    const QString btnHov = NoteChrome::rgbaCss(NoteChrome::accent(), 45);
     setStyleSheet(QStringLiteral(
         "QWidget#GraphQuickActionPopup { background: transparent; }"
         "QFrame#GraphQuickCard { background-color: %1; border-radius: 14px; "
@@ -178,33 +184,20 @@ void GraphQuickActionPopup::applyCardStyle() {
         "border: 1px solid %6; border-radius: 10px; }"
         "QFrame#GraphQuickCard QWidget#GraphQuickX0Row QLabel#GraphQuickX0Label { "
         "color: %4; font-size: 11px; font-weight: 700; letter-spacing: 0.2px; padding-left: 4px; }"
-        "QFrame#GraphQuickCard QToolButton { background-color: rgba(255,255,255,0.14); "
-        "border: 1px solid rgba(255,255,255,0.22); border-radius: 8px; min-width: 34px; min-height: 34px; "
+        "QFrame#GraphQuickCard QToolButton { background-color: %8; "
+        "border: 1px solid %6; border-radius: 8px; min-width: 34px; min-height: 34px; "
         "color: %3; font-weight: 700; font-size: 13px; }"
         "QFrame#GraphQuickCard QToolButton:hover { background-color: %7; }"
         "QFrame#GraphQuickCard QDoubleSpinBox { background-color: %2; color: %3; "
         "border: 1px solid %6; border-radius: 8px; padding: 3px 6px; min-height: 28px; }")
-                      .arg(bg, page, text, sub,
-                           NoteChrome::rgbaCss(NoteChrome::accent(), 110),
-                           NoteChrome::rgbaCss(NoteChrome::border(), 80),
-                           NoteChrome::rgbaCss(NoteChrome::accent(), 90)));
+                      .arg(bg, page, text, sub, hair, hair, btnHov, btnBg));
 }
 
 void GraphQuickActionPopup::rebuildAnalyseMenu() {
     if (!m_menuAnalyse)
         return;
     m_menuAnalyse->clear();
-    const QString page = NoteChrome::panelBg().name(QColor::HexRgb);
-    const QString text = NoteChrome::textPrimary().name(QColor::HexRgb);
-    m_menuAnalyse->setStyleSheet(QStringLiteral(
-        "QMenu { background-color: %1; color: %2; border: 1px solid %3; "
-        "border-radius: 8px; padding: 4px; }"
-        "QMenu::item { padding: 8px 24px 8px 12px; border-radius: 6px; }"
-        "QMenu::item:selected { background-color: %4; }"
-        "QMenu::indicator { width: 14px; height: 14px; }")
-                                     .arg(page, text,
-                                          NoteChrome::rgbaCss(NoteChrome::accent(), 110),
-                                          NoteChrome::rgbaCss(NoteChrome::accent(), 90)));
+    m_menuAnalyse->setStyleSheet(BlopOverlay::menuQss());
 
     GraphFunction fn;
     GraphObject obj;

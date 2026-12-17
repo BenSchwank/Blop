@@ -7030,6 +7030,12 @@ void MainWindow::applyTheme() {
       m_lblLibrarySubtitle->setStyleSheet(QString());
     if (m_overviewSearchBar)
       m_overviewSearchBar->setStyleSheet(QString());
+    // Der Such-Rahmen bekam beim setupUi ein einmaliges Literal-Stylesheet
+    // (darkLib damals fixiert) — ohne Clear bleibt er nach einem
+    // Theme-Wechsel weiss.
+    if (auto *frame = m_overviewContainer->findChild<QWidget *>(
+            QStringLiteral("overviewSearchFrame")))
+      frame->setStyleSheet(QString());
     if (auto *folderBtn = m_overviewContainer->findChild<QPushButton *>(
             QStringLiteral("overviewBtnNewFolder")))
       folderBtn->setStyleSheet(QString());
@@ -23761,18 +23767,40 @@ void MainWindow::runOverlayGallery(const QString &root) {
     for (QWidget *b :
          findChildren<QWidget *>(QStringLiteral("BlopInWindowMenuBackdrop")))
       b->close();
+    // Lasso-/Transform-/Crop-Session auf der Test-Notiz beenden, sonst
+    // zeigt NoteSelectionMenu/TransformOverlay sich nach dem hide() wieder.
+    if (MultiPageNoteView *v = currentNoteView()) {
+      v->cancelCrop();
+      v->applyTransform();
+      if (v->scene())
+        v->scene()->clearSelection();
+    }
     // Klassenweise in-window Popups, die ohne Popup-Flag leben.
     for (QWidget *w : findChildren<QWidget *>()) {
       const QLatin1String cn(w->metaObject()->className());
       if (w->isVisible() &&
           (cn == QLatin1String("NoteSelectionMenu") ||
            cn == QLatin1String("GraphQuickActionPopup") ||
-           cn == QLatin1String("DoneTodosOverlay")))
+           cn == QLatin1String("DoneTodosOverlay") ||
+           cn == QLatin1String("ToolPickerOverlay") ||
+           cn == QLatin1String("AllPagesOverlay") ||
+           cn == QLatin1String("BloomMenu") ||
+           cn == QLatin1String("PenStudioPopover") ||
+           cn == QLatin1String("NoteSettingsPopup") ||
+           cn == QLatin1String("NoteToolMenuPopup") ||
+           cn == QLatin1String("ToolPropertiesPanel") ||
+           cn == QLatin1String("CropMenu")))
         w->hide();
     }
     for (BlopModal *m : findChildren<BlopModal *>())
       m->dismiss();
-    wait(160);
+    // dismiss() ist animiert (~140ms Fade) und emittted() treibt
+    // execBlocking — erst abwarten, dann nur echte Reste verstecken.
+    wait(320);
+    for (BlopModal *m : findChildren<BlopModal *>())
+      if (m->isVisible())
+        m->hide();
+    wait(60);
   };
   auto findBtn = [](QWidget *host, const QString &text) -> QPushButton * {
     for (QPushButton *b : host->findChildren<QPushButton *>())
@@ -23803,6 +23831,7 @@ void MainWindow::runOverlayGallery(const QString &root) {
       v->mouseReleaseEvent(&e);
   };
   auto drawStroke = [&](MultiPageNoteView *v) {
+    noteActivateTool(ToolMode::Pen);
     const QPointF c = v->mapToScene(v->viewport()->rect().center());
     QVector<QPointF> pts;
     for (int i = 0; i <= 10; ++i)
@@ -23815,20 +23844,21 @@ void MainWindow::runOverlayGallery(const QString &root) {
     return c;
   };
   auto lassoSelect = [&](MultiPageNoteView *v, const QPointF &c) {
-    v->setToolMode(ToolMode::Lasso);
-    QVector<QPointF> loop;
-    const QPointF corners[] = {c + QPointF(-140, -90), c + QPointF(140, -90),
-                               c + QPointF(140, 90), c + QPointF(-140, 90),
-                               c + QPointF(-140, -90)};
-    for (const QPointF &p : corners)
-      loop.append(p);
-    sendToView(v, QEvent::MouseButtonPress, v->mapFromScene(loop.first()));
-    for (int i = 1; i < loop.size(); ++i)
-      sendToView(v, QEvent::MouseMove, v->mapFromScene(loop[i]));
+    // Echtes Werkzeug ueber den ToolManager aktivieren — setToolMode()
+    // setzt nur den Cursor-Modus, die Events laufen ueber
+    // ToolEngine::activeTool(). Default-lassoMode ist Rectangle, daher
+    // eine schlichte Diagonale statt eines Freihand-Loops.
+    noteActivateTool(ToolMode::Lasso);
+    QVector<QPointF> pts;
+    pts << c + QPointF(-140, -90) << c + QPointF(-60, -30)
+        << c + QPointF(60, 30) << c + QPointF(140, 90);
+    sendToView(v, QEvent::MouseButtonPress, v->mapFromScene(pts.first()));
+    for (int i = 1; i < pts.size(); ++i)
+      sendToView(v, QEvent::MouseMove, v->mapFromScene(pts[i]));
     wait(120);
-    sendToView(v, QEvent::MouseButtonRelease, v->mapFromScene(loop.last()));
+    sendToView(v, QEvent::MouseButtonRelease, v->mapFromScene(pts.last()));
     wait(200);
-    v->setToolMode(ToolMode::Pen);
+    noteActivateTool(ToolMode::Pen);
   };
 
   struct Entry {
@@ -23882,6 +23912,35 @@ void MainWindow::runOverlayGallery(const QString &root) {
             closePopups();
         });
         wait(1250);
+        // Reste melden — ein nicht geschlossenes Overlay darf nicht in
+        // den naechsten Shot laufen.
+        QStringList rest;
+        for (QWidget *w : findChildren<QWidget *>()) {
+          const QLatin1String cn(w->metaObject()->className());
+          if (w->isVisible() &&
+              (cn.endsWith(QLatin1String("Overlay")) ||
+               cn.endsWith(QLatin1String("Popup")) ||
+               cn.endsWith(QLatin1String("Popover")) ||
+               cn.endsWith(QLatin1String("Menu")) ||
+               cn == QLatin1String("BlopModal")))
+            rest.append(QString::fromLatin1(cn));
+        }
+        for (QWidget *w : QApplication::topLevelWidgets()) {
+          if (w != this && w->isVisible() &&
+              (w->windowFlags() & Qt::Popup))
+            rest.append(QString::fromLatin1(
+                w->metaObject()->className()) + QStringLiteral("(top)"));
+        }
+        if (!rest.isEmpty()) {
+          lg(QStringLiteral("%1 %2 %3 — leftover visible: %4")
+                 .arg(phase)
+                 .arg(num)
+                 .arg(e.name, rest.join(QLatin1String(", "))));
+          // Zweiter Sweep: manche Overlays zeigen sich versetzt wieder
+          // (gebatches selectionChanged) — Reste duerfen nicht in den
+          // naechsten Shot laufen.
+          closePopups();
+        }
       } else {
         const bool skipped = err.startsWith(QLatin1String("SKIPPED"));
         lg(QStringLiteral("%1 %2 %3 [%4] via %5 — %6")
@@ -24445,13 +24504,21 @@ void MainWindow::runOverlayGallery(const QString &root) {
        },
        [this]() { setPageSettingsOverlayVisible(false); }, {}});
   noteEntries.append(
-      {"pen_studio", "PenStudioPopover", "PenStudioPopover::present",
-       [this, centerGlobal](QString *err) {
-         if (!m_penStudio) {
-           *err = QStringLiteral("no pen studio");
+      {"pen_studio", "PenStudioPopover",
+       "NoteToolbarHost::penStudioRequested (realer Pfad, lazy-erzeugt)",
+       [this, &wait](QString *err) {
+         if (!m_noteToolbars) {
+           *err = QStringLiteral("no note toolbars");
            return false;
          }
-         m_penStudio->present(centerGlobal(), false);
+         // Der popover wird erst im penStudioRequested-Handler angelegt;
+         // ueber das Signal gehen wir den produktiven Weg (Anker unten).
+         emit m_noteToolbars->penStudioRequested();
+         wait(250);
+         if (!m_penStudio || !m_penStudio->isVisible()) {
+           *err = QStringLiteral("pen studio did not open");
+           return false;
+         }
          return true;
        },
        nullptr, {}});
@@ -24550,13 +24617,33 @@ void MainWindow::runOverlayGallery(const QString &root) {
        {}});
   noteEntries.append(
       {"tool_properties", "ToolPropertiesPanel",
-       "setToolPropertiesVisible(true)",
-       [this](QString *err) {
+       "stroke+lasso selection, dann setToolPropertiesVisible(true)",
+       [this, drawStroke, lassoSelect](QString *err) {
+         auto *v = currentNoteView();
+         if (!v) {
+           *err = QStringLiteral("no note view");
+           return false;
+         }
          if (!m_toolPropertiesPanel) {
            *err = QStringLiteral("no properties panel");
            return false;
          }
-         setToolPropertiesVisible(true);
+         // positionNoteChrome() versteckt das Panel ohne Szene-Selektion
+         // sofort wieder — erst einen Strich selektieren.
+         if (v->scene()->selectedItems().isEmpty()) {
+           const QPointF c = drawStroke(v);
+           lassoSelect(v, c);
+         }
+         if (v->scene()->selectedItems().isEmpty()) {
+           *err = QStringLiteral("no selection for properties panel");
+           return false;
+         }
+         // Das Lasso-Aktionsmenue soll nicht in den Shot ragen.
+        for (QWidget *w : v->findChildren<QWidget *>())
+          if (QLatin1String(w->metaObject()->className()) ==
+              QLatin1String("NoteSelectionMenu"))
+            w->hide();
+        setToolPropertiesVisible(true);
          m_toolPropertiesPanel->setVisibleForTool(ToolMode::Pen);
          return true;
        },
@@ -24576,7 +24663,7 @@ void MainWindow::runOverlayGallery(const QString &root) {
        },
        [this]() {
          if (m_allPagesOverlay)
-           m_allPagesOverlay->hide();
+           m_allPagesOverlay->dismiss(); // schliesst auch den BlopModal
        },
        {}});
   noteEntries.append(
@@ -24625,11 +24712,21 @@ void MainWindow::runOverlayGallery(const QString &root) {
        },
        {}});
   noteEntries.append(
-      {"crop_menu", "CropMenu", "MultiPageNoteView::startCropSession",
-       [this](QString *err) {
+      {"crop_menu", "CropMenu",
+       "stroke+lasso selection, dann MultiPageNoteView::startCropSession",
+       [this, drawStroke, lassoSelect](QString *err) {
          auto *v = currentNoteView();
          if (!v) {
            *err = QStringLiteral("no note view");
+           return false;
+         }
+         // startCropSession() return early ohne selektierte Strokes.
+         if (v->scene()->selectedItems().isEmpty()) {
+           const QPointF c = drawStroke(v);
+           lassoSelect(v, c);
+         }
+         if (v->scene()->selectedItems().isEmpty()) {
+           *err = QStringLiteral("no selection for crop");
            return false;
          }
          v->startCropSession();
@@ -24734,11 +24831,68 @@ void MainWindow::runOverlayGallery(const QString &root) {
            m_radialFab->setExpanded(false);
        },
        {}});
-  noteEntries.append(
-      {"radial_rings", "NoteRadiantToolbar rings", "second click on tile",
-       nullptr, nullptr,
-       QStringLiteral("rings need radiant toolbar style; not switched in "
-                      "hook")});
+  {
+    auto savedStyle = std::make_shared<NoteToolbarStyle>(NoteToolbarStyle::Bar);
+    auto ringTile = std::make_shared<int>(-1);
+    noteEntries.append(
+        {"radial_rings", "NoteRadiantToolbar rings",
+         "temporaer ui/note_toolbar=radiant + Klick aufs Width/Center-Tile "
+         "(Style wird danach wiederhergestellt)",
+         [this, savedStyle, ringTile, &wait](QString *err) {
+           if (!m_noteToolbars) {
+             *err = QStringLiteral("no note toolbars");
+             return false;
+           }
+           *savedStyle = noteToolbarStyle();
+           if (*savedStyle != NoteToolbarStyle::Radiant) {
+             setNoteToolbarStyle(NoteToolbarStyle::Radiant);
+             m_noteToolbars->applyStyle();
+             positionNoteToolbars();
+             syncNoteToolbarUndoState();
+             wait(350);
+           }
+           auto *rt = qobject_cast<NoteRadiantToolbar *>(
+               m_noteToolbars->activeToolbar());
+           if (!rt || !rt->isVisible()) {
+             *err = QStringLiteral("radiant skin not active");
+             return false;
+           }
+           // Width- oder Center-Tile togglet die Einstellungsringe.
+           for (int i = 0; i < rt->debugTileCount(); ++i) {
+             const QString info = rt->debugTileInfo(i);
+             if (info.startsWith(QLatin1String("Width")) ||
+                 info.startsWith(QLatin1String("Center"))) {
+               *ringTile = i;
+               break;
+             }
+           }
+           if (*ringTile < 0) {
+             *err = QStringLiteral("no Width/Center tile");
+             return false;
+           }
+           rt->debugClickTile(*ringTile);
+           wait(450); // Ring-Aufklapp-Animation
+           if (!rt->debugSettingsOpen()) {
+             *err = QStringLiteral("rings did not open");
+             return false;
+           }
+           return true;
+         },
+         [this, savedStyle, ringTile]() {
+           if (!m_noteToolbars)
+             return;
+           if (auto *rt = qobject_cast<NoteRadiantToolbar *>(
+                   m_noteToolbars->activeToolbar())) {
+             if (*ringTile >= 0 && rt->debugSettingsOpen())
+               rt->debugClickTile(*ringTile); // Ringe wieder einklappen
+           }
+           setNoteToolbarStyle(*savedStyle);
+           m_noteToolbars->applyStyle();
+           positionNoteToolbars();
+           syncNoteToolbarUndoState();
+         },
+         {}});
+  }
   noteEntries.append(
       {"editor_overflow", "BlopInWindowMenu",
        "MainWindow::onEditorNoteOverflowMenu", nullptr, nullptr,
@@ -24969,6 +25123,12 @@ void MainWindow::runOverlayGallery(const QString &root) {
       QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
           .value(QStringLiteral("ui/theme_follow_system"), false)
           .toBool();
+  // radial_rings schaltet ui/note_toolbar temporaer auf radiant — Original
+  // hier sichern und am Ende mit dem Theme zurueckschreiben.
+  const QString savedToolbarStyle =
+      QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+          .value(QStringLiteral("ui/note_toolbar"), QStringLiteral("bar"))
+          .toString();
   lg(QStringLiteral("BLOP_UI_OVERLAYS run start"));
 
   auto runPhase = [&](const QString &ph) {
@@ -25051,6 +25211,7 @@ void MainWindow::runOverlayGallery(const QString &root) {
     QSettings s(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
     s.setValue(QStringLiteral("ui/theme_mode"), savedModeKey);
     s.setValue(QStringLiteral("ui/theme_follow_system"), savedFollow);
+    s.setValue(QStringLiteral("ui/note_toolbar"), savedToolbarStyle);
     s.sync();
   }
   lg(QStringLiteral("BLOP_UI_OVERLAYS run done"));

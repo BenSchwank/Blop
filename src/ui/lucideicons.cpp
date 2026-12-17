@@ -300,16 +300,76 @@ const char *const kAxes[] = {
     "<path d=\"m2 6 3-3 3 3\" />", "<path d=\"m18 16 3 3-3 3\" />", nullptr};
 const char *const kSine[] = {
     "<path d=\"M2 12c2.5-7 7.5-7 10 0s7.5 7 10 0\" />", nullptr};
+
+const char *const kArrowUpDown[] = {
+    "<path d=\"m21 16-4 4-4-4\" />", "<path d=\"M17 20V4\" />",
+    "<path d=\"m3 8 4-4 4 4\" />",   "<path d=\"M7 4v16\" />",
+    nullptr};
+const char *const kCheck[] = {"<path d=\"M20 6 9 17l-5-5\" />", nullptr};
+const char *const kCopy[] = {
+    "<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" />",
+    "<path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" />",
+    nullptr};
+const char *const kDownload[] = {
+    "<path d=\"M12 15V3\" />",
+    "<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" />",
+    "<path d=\"m7 10 5 5 5-5\" />", nullptr};
+const char *const kUpload[] = {
+    "<path d=\"M12 3v12\" />", "<path d=\"m17 8-5-5-5 5\" />",
+    "<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" />", nullptr};
+const char *const kExternalLink[] = {
+    "<path d=\"M15 3h6v6\" />", "<path d=\"M10 14 21 3\" />",
+    "<path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\" />",
+    nullptr};
+const char *const kEye[] = {
+    "<path d=\"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 "
+    "1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0\" />",
+    "<circle cx=\"12\" cy=\"12\" r=\"3\" />", nullptr};
+const char *const kFileInput[] = {
+    "<path d=\"M14 2v5a1 1 0 0 0 1 1h5\" />",
+    "<path d=\"M4 11V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 "
+    "1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2H6a2 2 0 0 "
+    "1-2-2v-1\" />",
+    "<path d=\"M4 15h8\" />", "<path d=\"m9 18 3-3-3-3\" />", nullptr};
+const char *const kFileOutput[] = {
+    "<path d=\"M14 2v5a1 1 0 0 0 1 1h5\" />",
+    "<path d=\"M4 9.344V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 "
+    "1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2H6a2 2 0 0 "
+    "1-1.821-1.172\" />",
+    "<path d=\"m7 12-3 3\" />", "<path d=\"m7 18-3-3h8\" />", nullptr};
+const char *const kLink[] = {
+    "<path d=\"m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 "
+    "13\" />",
+    "<path d=\"m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 "
+    "11\" />",
+    "<path d=\"m9 15 6-6\" />", nullptr};
+const char *const kPanelBottom[] = {
+    "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />",
+    "<path d=\"M3 15h18\" />", nullptr};
+const char *const kShare2[] = {
+    "<circle cx=\"18\" cy=\"5\" r=\"3\" />",
+    "<circle cx=\"6\" cy=\"12\" r=\"3\" />",
+    "<circle cx=\"18\" cy=\"19\" r=\"3\" />",
+    "<line x1=\"8.59\" x2=\"15.42\" y1=\"13.51\" y2=\"17.49\" />",
+    "<line x1=\"15.41\" x2=\"8.59\" y1=\"6.51\" y2=\"10.49\" />", nullptr};
+const char *const kTag[] = {
+    "<path d=\"M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 "
+    "0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 "
+    "2.426 0 0 0 0-3.42z\" />",
+    "<circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" />",
+    nullptr};
 // clang-format on
 
 const LucideIcon kIcons[] = {
     {"arrow-left", kArrowLeft},
+    {"arrow-up-down", kArrowUpDown},
     {"arrow-up-right", kArrowUpRight},
     {"bell", kBell},
     {"bookmark", kBookmark},
     {"bookmark-check", kBookmarkCheck},
     {"calendar", kCalendar},
     {"chart-spline", kChartSpline},
+    {"check", kCheck},
     {"chevron-down", kChevronDown},
     {"chevron-left", kChevronLeft},
     {"chevron-right", kChevronRight},
@@ -319,9 +379,15 @@ const LucideIcon kIcons[] = {
     {"circle-question-mark", kCircleQuestionMark},
     {"clock", kClock},
     {"cloud", kCloud},
+    {"copy", kCopy},
+    {"download", kDownload},
     {"ellipsis-vertical", kEllipsisVertical},
     {"eraser", kEraser},
+    {"external-link", kExternalLink},
+    {"eye", kEye},
     {"file", kFile},
+    {"file-input", kFileInput},
+    {"file-output", kFileOutput},
     {"files", kFiles},
     {"folder", kFolder},
     {"hand", kHand},
@@ -332,6 +398,7 @@ const LucideIcon kIcons[] = {
     {"layers", kLayers},
     {"layout-grid", kLayoutGrid},
     {"library-big", kLibraryBig},
+    {"link", kLink},
     {"list", kList},
     {"menu", kMenu},
     {"message-circle", kMessageCircle},
@@ -341,6 +408,7 @@ const LucideIcon kIcons[] = {
     {"notebook-pen", kNotebookPen},
     {"paintbrush", kPaintbrush},
     {"palette", kPalette},
+    {"panel-bottom", kPanelBottom},
     {"panel-left", kPanelLeft},
     {"panel-right", kPanelRight},
     {"panel-top", kPanelTop},
@@ -357,6 +425,7 @@ const LucideIcon kIcons[] = {
     {"search", kSearch},
     {"settings", kSettings},
     {"shapes", kShapes},
+    {"share-2", kShare2},
     {"sigma", kSigma},
     {"sliders-horizontal", kSlidersHorizontal},
     {"square", kSquare},
@@ -364,10 +433,12 @@ const LucideIcon kIcons[] = {
     {"square-pen", kSquarePen},
     {"star", kStar},
     {"sticky-note", kStickyNote},
+    {"tag", kTag},
     {"trash", kTrash},
     {"triangle-right", kTriangleRight},
     {"type", kType},
     {"undo-2", kUndo2},
+    {"upload", kUpload},
     {"user", kUser},
     {"wand-sparkles", kWandSparkles},
     {"waypoints", kWaypoints},
@@ -746,6 +817,7 @@ const QHash<QString, QString> &lucideMap() {
       {QStringLiteral("graph"), QStringLiteral("chart-spline")},
       {QStringLiteral("coordinategraph"), QStringLiteral("chart-spline")},
       {QStringLiteral("stickynote"), QStringLiteral("sticky-note")},
+ {QStringLiteral("sticky-note"), QStringLiteral("sticky-note")},
       {QStringLiteral("note"), QStringLiteral("sticky-note")},
       {QStringLiteral("note_bnote"), QStringLiteral("sticky-note")},
       {QStringLiteral("bnote"), QStringLiteral("sticky-note")},
@@ -817,6 +889,25 @@ const QHash<QString, QString> &lucideMap() {
       {QStringLiteral("pages_pill"), QStringLiteral("files")},
       {QStringLiteral("settings_pill"), QStringLiteral("settings")},
       {QStringLiteral("arrow_left"), QStringLiteral("arrow-left")},
+      // menu / overlay chrome
+      {QStringLiteral("copy"), QStringLiteral("copy")},
+      {QStringLiteral("tag"), QStringLiteral("tag")},
+      {QStringLiteral("share"), QStringLiteral("share-2")},
+      {QStringLiteral("link"), QStringLiteral("link")},
+      {QStringLiteral("download"), QStringLiteral("download")},
+      {QStringLiteral("export"), QStringLiteral("download")},
+      {QStringLiteral("upload"), QStringLiteral("upload")},
+      {QStringLiteral("import"), QStringLiteral("upload")},
+      {QStringLiteral("file_input"), QStringLiteral("file-input")},
+      {QStringLiteral("file_output"), QStringLiteral("file-output")},
+      {QStringLiteral("sort"), QStringLiteral("arrow-up-down")},
+      {QStringLiteral("arrow_up_down"), QStringLiteral("arrow-up-down")},
+      {QStringLiteral("panel_bottom"), QStringLiteral("panel-bottom")},
+      {QStringLiteral("dock_bottom"), QStringLiteral("panel-bottom")},
+      {QStringLiteral("check"), QStringLiteral("check")},
+      {QStringLiteral("open"), QStringLiteral("external-link")},
+      {QStringLiteral("external_link"), QStringLiteral("external-link")},
+      {QStringLiteral("eye"), QStringLiteral("eye")},
       // custom
       {QStringLiteral("line"), QStringLiteral("line")},
       {QStringLiteral("axes"), QStringLiteral("axes")},

@@ -1,6 +1,7 @@
 #include "helpdialog.h"
 
 #include "blop_theme.h"
+#include "blopoverlaystyle.h"
 #include "blopstyle.h"
 #include "uiscale.h"
 
@@ -15,10 +16,8 @@ namespace {
 
 QLabel *sectionTitle(const QString &text, QWidget *parent) {
   auto *l = new QLabel(text, parent);
-  l->setStyleSheet(
-      QStringLiteral("color: %1; font-size: 13px; font-weight: 700; "
-                     "letter-spacing: 0.6px; background: transparent;")
-          .arg(BlopStyle::paperInkMuted().name()));
+  l->setStyleSheet(BlopOverlay::sectionLabelQss() +
+                   QStringLiteral("QLabel { padding-top: 6px; }"));
   return l;
 }
 
@@ -27,8 +26,8 @@ QLabel *bodyText(const QString &text, QWidget *parent) {
   l->setWordWrap(true);
   l->setTextFormat(Qt::RichText);
   l->setStyleSheet(
-      QStringLiteral("color: %1; font-size: 14px; background: transparent;")
-          .arg(BlopStyle::paperInk().name()));
+      QStringLiteral("color: %1; font-size: 13px; background: transparent;")
+          .arg(BlopOverlay::css(BlopOverlay::textPrimary())));
   return l;
 }
 
@@ -43,13 +42,13 @@ QWidget *shortcutRow(const QString &keys, const QString &what, QWidget *parent) 
       QStringLiteral("color: %1; background: %2; border: 1px solid %3; "
                      "border-radius: 6px; padding: 3px 8px; font-size: 12px; "
                      "font-weight: 600;")
-          .arg(BlopStyle::paperInk().name(),
-               BlopStyle::paperChipBg().name(),
-               BlopStyle::paperBorder().name()));
+          .arg(BlopOverlay::css(BlopOverlay::textPrimary()),
+               BlopOverlay::css(BlopOverlay::inputBg()),
+               BlopOverlay::css(BlopOverlay::borderColor())));
   auto *w = new QLabel(what, row);
   w->setStyleSheet(
-      QStringLiteral("color: %1; font-size: 14px; background: transparent;")
-          .arg(BlopStyle::paperInk().name()));
+      QStringLiteral("color: %1; font-size: 13px; background: transparent;")
+          .arg(BlopOverlay::css(BlopOverlay::textSecondary())));
   h->addWidget(k, 0);
   h->addWidget(w, 1);
   return row;
@@ -60,7 +59,6 @@ QWidget *shortcutRow(const QString &keys, const QString &what, QWidget *parent) 
 HelpDialog::HelpDialog(const QString &versionText, QWidget *parent)
     : QDialog(parent) {
   setWindowTitle(QStringLiteral("Hilfe"));
-  setProperty("blopForcePaper", true);
   setMinimumWidth(UiScale::dp(440));
 
   auto *root = new QVBoxLayout(this);
@@ -72,9 +70,9 @@ HelpDialog::HelpDialog(const QString &versionText, QWidget *parent)
 
   auto *title = new QLabel(QStringLiteral("Hilfe & Erste Schritte"), this);
   title->setStyleSheet(
-      QStringLiteral("color: %1; font-size: 18px; font-weight: 700; "
+      QStringLiteral("color: %1; font-size: 15px; font-weight: 600; "
                      "background: transparent;")
-          .arg(BlopStyle::paperInk().name()));
+          .arg(BlopOverlay::css(BlopOverlay::textPrimary())));
   root->addWidget(title);
 
   auto *scroll = new QScrollArea(this);
@@ -141,17 +139,19 @@ HelpDialog::HelpDialog(const QString &versionText, QWidget *parent)
   auto *ver = new QLabel(versionText, this);
   ver->setStyleSheet(
       QStringLiteral("color: %1; font-size: 12px; background: transparent;")
-          .arg(BlopStyle::paperInkMuted().name()));
+          .arg(BlopOverlay::css(BlopOverlay::textMuted())));
   root->addWidget(ver);
 
   auto *row = new QHBoxLayout();
-  row->setSpacing(UiScale::dp(8));
+  const auto m = BlopOverlay::buttonRowMetrics();
+  row->setSpacing(m.spacing);
+  row->setContentsMargins(0, m.marginTop, 0, 0);
   auto *replay = new QPushButton(QStringLiteral("Einführung wiederholen"), this);
-  replay->setStyleSheet(BlopTheme::secondaryButtonQss());
+  replay->setStyleSheet(BlopOverlay::buttonSecondaryQss());
   auto *settings = new QPushButton(QStringLiteral("Einstellungen"), this);
-  settings->setStyleSheet(BlopTheme::secondaryButtonQss());
+  settings->setStyleSheet(BlopOverlay::buttonSecondaryQss());
   auto *close = new QPushButton(QStringLiteral("Schließen"), this);
-  close->setStyleSheet(BlopTheme::primaryButtonQss());
+  close->setStyleSheet(BlopOverlay::buttonPrimaryQss());
   close->setDefault(true);
   row->addWidget(replay);
   row->addWidget(settings);
