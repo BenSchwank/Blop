@@ -209,28 +209,7 @@ void NoteEditor::showOverflowMenuFromAnchor(QWidget *anchor) {
     // value, so the same code path works for both popup() and exec().
     QMenu *menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    menu->setStyleSheet(QStringLiteral(
-        "QMenu {"
-        "  background: #FFFFFF;"
-        "  border: 1px solid #E2E8F0;"
-        "  border-radius: 10px;"
-        "  padding: 6px;"
-        "}"
-        "QMenu::item {"
-        "  color: #334155;"
-        "  padding: 10px 18px 10px 12px;"
-        "  border-radius: 6px;"
-        "  font-size: 13px;"
-        "  icon-size: 16px;"
-        "}"
-        "QMenu::item:selected {"
-        "  background: #EFF6FF;"
-        "  color: #1E293B;"
-        "}"
-        "QMenu::icon { padding-left: 4px; }"
-        "QMenu::separator {"
-        "  height: 1px; background: #E2E8F0; margin: 4px 8px;"
-        "}"));
+    menu->setStyleSheet(BlopOverlay::menuQss());
 
     QPointer<NoteEditor> safe(this);
     const QColor iconFg = SelectionMenuIcons::menuIconFg();

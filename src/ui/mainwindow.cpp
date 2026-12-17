@@ -2729,7 +2729,8 @@ MainWindow::MainWindow(QWidget *parent)
   // is set up-front so the deferred startup tasks below wait for the wizard.
   // Snapshot/smoke must see the canvas — never park on Willkommen.
   if (qEnvironmentVariableIsSet("BLOP_UI_SNAPSHOT") ||
-      qEnvironmentVariableIsSet("BLOP_UI_OVERLAYS")) {
+      qEnvironmentVariableIsSet("BLOP_UI_OVERLAYS") ||
+      qEnvironmentVariableIsSet("BLOP_UI_TOUR")) {
     m_onboardingOpen = false;
   } else {
     m_onboardingOpen =
@@ -2865,6 +2866,14 @@ MainWindow::MainWindow(QWidget *parent)
     const QString dir = qEnvironmentVariable("BLOP_UI_OVERLAYS");
     QTimer::singleShot(2500, this,
                        [this, dir]() { runOverlayGallery(dir); });
+  }
+
+  // Dev-Hook BLOP_UI_TOUR=<dir>: filmt die eigene UI (Qt Multimedia,
+  // H.264 mp4 + Keyframes + tour.log) waehrend eine Klick-Tour durchs
+  // Redesign laeuft; endet hart per _Exit(0).
+  if (qEnvironmentVariableIsSet("BLOP_UI_TOUR")) {
+    const QString dir = qEnvironmentVariable("BLOP_UI_TOUR");
+    QTimer::singleShot(2500, this, [this, dir]() { runUiTour(dir); });
   }
 
   auto failOAuthFlow = [this](const QString &reason) {

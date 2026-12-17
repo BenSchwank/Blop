@@ -146,6 +146,8 @@ qt_add_executable(Blop
     src/ui/strukturnoteeditor.cpp
     src/ui/strukturnoteeditor.h
     src/ui/notetoolbars.cpp
+    src/ui/uitour.cpp
+    src/ui/uitour.h
     src/ui/notetoolsettings.cpp
     src/ui/notetoolsettings.h
     src/ui/lucideicons.cpp

@@ -638,13 +638,13 @@ void PageManager::showContextMenu(const QPoint& pos, int index) {
             m_view->renamePage(index, newName);
             rebuildList();
         }
-    }});
+    }, false, false, false, QStringLiteral("pencil")});
     items.append({QStringLiteral("Duplizieren"), QIcon(), [this, index]() {
         if (!m_view)
             return;
         m_view->duplicatePage(index);
         rebuildList(false);
-    }});
+    }, false, false, false, QStringLiteral("copy")});
     items.append({QString(), QIcon(), {}, false, true});
     items.append({QStringLiteral("Löschen"), QIcon(), [this, index]() {
         if (!m_view || m_view->pageCount() <= 1)
@@ -656,8 +656,8 @@ void PageManager::showContextMenu(const QPoint& pos, int index) {
             return;
         m_view->deletePage(index);
         rebuildList(false);
-    }, true});
-    BlopInWindowMenu::show(this, pos, items);
+    }, true, false, false, QStringLiteral("trash")});
+    BlopInWindowMenu::show(this, pos, items, BlopOverlay::Context::Editor);
 }
 
 void PageManager::onSearchChanged(const QString &text) {

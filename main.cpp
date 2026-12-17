@@ -220,7 +220,8 @@ int main(int argc, char *argv[]) {
   if (handOff.isEmpty() && !fileArg.isEmpty() && QFileInfo::exists(fileArg))
     handOff = QStringLiteral("OPENFILE ") + fileArg;
   // Snapshot runs beside an open Blop: no hand-off, no protocol server steal.
-  const bool uiSnapshot = qEnvironmentVariableIsSet("BLOP_UI_SNAPSHOT");
+  const bool uiSnapshot = qEnvironmentVariableIsSet("BLOP_UI_SNAPSHOT") ||
+                        qEnvironmentVariableIsSet("BLOP_UI_TOUR");
   if (!uiSnapshot &&
       DesktopDeepLink::instance().handOffToRunningInstance(
           handOff.isEmpty() ? QStringLiteral("ACTIVATE") : handOff)) {
