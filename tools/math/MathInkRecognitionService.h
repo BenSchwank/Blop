@@ -26,7 +26,8 @@ struct MathInkRecognitionResult {
 };
 
 /// Shared handwritten-math recognition pipeline used by GraphFormulaZone
-/// and GraphFormulaEntryBar. Cascade: ONNX → HTTP backend → structural heuristic.
+/// and GraphFormulaEntryBar. Cascade: ONNX → HTTP/Cloud → structural heuristic
+/// (heuristic only after cloud fails — never as a premature "answer").
 class MathInkRecognitionService : public QObject {
   Q_OBJECT
 public:
@@ -34,7 +35,8 @@ public:
 
   explicit MathInkRecognitionService(QObject *parent = nullptr);
 
-  /// Default StudyFlow endpoint; empty on Android/iOS (no localhost).
+  /// Default: production Blop Study (`www.blop-study.com`). Override via
+  /// `BLOP_MATH_OCR_URL` (e.g. local `http://127.0.0.1:8000/...`).
   static QString defaultHttpEndpoint();
 
   /// Phase 1: offline ONNX (empty if unavailable / low confidence).

@@ -100,8 +100,11 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMouseEvent>
+#include <QTabletEvent>
 #include <QKeyEvent>
 #include <QFocusEvent>
+#include <QApplication>
+#include <QWidget>
 #include <QDoubleSpinBox>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -902,11 +905,13 @@ class GraphEntryInkPad : public QWidget {
 public:
   explicit GraphEntryInkPad(QWidget *p = nullptr) : QWidget(p) {
     setObjectName(QStringLiteral("GraphEntryInkPad"));
-    setMinimumHeight(52);
-    setMaximumHeight(64);
-    setMinimumWidth(160);
+    setMinimumHeight(72);
+    setMaximumHeight(96);
+    setMinimumWidth(200);
     setAttribute(Qt::WA_StaticContents);
     setAttribute(Qt::WA_AcceptTouchEvents, true);
+    setAttribute(Qt::WA_TabletTracking, true);
+    setFocusPolicy(Qt::ClickFocus);
     setMouseTracking(true);
   }
   QVector<QPainterPath> strokes() const { return m_strokes; }
@@ -924,6 +929,27 @@ public:
     update();
     if (onInkChanged)
       onInkChanged();
+  }
+  /// Forwarded from MultiPageNoteView when the view steals tablet events.
+  bool handleTabletAtGlobal(QEvent::Type type, const QPointF &globalPos) {
+    const QPoint local = mapFromGlobal(globalPos.toPoint());
+    if (type == QEvent::TabletPress) {
+      if (!rect().contains(local))
+        return false;
+      beginStroke(local);
+      return true;
+    }
+    if (!m_drawing)
+      return false;
+    if (type == QEvent::TabletMove) {
+      continueStroke(local);
+      return true;
+    }
+    if (type == QEvent::TabletRelease) {
+      endStroke();
+      return true;
+    }
+    return false;
   }
   QImage inkImage() const {
     QRectF bb;
@@ -952,30 +978,67 @@ protected:
   void mousePressEvent(QMouseEvent *e) override {
     if (e->button() != Qt::LeftButton)
       return;
-    m_drawing = true;
-    m_current = QPainterPath();
-    m_current.moveTo(e->pos());
-    m_last = e->pos();
-    update(QRect(e->pos(), e->pos()).adjusted(-4, -4, 4, 4));
+    beginStroke(e->position().toPoint());
+    e->accept();
   }
   void mouseMoveEvent(QMouseEvent *e) override {
     if (!m_drawing)
       return;
-    m_current.lineTo(e->pos());
-    QRect r(m_last, e->pos());
-    update(r.normalized().adjusted(-4, -4, 4, 4));
-    m_last = e->pos();
+    continueStroke(e->position().toPoint());
+    e->accept();
   }
   void mouseReleaseEvent(QMouseEvent *e) override {
     if (!m_drawing || e->button() != Qt::LeftButton)
       return;
-    m_drawing = false;
-    if (!m_current.isEmpty())
-      m_strokes.append(m_current);
-    m_current = QPainterPath();
-    update();
-    if (onInkChanged)
-      onInkChanged();
+    endStroke();
+    e->accept();
+  }
+  void tabletEvent(QTabletEvent *e) override {
+    const QPoint local = e->position().toPoint();
+    switch (e->type()) {
+    case QEvent::TabletPress:
+      beginStroke(local);
+      e->accept();
+      break;
+    case QEvent::TabletMove:
+      if (m_drawing) {
+        continueStroke(local);
+        e->accept();
+      } else {
+        e->ignore();
+      }
+      break;
+    case QEvent::TabletRelease:
+      if (m_drawing) {
+        endStroke();
+        e->accept();
+      } else {
+        e->ignore();
+      }
+      break;
+    default:
+      e->ignore();
+      break;
+    }
+  }
+  bool event(QEvent *e) override {
+    if (e->type() == QEvent::TouchBegin || e->type() == QEvent::TouchUpdate ||
+        e->type() == QEvent::TouchEnd) {
+      auto *te = static_cast<QTouchEvent *>(e);
+      if (te->points().isEmpty())
+        return true;
+      const QEventPoint &pt = te->points().first();
+      const QPoint local = pt.position().toPoint();
+      if (e->type() == QEvent::TouchBegin) {
+        beginStroke(local);
+      } else if (e->type() == QEvent::TouchUpdate && m_drawing) {
+        continueStroke(local);
+      } else if (e->type() == QEvent::TouchEnd && m_drawing) {
+        endStroke();
+      }
+      return true;
+    }
+    return QWidget::event(e);
   }
   void paintEvent(QPaintEvent *) override {
     QPainter p(this);
@@ -983,7 +1046,7 @@ protected:
     p.setPen(QPen(NoteChrome::border(), 1));
     p.drawRoundedRect(rect().adjusted(0, 0, -1, -1), 8, 8);
     p.setRenderHint(QPainter::Antialiasing, true);
-    p.setPen(QPen(NoteChrome::textPrimary(), 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setPen(QPen(NoteChrome::textPrimary(), 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     for (const auto &s : m_strokes)
       p.drawPath(s);
     p.drawPath(m_current);
@@ -998,6 +1061,33 @@ protected:
   }
 
 private:
+  void beginStroke(const QPoint &pos) {
+    m_drawing = true;
+    m_current = QPainterPath();
+    m_current.moveTo(pos);
+    m_last = pos;
+    update(QRect(pos, pos).adjusted(-6, -6, 6, 6));
+  }
+  void continueStroke(const QPoint &pos) {
+    if (!m_drawing)
+      return;
+    m_current.lineTo(pos);
+    QRect r(m_last, pos);
+    update(r.normalized().adjusted(-6, -6, 6, 6));
+    m_last = pos;
+  }
+  void endStroke() {
+    if (!m_drawing)
+      return;
+    m_drawing = false;
+    if (!m_current.isEmpty())
+      m_strokes.append(m_current);
+    m_current = QPainterPath();
+    update();
+    if (onInkChanged)
+      onInkChanged();
+  }
+
   QVector<QPainterPath> m_strokes;
   QPainterPath m_current;
   QPoint m_last;
@@ -1218,7 +1308,7 @@ private:
   void runInkRecognition() {
     if (!m_ink || m_ink->strokes().isEmpty() || !m_recog)
       return;
-    setStatus(QStringLiteral("Erkennung…"), false);
+    setStatus(QStringLiteral("Cloud-Erkennung…"), false);
     QVector<MathInkStrokeInput> inputs;
     for (const auto &s : m_ink->strokes())
       inputs.append({s, 2.0});
@@ -1227,7 +1317,9 @@ private:
       if (!res.ok()) {
         m_candidates.clear();
         rebuildCandidateChips();
-        setStatus(QStringLiteral("nicht erkannt — bitte tippen"), true);
+        setStatus(QStringLiteral(
+                      "nicht erkannt — bitte tippen (StudyFlow/Cloud?)"),
+                  true);
         return;
       }
       m_candidates = res.candidates;
@@ -1238,14 +1330,22 @@ private:
         m_candidateIdx = 0;
       m_expr->setText(m_candidates[m_candidateIdx]);
       rebuildCandidateChips();
+      const bool isCloud = res.source == QLatin1String("http");
+      const bool isLocal = res.source == QLatin1String("local");
       const QString src =
-          res.source == QLatin1String("http")
-              ? QStringLiteral("Server")
-              : (res.source == QLatin1String("onnx") ? QStringLiteral("ONNX")
-                                                    : QStringLiteral("lokal"));
-      setStatus(QStringLiteral("Erkannt (%1) — Chip oder ↻ wählen, dann ✓")
-                    .arg(src),
-                false);
+          isCloud ? QStringLiteral("Cloud")
+                  : (res.source == QLatin1String("onnx")
+                         ? QStringLiteral("ONNX")
+                         : QStringLiteral("lokal/Schätzung"));
+      if (isLocal)
+        setStatus(QStringLiteral(
+                      "Nur Schätzung (%1) — bitte prüfen oder tippen")
+                      .arg(src),
+                  true);
+      else
+        setStatus(QStringLiteral("Erkannt (%1) — Chip oder ↻, dann ✓")
+                      .arg(src),
+                  false);
     });
   }
 
@@ -2149,7 +2249,7 @@ void MultiPageNoteView::hydratePageContent(int i) {
     gi->fromData(g);
     gi->setParentItem(pageItems_[i]);
     gi->setFlag(QGraphicsItem::ItemIsSelectable, true);
-    gi->setFlag(QGraphicsItem::ItemIsMovable, true);
+    gi->setFlag(QGraphicsItem::ItemIsMovable, false);
     gi->setZValue(4.0);
     bindGraphItemSignals(gi);
     syncGraphPlusLayout(gi);
@@ -4931,6 +5031,28 @@ void MultiPageNoteView::mousePressEvent(QMouseEvent *e) {
     return;
   }
 
+  // EntryBar offen: Klick außerhalb → schließen und normal weiterschreiben;
+  // Klick auf Graph kommt weiter unten (chrome/plus) und öffnet wieder.
+  if (m_graphEntryBarOpen && m_graphEntryBar && m_graphEntryBar->isVisible() &&
+      e->button() == Qt::LeftButton) {
+    const QPoint inBar = m_graphEntryBar->mapFrom(this, e->pos());
+    if (!m_graphEntryBar->rect().contains(inBar)) {
+      const QPointF scenePos = mapToScene(e->pos());
+      const bool onGraph = graphCanvasHittingChrome(&scene_, scenePos) ||
+                           graphCanvasHittingPlus(&scene_, scenePos);
+      if (!onGraph) {
+        abandonGraphEntrySession();
+        {
+          QSignalBlocker blocker(&scene_);
+          scene_.clearSelection();
+        }
+        m_selectedGraphItem = nullptr;
+        m_graphPanelExplicitOpen = false;
+        hideGraphLegendQuick();
+      }
+    }
+  }
+
   // Graph "+" / chrome reach the item before touch-pan and tools.
   if (e->button() == Qt::LeftButton) {
     const QPointF scenePos = mapToScene(e->pos());
@@ -5338,6 +5460,41 @@ void MultiPageNoteView::tabletEvent(QTabletEvent *e) {
   if (m_cropResizer) {
     e->ignore();
     return;
+  }
+
+  // EntryBar/Ink-Pad sitzt als Child über dem Viewport — Tablet-Events landen
+  // oft trotzdem hier. Stift-Zeichnung in den Pad umleiten, Canvas-Ink blocken.
+  if (m_graphEntryBarOpen && m_graphEntryBar && m_graphEntryBar->isVisible()) {
+    GraphEntryInkPad *pad = m_graphEntryBar->inkPad();
+    const QPointF globalPos = e->globalPosition();
+    if (pad && pad->handleTabletAtGlobal(e->type(), globalPos)) {
+      e->accept();
+      return;
+    }
+    const QPoint localInBar =
+        m_graphEntryBar->mapFromGlobal(globalPos.toPoint());
+    if (m_graphEntryBar->rect().contains(localInBar)) {
+      // Über der Bar, aber nicht im Pad (Buttons/LineEdit): nicht auf die Seite malen.
+      e->accept();
+      return;
+    }
+    // Tippen außerhalb der EntryBar → Session schließen, normal weiterschreiben.
+    if (e->type() == QEvent::TabletPress) {
+      const QPointF scenePosEarly = mapToScene(e->position().toPoint());
+      const bool onGraph =
+          graphCanvasHittingChrome(&scene_, scenePosEarly) ||
+          graphCanvasHittingPlus(&scene_, scenePosEarly);
+      if (!onGraph) {
+        abandonGraphEntrySession();
+        {
+          QSignalBlocker blocker(&scene_);
+          scene_.clearSelection();
+        }
+        m_selectedGraphItem = nullptr;
+        m_graphPanelExplicitOpen = false;
+        hideGraphLegendQuick();
+      }
+    }
   }
 
   const QPointF scenePos = mapToScene(e->position().toPoint());
@@ -6198,7 +6355,7 @@ void MultiPageNoteView::duplicateSelection() {
         scene_.addItem(gi);
       gi->setPos(src->pos() + offset);
       gi->setFlag(QGraphicsItem::ItemIsSelectable, true);
-      gi->setFlag(QGraphicsItem::ItemIsMovable, true);
+      gi->setFlag(QGraphicsItem::ItemIsMovable, false);
       gi->setZValue(src->zValue());
       duplicatedGraph = true;
       continue;
@@ -7325,7 +7482,7 @@ void MultiPageNoteView::bindGraphItemSignals(GraphCanvasItem *gi) {
   });
   connect(gi, &GraphCanvasItem::plotBackgroundTapped, this,
           [this, gi](QPointF scenePos) {
-    abandonGraphEntrySession();
+    // Erneutes Tippen auf den Graph → EntryBar zum Eingeben/Bearbeiten.
     QSignalBlocker blocker(&scene_);
     scene_.clearSelection();
     gi->setSelected(true);
@@ -7333,9 +7490,11 @@ void MultiPageNoteView::bindGraphItemSignals(GraphCanvasItem *gi) {
     m_graphPanelTargetGraph = gi;
     m_graphPanelExplicitOpen = true;
     m_graphQuickAnchorScene = scenePos;
-    m_graphQuickPopupWanted = !gi->data().functions.isEmpty();
-    if (!m_graphQuickPopupWanted)
-      hideGraphQuickPopup();
+    m_graphQuickPopupWanted = false;
+    hideGraphQuickPopup();
+    noteActivateTool(ToolMode::Pen);
+    setToolMode(ToolMode::Pen);
+    openGraphEntryBarForGraph(gi, true);
     refreshGraphPanelForSelection();
   });
   connect(gi, &GraphCanvasItem::xAxisTapped, this,

@@ -482,8 +482,9 @@ private slots:
     QCOMPARE(asyncResult.source, QStringLiteral("local"));
   }
 
-  // Dead localhost must not stall: local result arrives synchronously.
-  void mathInk_localFirstBeforeDeadHttp() {
+  // Cloud-first: dead localhost must not deliver a premature local guess.
+  // First callback comes after HTTP fails → then local fallback.
+  void mathInk_cloudFirstFallsBackToLocal() {
     QPainterPath stroke;
     stroke.moveTo(0, 40);
     stroke.lineTo(20, 0);
@@ -491,20 +492,48 @@ private slots:
     QVector<MathInkStrokeInput> inputs;
     inputs.append({stroke, 2.0});
 
-    qunsetenv("BLOP_MATH_OCR_URL"); // platform default = localhost StudyFlow
+    // Force a dead endpoint so we exercise timeout → local fallback (not prod).
+    qputenv("BLOP_MATH_OCR_URL",
+            QByteArray("http://127.0.0.1:9/api/ai/math-ink/recognize"));
     MathInkRecognitionService svc;
     int calls = 0;
     MathInkRecognitionResult first;
+    QEventLoop loop;
     svc.recognizeAsync(QImage(), inputs, [&](const MathInkRecognitionResult &r) {
       if (calls == 0)
         first = r;
       ++calls;
+      loop.quit();
     });
+    // Should NOT have answered synchronously with local anymore.
+    QVERIFY2(calls == 0,
+             "cloud-first must not deliver local before HTTP attempt");
+    QTimer::singleShot(10000, &loop, &QEventLoop::quit);
+    loop.exec();
     QVERIFY(calls >= 1);
     QVERIFY(first.ok());
     QCOMPARE(first.source, QStringLiteral("local"));
     QVERIFY(first.candidates.size() >= 2);
     svc.abortPending();
+    qunsetenv("BLOP_MATH_OCR_URL");
+  }
+
+  // #30: i/j imaginary (plot real part) + free param letters.
+  void mathExpr_imagAndFreeParams() {
+    const auto i2 = MathExpressionParser::parseFunctionExpression(
+        QStringLiteral("i^2"));
+    QVERIFY2(i2.ok, qPrintable(i2.error));
+    QVERIFY(qAbs(i2.fn(0.0) + 1.0) < 1e-9);
+
+    const auto jx = MathExpressionParser::parseFunctionExpression(
+        QStringLiteral("x+j"));
+    QVERIFY(jx.ok);
+    QVERIFY(qAbs(jx.fn(3.0) - 3.0) < 1e-9); // Re(x+i)=x
+
+    const auto ax = MathExpressionParser::parseFunctionExpression(
+        QStringLiteral("a*x"));
+    QVERIFY2(ax.ok, qPrintable(ax.error));
+    QVERIFY(qAbs(ax.fn(2.0) - 2.0) < 1e-9); // a→1 preview
   }
 
   // #29: bare e + xe^2 implicit multiply (Euler), exp() still a function.

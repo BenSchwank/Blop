@@ -52,7 +52,8 @@ QString formatAxisTick(double v) {
 GraphCanvasItem::GraphCanvasItem(const QRectF& rect, QGraphicsItem* parent)
     : QGraphicsObject(parent), m_rect(0, 0, qMax(80.0, rect.width()), qMax(60.0, rect.height())) {
     setPos(rect.topLeft());
-    setFlags(ItemIsSelectable | ItemIsMovable | ItemSendsGeometryChanges);
+    // Fest wie ein Bild: nicht per Drag verschieben (nur Resize-Handle / Lasso-Transform).
+    setFlags(ItemIsSelectable | ItemSendsGeometryChanges);
     m_data.rect = m_rect;
     m_committedPlusCount = 0;
 }
@@ -769,6 +770,8 @@ int GraphCanvasItem::nearestFunctionAtScenePos(const QPointF& scenePos, qreal* o
 }
 
 void GraphCanvasItem::processTapRelease(const QPointF& scenePos, int holdElapsedMs) {
+    // Taps must NOT emit graphChanged — that re-synced the note + chrome and
+    // made the graph feel "jumpy" on every touch.
     const QPointF localPos = mapFromScene(scenePos);
     qreal d = 1e9;
     const int idx = nearestFunctionAtScenePos(scenePos, &d);
@@ -776,25 +779,17 @@ void GraphCanvasItem::processTapRelease(const QPointF& scenePos, int holdElapsed
         emit functionTapped(idx);
         if (holdElapsedMs >= 420)
             emit functionLongPressed(idx);
-        m_data.rect = m_rect;
-        emit graphChanged();
         return;
     }
     double ax = 0.0;
     if (isSelected() && hitXAxisAtLocal(localPos, &ax)) {
         emit xAxisTapped(ax, scenePos);
-        m_data.rect = m_rect;
-        emit graphChanged();
         return;
     }
     if (hitPlotBackgroundAtScene(scenePos)) {
         emit plotBackgroundTapped(scenePos);
-        m_data.rect = m_rect;
-        emit graphChanged();
         return;
     }
-    m_data.rect = m_rect;
-    emit graphChanged();
     if (scene()) {
         scene()->clearSelection();
         setSelected(true);
@@ -819,9 +814,12 @@ void GraphCanvasItem::mousePressEvent(QGraphicsSceneMouseEvent* e) {
         e->accept();
         return;
     }
+    // Root-Drag nur wenn Nullstellen sichtbar — sonst versehentliche Hits.
     double rootX = 0.0;
     const int rootIdx = hitRootHandleAtScene(e->scenePos(), &rootX);
-    if (rootIdx >= 0) {
+    if (rootIdx >= 0 && m_data.selectedFunction >= 0 &&
+        m_data.selectedFunction < m_data.functions.size() &&
+        m_data.functions[m_data.selectedFunction].showRoots) {
         m_draggingRoot = true;
         m_dragRootIndex = rootIdx;
         m_dragRootOrigX = rootX;
@@ -833,7 +831,12 @@ void GraphCanvasItem::mousePressEvent(QGraphicsSceneMouseEvent* e) {
     qreal d = 1e9;
     m_pressedFunction = nearestFunctionAtScenePos(e->scenePos(), &d);
     m_holdTimer.restart();
-    QGraphicsObject::mousePressEvent(e);
+    // Select without base-class drag/move handling (graph is pinned).
+    if (scene() && !isSelected()) {
+        scene()->clearSelection();
+        setSelected(true);
+    }
+    e->accept();
 }
 
 void GraphCanvasItem::mouseMoveEvent(QGraphicsSceneMouseEvent* e) {
@@ -856,7 +859,8 @@ void GraphCanvasItem::mouseMoveEvent(QGraphicsSceneMouseEvent* e) {
         e->accept();
         return;
     }
-    QGraphicsObject::mouseMoveEvent(e);
+    // Pinned graph: ignore move (no ItemIsMovable drag).
+    e->accept();
 }
 
 void GraphCanvasItem::mouseReleaseEvent(QGraphicsSceneMouseEvent* e) {
@@ -885,5 +889,5 @@ void GraphCanvasItem::mouseReleaseEvent(QGraphicsSceneMouseEvent* e) {
         return;
     }
     processTapRelease(e->scenePos(), m_holdTimer.isValid() ? int(m_holdTimer.elapsed()) : 0);
-    QGraphicsObject::mouseReleaseEvent(e);
+    e->accept();
 }

@@ -66,6 +66,9 @@ Zusätzlich: Graph-UI (`GraphCanvasItem`, Formelzonen) hängt an Formula/Shape; 
 27. ~~**Graph Place → Stift**~~ ✅ Nach Formel-Platzierung: `activatePlacedGraph` wechselt auf Pen + öffnet EntryBar (kein Multi-Spawn bei weiteren Klicks); EntryBar-Fade darf Session nicht mehr wegklicken; Livesmoke `10c`/`10d` grün
 28. ~~**Graph Recognition Quality**~~ ✅ Local-Heuristik: Soft-Scoring + Ranking (≤6), nur parsebare Kandidaten; EntryBar Chips klickbar + ↻; Livesmoke `10e` ink-inject; Test `mathInk_rankedCandidatesAreParseable`
 29. ~~**Parser e + xe^2**~~ ✅ Freies `e` (Euler), implizite Multiplikation `xe`/`2e`/`ex`; `exp()` unverändert; Slow-Smoke tippt `xe^2`; Test `mathExpr_eulerConstantAndXe2`
+30. ~~**Graph fest + Ink-Stift + i/j/Vars**~~ ✅ EntryBar Ink-Pad: Tablet/Touch (+ View-Forward); Graph nicht mehr drag-movable; Tap außerhalb → schreiben; Tap Graph → EntryBar; Parser `i`/`j` (Realteil) + freie Variablen
+31. ~~**OCR Cloud-first + Graph-Tap ruhig**~~ ✅ Erkennung wartet auf StudyFlow/Gemini (8s), Heuristik nur Fallback; EntryBar „Cloud-Erkennung…“; Graph-Taps ohne `graphChanged`-Jitter; kein Base-Drag
+32. ~~**OCR → blop-study.com**~~ ✅ Default-Endpoint `https://www.blop-study.com/api/ai/math-ink/recognize` (Render/Produktion); lokal weiter per `BLOP_MATH_OCR_URL`
 
 
 

@@ -18,7 +18,9 @@
 
 namespace {
 
-constexpr int kHttpTimeoutMs = 1800;
+// Cloud (Gemini via StudyFlow) needs more than a quick race — 1.8s felt
+// like "broken recognition" because the local heuristic won every time.
+constexpr int kHttpTimeoutMs = 8000;
 
 qreal strokeCurvature(const QPainterPath &p)
 {
@@ -79,11 +81,10 @@ MathInkRecognitionService::MathInkRecognitionService(QObject *parent)
 
 QString MathInkRecognitionService::defaultHttpEndpoint()
 {
-#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
-  return {};
-#else
-  return QStringLiteral("http://127.0.0.1:8000/api/ai/math-ink/recognize");
-#endif
+  // Production Blop Study / StudyFlow on Render (same host as auth/cloud).
+  // Override with BLOP_MATH_OCR_URL for local StudyFlow (e.g. http://127.0.0.1:8000/...).
+  return QStringLiteral(
+      "https://www.blop-study.com/api/ai/math-ink/recognize");
 }
 
 /// Resolve OCR URL: unset → platform default; set-but-blank → heuristic (no HTTP).
@@ -443,18 +444,17 @@ void MathInkRecognitionService::recognizeAsync(
     return;
   }
 
-  // Local-first: never stall the UI on a dead localhost StudyFlow.
-  const MathInkRecognitionResult local = localHeuristic(strokes);
+  // Cloud-first: wait for StudyFlow/Gemini. Local heuristic is only the
+  // fallback after timeout/error — showing it first made recognition feel
+  // random (wrong x/sin chips while the real answer was still in flight).
   const QString endpoint = resolveHttpEndpoint();
   if (endpoint.isEmpty()) {
-    cb(local);
+    cb(localHeuristic(strokes));
     return;
   }
 
-  if (local.ok())
-    cb(local);
-
-  startHttp(inkImage, strokes, std::move(cb), local.ok(), local.expression);
+  startHttp(inkImage, strokes, std::move(cb), /*alreadyDeliveredLocal=*/false,
+            /*localExpression=*/QString());
 }
 
 void MathInkRecognitionService::startHttp(

@@ -126,6 +126,7 @@ double NumericAnalysis::definiteIntegralSimpson(const ParsedExpression& expr, do
 QString NumericAnalysis::detectFreeParam(const QString &expression) {
     static const QSet<QString> kReserved = {
         QStringLiteral("x"), QStringLiteral("e"), QStringLiteral("pi"), QStringLiteral("π"),
+        QStringLiteral("i"), QStringLiteral("j"), // imaginäre Einheit
         QStringLiteral("sin"), QStringLiteral("cos"), QStringLiteral("tan"),
         QStringLiteral("asin"), QStringLiteral("acos"), QStringLiteral("atan"),
         QStringLiteral("sinh"), QStringLiteral("cosh"), QStringLiteral("tanh"),

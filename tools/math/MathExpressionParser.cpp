@@ -3,6 +3,7 @@
 #include <QtMath>
 #include <QRegularExpression>
 #include <cmath>
+#include <complex>
 #include <memory>
 
 namespace {
@@ -10,6 +11,8 @@ namespace {
 enum class NodeType {
     Constant,
     Variable,
+    FreeParam,   // a,b,t,… — preview as 1; real value via substituteParam
+    ImagUnit,    // i / j
     UnaryMinus,
     Add,
     Sub,
@@ -28,6 +31,7 @@ enum class NodeType {
 struct Node {
     NodeType type{NodeType::Constant};
     double value{0.0};
+    QString name; // FreeParam identifier
     std::unique_ptr<Node> left;
     std::unique_ptr<Node> right;
 };
@@ -79,20 +83,23 @@ public:
         // unique_ptr-Capture macht das Lambda move-only; daher shared_ptr.
         auto sharedRoot = std::shared_ptr<Node>(ar.root.release());
         out.fn = [sharedRoot](double x) -> double {
-            std::function<double(const Node*, double)> eval = [&](const Node* n, double xv) -> double {
+            using C = std::complex<double>;
+            std::function<C(const Node*, double)> eval = [&](const Node* n, double xv) -> C {
                 if (!n)
-                    return qQNaN();
+                    return C(qQNaN(), 0.0);
                 switch (n->type) {
-                case NodeType::Constant: return n->value;
-                case NodeType::Variable: return xv;
+                case NodeType::Constant: return C(n->value, 0.0);
+                case NodeType::Variable: return C(xv, 0.0);
+                case NodeType::FreeParam: return C(1.0, 0.0); // preview; substituted before eval in Graph
+                case NodeType::ImagUnit: return C(0.0, 1.0);
                 case NodeType::UnaryMinus: return -eval(n->left.get(), xv);
                 case NodeType::Add: return eval(n->left.get(), xv) + eval(n->right.get(), xv);
                 case NodeType::Sub: return eval(n->left.get(), xv) - eval(n->right.get(), xv);
                 case NodeType::Mul: return eval(n->left.get(), xv) * eval(n->right.get(), xv);
                 case NodeType::Div: {
-                    const double d = eval(n->right.get(), xv);
-                    if (qFuzzyIsNull(d))
-                        return qQNaN();
+                    const C d = eval(n->right.get(), xv);
+                    if (std::abs(d) < 1e-15)
+                        return C(qQNaN(), 0.0);
                     return eval(n->left.get(), xv) / d;
                 }
                 case NodeType::Pow: return std::pow(eval(n->left.get(), xv), eval(n->right.get(), xv));
@@ -101,22 +108,18 @@ public:
                 case NodeType::FuncTan: return std::tan(eval(n->left.get(), xv));
                 case NodeType::FuncExp: return std::exp(eval(n->left.get(), xv));
                 case NodeType::FuncLog: {
-                    const double v = eval(n->left.get(), xv);
-                    if (v <= 0.0)
-                        return qQNaN();
+                    const C v = eval(n->left.get(), xv);
+                    if (v.real() <= 0.0 && qFuzzyIsNull(v.imag()))
+                        return C(qQNaN(), 0.0);
                     return std::log(v);
                 }
-                case NodeType::FuncSqrt: {
-                    const double v = eval(n->left.get(), xv);
-                    if (v < 0.0)
-                        return qQNaN();
-                    return std::sqrt(v);
+                case NodeType::FuncSqrt: return std::sqrt(eval(n->left.get(), xv));
+                case NodeType::FuncAbs: return C(std::abs(eval(n->left.get(), xv)), 0.0);
                 }
-                case NodeType::FuncAbs: return std::fabs(eval(n->left.get(), xv));
-                }
-                return qQNaN();
+                return C(qQNaN(), 0.0);
             };
-            return eval(sharedRoot.get(), x);
+            // Plot: Realteil (i²=-1 funktioniert; rein imaginäre Werte → 0).
+            return eval(sharedRoot.get(), x).real();
         };
         return out;
     }
@@ -170,6 +173,10 @@ private:
             s.replace(QRegularExpression("(\\d)(e|pi)\\b",
                                        QRegularExpression::CaseInsensitiveOption),
                       "\\1*\\2");
+            // 2i, 3j
+            s.replace(QRegularExpression("(\\d)([ij])\\b",
+                                       QRegularExpression::CaseInsensitiveOption),
+                      "\\1*\\2");
             // 2( -> 2*(
             s.replace(QRegularExpression("(\\d)\\("), "\\1*(");
             // )3 -> )*3
@@ -184,8 +191,8 @@ private:
                       ")*\\1");
             // x2 -> x*2 (schueler notation)
             s.replace(QRegularExpression("([xX])(\\d)"), "\\1*\\2");
-            // xe, xpi → x*e, x*pi
-            s.replace(QRegularExpression("([xX])(e|pi)\\b",
+            // xe, xpi, xi, xj
+            s.replace(QRegularExpression("([xX])(e|pi|[ij])\\b",
                                        QRegularExpression::CaseInsensitiveOption),
                       "\\1*\\2");
             // ex / pix → e*x / pi*x — but never touch "exp(...)"
@@ -197,6 +204,11 @@ private:
                           "\\bpi(?=[xX](?:[^a-zA-Z]|$))",
                           QRegularExpression::CaseInsensitiveOption),
                       "pi*");
+            // ix / jx (not identifiers that continue with letters)
+            s.replace(QRegularExpression(
+                          "\\b([ij])(?=[xX](?:[^a-zA-Z]|$))",
+                          QRegularExpression::CaseInsensitiveOption),
+                      "\\1*");
             // 3sin( -> 3*sin(
             s.replace(QRegularExpression(R"((\d)(sin|cos|tan|sqrt|log|exp|abs)\s*\()",
                                        QRegularExpression::CaseInsensitiveOption),
@@ -329,10 +341,19 @@ private:
                 n->value = M_E;
                 return n;
             }
+            if (id == "i" || id == "j") {
+                auto n = std::make_unique<Node>();
+                n->type = NodeType::ImagUnit;
+                n->name = id;
+                return n;
+            }
             skipWs();
             if (!match('(')) {
-                m_error = QStringLiteral("Funktion '%1' braucht Klammern").arg(id);
-                return {};
+                // Freie Variable a,b,t,k,… (Slider/substitute); kein Funktionsaufruf.
+                auto n = std::make_unique<Node>();
+                n->type = NodeType::FreeParam;
+                n->name = id;
+                return n;
             }
             auto arg = parseExpression();
             skipWs();
@@ -424,6 +445,7 @@ std::unique_ptr<Node> cloneTree(const Node* n) {
     auto c = std::make_unique<Node>();
     c->type = n->type;
     c->value = n->value;
+    c->name = n->name;
     if (n->left)
         c->left = cloneTree(n->left.get());
     if (n->right)
@@ -513,6 +535,8 @@ std::unique_ptr<Node> differentiate(const Node* n) {
         return {};
     switch (n->type) {
     case NodeType::Constant:
+    case NodeType::FreeParam:
+    case NodeType::ImagUnit:
         return makeConstant(0);
     case NodeType::Variable:
         return makeConstant(1);
@@ -625,6 +649,8 @@ std::unique_ptr<Node> simplify(std::unique_ptr<Node> n) {
     switch (n->type) {
     case NodeType::Constant:
     case NodeType::Variable:
+    case NodeType::FreeParam:
+    case NodeType::ImagUnit:
         return n;
     case NodeType::UnaryMinus: {
         n->left = simplify(std::move(n->left));
@@ -763,6 +789,9 @@ QString nodeToString(const Node* n) {
     }
     case NodeType::Variable:
         return QStringLiteral("x");
+    case NodeType::FreeParam:
+    case NodeType::ImagUnit:
+        return n->name.isEmpty() ? QStringLiteral("i") : n->name;
     case NodeType::UnaryMinus: {
         QString inner = nodeToString(n->left.get());
         if (needParenForAddSub(n->left.get()))
