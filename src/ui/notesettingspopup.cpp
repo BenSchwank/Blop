@@ -65,6 +65,11 @@ void NoteSettingsPopup::openFor(ToolMode mode, const QPoint &globalAnchor) {
   QScreen *scr = QApplication::screenAt(globalAnchor);
   m_maxH = scr ? qreal(scr->availableGeometry().height() - UiScale::dp(64))
                : 0.0;
+  if (QWidget *host = parentWidget() ? parentWidget()->window() : nullptr) {
+    const qreal hostH = host->height() - UiScale::dp(24);
+    if (m_maxH <= 0.0 || hostH < m_maxH)
+      m_maxH = hostH;
+  }
   rebuild();
   m_open = true;
   // Horizontal auf den Anker zentrieren, darunter aufklappen, im Bildschirm
@@ -76,11 +81,13 @@ void NoteSettingsPopup::openFor(ToolMode mode, const QPoint &globalAnchor) {
     if (pos.y() + height() > avail.bottom() - 4)
       pos.setY(qMax(avail.top() + 4,
                     globalAnchor.y() - height() - UiScale::dp(18)));
-    // Nicht ueber die Fenster-Oberkante hinaus: das Panel gehoert optisch
-    // zum Notiz-Fenster, nicht in den Desktop-Bereich darueber.
+    // Nicht ueber die Fensterkanten hinaus: das Panel gehoert optisch
+    // zum Notiz-Fenster, nicht in den Desktop-Bereich daneben.
     if (QWidget *host = parentWidget() ? parentWidget()->window() : nullptr) {
-      const int hostTop = host->mapToGlobal(QPoint(0, 0)).y();
-      pos.setY(qMax(hostTop + 4, pos.y()));
+      const QPoint hostTL = host->mapToGlobal(QPoint(0, 0));
+      pos.setY(qMax(hostTL.y() + 4, pos.y()));
+      pos.setX(qBound(hostTL.x() + 4, pos.x(),
+                      hostTL.x() + host->width() - width() - 4));
     }
   }
   m_anchor = pos;
