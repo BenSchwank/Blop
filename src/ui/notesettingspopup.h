@@ -41,6 +41,7 @@ protected:
   void mousePressEvent(QMouseEvent *event) override;
   void mouseReleaseEvent(QMouseEvent *event) override;
   void mouseMoveEvent(QMouseEvent *event) override;
+  void wheelEvent(QWheelEvent *event) override;
   void leaveEvent(QEvent *event) override;
   void hideEvent(QHideEvent *event) override;
 
@@ -54,6 +55,8 @@ private:
   };
   void rebuild();
   int chipAt(const QPointF &pos) const;
+  void ensureChipVisible(int index);
+  qreal maxScroll() const;
   qreal chipWidth(const NoteToolSettings::Group &g,
                   const NoteToolSettings::Opt &o,
                   const QFontMetrics &fm, qreal s) const;
@@ -69,4 +72,7 @@ private:
   qreal m_progress{1.0};
   QVariantAnimation *m_anim{nullptr};
   QPoint m_anchor;
+  qreal m_contentH{0.0}; // natuerliche Inhaltshoehe aller Chips
+  qreal m_scrollY{0.0};  // Scroll-Offset im Inhaltsbereich
+  qreal m_maxH{0.0};     // Hoehenkappe (Bildschirm), 0 = unbegrenzt
 };

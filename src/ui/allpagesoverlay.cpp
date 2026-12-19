@@ -157,13 +157,16 @@ void AllPagesOverlay::present() {
     }
     if (m_card->parentWidget() != this)
       m_card->setParent(this);
+    // Breite/Hoehe gehoeren in den present()-Aufruf: nachtraegliche Setter
+    // verlieren gegen die laufende Oeffnen-Animation (die Endgeometrie wurde
+    // vorher eingefroren) — die Karte blieb sonst bei ~420dp stehen und die
+    // Kopfzeile quetschte Titel + Buttons zusammen.
+    const int targetW = qBound(UiScale::dp(720), int(host->width() * 0.58),
+                               qMax(UiScale::dp(360),
+                                    host->width() - 2 * UiScale::dp(24)));
     m_modal = BlopModal::present(host, m_card, BlopModal::Mode::Card,
-                                 QStringLiteral("Alle Seiten"));
+                                 QStringLiteral("Alle Seiten"), targetW, 0.80);
     if (m_modal) {
-      m_modal->setPreferredCardWidth(
-          qBound(UiScale::dp(520), host->width() - UiScale::dp(56),
-                 UiScale::dp(760)));
-      m_modal->setPreferredCardHeightFrac(0.72);
       connect(m_modal, &BlopModal::dismissed, this, [this]() {
         if (m_card && m_card->parentWidget() != this)
           m_card->setParent(this);

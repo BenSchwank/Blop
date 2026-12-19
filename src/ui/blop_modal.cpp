@@ -76,13 +76,16 @@ QColor ownedSheetBorder(QWidget *content) {
 
 BlopModal *BlopModal::present(QWidget *parent, QWidget *content, Mode mode,
                               const QString &accessibleTitle,
-                              int preferredCardWidth) {
+                              int preferredCardWidth,
+                              qreal preferredHeightFrac) {
   if (!parent || !content)
     return nullptr;
   auto *win = parent->window();
   auto *modal = new BlopModal(win ? win : parent, content, mode, accessibleTitle);
   if (preferredCardWidth > 0)
     modal->setPreferredCardWidth(preferredCardWidth);
+  if (preferredHeightFrac > 0.0)
+    modal->setPreferredCardHeightFrac(preferredHeightFrac);
   // Grab the host *before* show so the soft-blur stage sees the real UI.
   if (modal->m_mode == Mode::Stage)
     modal->installBlurBackdrop();
@@ -695,7 +698,10 @@ void BlopModal::layoutContent() {
       const int minW = qMin(UiScale::dp(640), maxW);
       const int cardW = fitSpan(preferred, minW, maxW);
       const int maxH = qMax(1, qMin(int(H * 0.94), H - 2 * gap));
-      const int cardH = fitSpan(maxH, UiScale::dp(320), maxH);
+      const int wantH = m_preferredCardHeightFrac > 0.0
+                            ? int(H * m_preferredCardHeightFrac)
+                            : maxH;
+      const int cardH = fitSpan(wantH, UiScale::dp(320), maxH);
       m_card->setGeometry((W - cardW) / 2, (H - cardH) / 2, cardW, cardH);
       if (m_content) {
         m_content->setMinimumSize(0, 0);
@@ -733,7 +739,10 @@ void BlopModal::layoutContent() {
         measured = qMax(measured, m_content->heightForWidth(cardW));
       contentH = qMax(UiScale::dp(120), measured + UiScale::dp(8));
     }
-    const qreal heightFrac = preferred >= UiScale::dp(560) ? 0.92 : 0.72;
+    const qreal heightFrac =
+        m_preferredCardHeightFrac > 0.0
+            ? m_preferredCardHeightFrac
+            : (preferred >= UiScale::dp(560) ? 0.92 : 0.72);
     const int maxH = qMax(1, qMin(int(H * heightFrac), H - 2 * pad));
     const int cardH = fitSpan(contentH, UiScale::dp(120), maxH);
     const int x = (W - cardW) / 2;

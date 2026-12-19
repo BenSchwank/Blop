@@ -7,7 +7,6 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
-#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -34,22 +33,39 @@ GraphAxisSettingsDialog::GraphAxisSettingsDialog(GraphCanvasItem *graph, QWidget
     : QDialog(parent), m_graph(graph) {
     setWindowTitle(tr("Koordinatensystem"));
     setModal(true);
-    setMinimumWidth(UiScale::dp(340));
-    setStyleSheet(QStringLiteral(
-                      "QDialog { background: transparent; }"
-                      "QGroupBox { border: 1px solid %1; border-radius: %2px;"
-                      "  margin-top: 12px; padding-top: %3px; font-size: 10px;"
-                      "  font-weight: 700; color: %4; }"
-                      "QGroupBox::title { subcontrol-origin: margin; left: 8px; }")
-                      .arg(BlopOverlay::css(BlopOverlay::borderColor()),
-                           QString::number(UiScale::dp(10)),
-                           QString::number(UiScale::dp(8)),
-                           BlopOverlay::css(BlopOverlay::textMuted())));
+    setMinimumWidth(UiScale::dp(380));
+    // Weiche Karte wie die anderen Editor-Dialoge (BlopModal nutzt ownedSheetFill).
+    setProperty("blopOwnsBackground", true);
+    setProperty("blopSoftCardShadow", true);
+    setStyleSheet(QStringLiteral("QDialog { background: transparent; }"));
 
     auto *v = new QVBoxLayout(this);
-    v->setContentsMargins(UiScale::dp(4), UiScale::dp(2), UiScale::dp(4),
-                          UiScale::dp(4));
-    v->setSpacing(UiScale::dp(10));
+    v->setContentsMargins(UiScale::dp(20), UiScale::dp(18), UiScale::dp(20),
+                          UiScale::dp(18));
+    v->setSpacing(UiScale::dp(12));
+
+    auto *titleRow = new QHBoxLayout();
+    titleRow->setSpacing(UiScale::dp(8));
+    auto *title = new QLabel(tr("Koordinatensystem"), this);
+    title->setStyleSheet(BlopOverlay::titleQss());
+    titleRow->addWidget(title, 1);
+    auto *btnClose = new QPushButton(this);
+    btnClose->setCursor(Qt::PointingHandCursor);
+    btnClose->setFocusPolicy(Qt::NoFocus);
+    btnClose->setFixedSize(UiScale::dp(28), UiScale::dp(28));
+    btnClose->setIcon(BlopOverlay::glyphIcon(QStringLiteral("close"),
+                                             BlopOverlay::textSecondary(),
+                                             UiScale::dp(13)));
+    btnClose->setStyleSheet(QStringLiteral(
+        "QPushButton { background: transparent; border: none;"
+        "  border-radius: %1px; }"
+        "QPushButton:hover { background: %2; }")
+                                .arg(QString::number(UiScale::dp(8)),
+                                     BlopOverlay::css(BlopOverlay::hoverFill())));
+    connect(btnClose, &QPushButton::clicked, this, &QDialog::reject);
+    titleRow->addWidget(btnClose);
+    v->addLayout(titleRow);
+
     auto *head = new QLabel(tr("Achsenbereich (Datenkoordinaten):"), this);
     head->setStyleSheet(BlopOverlay::sectionLabelQss());
     v->addWidget(head);
@@ -84,11 +100,13 @@ GraphAxisSettingsDialog::GraphAxisSettingsDialog(GraphCanvasItem *graph, QWidget
     form->addRow(formLabel(tr("y max"), this), m_yMax);
     v->addLayout(form);
 
-    auto *tickGrp = new QGroupBox(tr("TEILSTRICHE / SKALA"), this);
+    auto *tickHead = new QLabel(tr("TEILSTRICHE / SKALA"), this);
+    tickHead->setStyleSheet(BlopOverlay::sectionLabelQss());
+    v->addWidget(tickHead);
+    auto *tickGrp = new QWidget(this);
     auto *tickLay = new QFormLayout(tickGrp);
     tickLay->setLabelAlignment(Qt::AlignLeft);
-    tickLay->setContentsMargins(UiScale::dp(8), 0, UiScale::dp(8),
-                                UiScale::dp(8));
+    tickLay->setContentsMargins(0, 0, 0, 0);
     tickLay->setHorizontalSpacing(UiScale::dp(10));
     tickLay->setVerticalSpacing(UiScale::dp(6));
 

@@ -27,7 +27,7 @@
 namespace {
 
 constexpr int kSheetWidthDp = 520;
-constexpr qreal kSheetHeightFrac = 0.72;
+constexpr qreal kSheetHeightFrac = 0.95;
 
 QIcon pageTemplateIcon(int backgroundType, int w, int h, const QColor &paper)
 {
@@ -233,7 +233,7 @@ void NewNoteDialog::setupUi()
     auto *titleBlock = new QWidget(m_composer);
     titleBlock->setObjectName(QStringLiteral("NewNoteTitleBlock"));
     auto *titleLay = new QVBoxLayout(titleBlock);
-    titleLay->setContentsMargins(UiScale::dp(24), UiScale::dp(16),
+    titleLay->setContentsMargins(UiScale::dp(24), UiScale::dp(10),
                                  UiScale::dp(24), 0);
     titleLay->setSpacing(UiScale::dp(6));
     auto *titleLbl = new QLabel(QStringLiteral("TITEL"), titleBlock);
@@ -262,9 +262,9 @@ void NewNoteDialog::setupUi()
     body->setObjectName(QStringLiteral("NewNoteBody"));
     body->setAttribute(Qt::WA_StyledBackground, true);
     auto *bodyLay = new QVBoxLayout(body);
-    bodyLay->setContentsMargins(UiScale::dp(24), UiScale::dp(16),
+    bodyLay->setContentsMargins(UiScale::dp(24), UiScale::dp(14),
                                 UiScale::dp(24), UiScale::dp(8));
-    bodyLay->setSpacing(UiScale::dp(16));
+    bodyLay->setSpacing(UiScale::dp(9));
 
     auto sectionLabel = [](const QString &text, QWidget *parent) {
         auto *lbl = new QLabel(text, parent);
@@ -301,7 +301,7 @@ void NewNoteDialog::setupUi()
         tb->setCursor(Qt::PointingHandCursor);
         tb->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
         tb->setIconSize(QSize(UiScale::dp(kIcon), UiScale::dp(kIcon)));
-        tb->setMinimumHeight(UiScale::dp(64));
+        tb->setMinimumHeight(UiScale::dp(52));
         tb->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         tb->setProperty("blopBgType", opt.type);
         m_groupLayout->addButton(tb, opt.type);
@@ -394,11 +394,11 @@ void NewNoteDialog::setupUi()
     tagRow->setSpacing(UiScale::dp(8));
     m_tagInput = new QLineEdit(body);
     m_tagInput->setPlaceholderText(QStringLiteral("Neuen Tag erstellen..."));
-    m_tagInput->setFixedHeight(UiScale::dp(38));
+    m_tagInput->setFixedHeight(UiScale::dp(34));
     auto *btnAddTag = new QPushButton(QStringLiteral("+"), body);
     btnAddTag->setObjectName(QStringLiteral("NewNoteAddTag"));
     btnAddTag->setAutoDefault(false);
-    btnAddTag->setFixedSize(UiScale::dp(38), UiScale::dp(38));
+    btnAddTag->setFixedSize(UiScale::dp(34), UiScale::dp(34));
     btnAddTag->setCursor(Qt::PointingHandCursor);
     tagRow->addWidget(m_tagInput, 1);
     tagRow->addWidget(btnAddTag);
@@ -438,8 +438,8 @@ void NewNoteDialog::setupUi()
     footer->setObjectName(QStringLiteral("NewNoteFooter"));
     footer->setAttribute(Qt::WA_StyledBackground, true);
     auto *actionLay = new QHBoxLayout(footer);
-    actionLay->setContentsMargins(UiScale::dp(24), UiScale::dp(14),
-                                  UiScale::dp(24), UiScale::dp(16));
+    actionLay->setContentsMargins(UiScale::dp(24), UiScale::dp(10),
+                                  UiScale::dp(24), UiScale::dp(12));
     actionLay->setSpacing(UiScale::dp(10));
     actionLay->addStretch();
     m_btnCancel = new QPushButton(QStringLiteral("Abbrechen"), footer);
@@ -886,7 +886,10 @@ void NewNoteDialog::showEvent(QShowEvent *event)
     QDialog::showEvent(event);
     setWindowOpacity(1.0);
     QTimer::singleShot(0, this, [this]() {
-        applyHostModalSize(/*animate=*/false);
+        // Animiert zur bevorzugten Groesse: setPreferred* allein wird waehrend
+        // der laufenden Oeffnen-Animation verschluckt (Float-Pfad returnt in
+        // layoutContent frueh), animateCardToPreferred ersetzt sie sauber.
+        applyHostModalSize(/*animate=*/true);
         if (m_nameInput)
             m_nameInput->setFocus();
         refreshLivePreview();

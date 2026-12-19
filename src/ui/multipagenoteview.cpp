@@ -3839,25 +3839,27 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
         // Radiant: Einstellungs-Ring-Tiles (ring 1..3) der Reihe nach
         // klicken. Erwartung: die Gruppe des Tiles (grp) zeigt danach auf
         // dessen Option (value) — egal ob sie vorher schon gewaehlt war.
-        // Ringe indexieren in das SCHNELL-Modell (Farbe/Staerke).
-        const NoteToolSettings::Model ringModel =
-            NoteToolSettings::quickModelFor(vm);
+        // Ringe indexieren in das SCHNELL-Modell ihres tile.mode (Werkzeuge
+        // ohne Schnell-Modell zeigen die Stift-Tinte als Fallback).
         for (int i = 0; i < tb->debugTileCount(); ++i) {
           const QString inf = tb->debugTileInfo(i);
           const QRegularExpression rxr(
-              QStringLiteral("ring=(\\d+) grp=(-?\\d+) value=(\\d+)"));
+              QStringLiteral("mode=(\\d+) ring=(\\d+) grp=(-?\\d+) value=(\\d+)"));
           const QRegularExpressionMatch mr = rxr.match(inf);
-          if (!mr.hasMatch() || mr.captured(1).toInt() == 0)
+          if (!mr.hasMatch() || mr.captured(2).toInt() == 0)
             continue;
-          const int grp = mr.captured(2).toInt();
-          const int opt = mr.captured(3).toInt();
+          const ToolMode tmode = static_cast<ToolMode>(mr.captured(1).toInt());
+          const int grp = mr.captured(3).toInt();
+          const int opt = mr.captured(4).toInt();
+          const NoteToolSettings::Model ringModel =
+              NoteToolSettings::quickModelFor(tmode);
           tb->debugClickTile(i);
           wait(140);
           ++clicks;
           bool ok = false;
           if (grp >= 0 && grp < ringModel.groups.size()) {
             const int sel = NoteToolSettings::selectedIndex(
-                ringModel.groups[grp], mgr.configFor(vm));
+                ringModel.groups[grp], mgr.configFor(tmode));
             ok = (sel == opt);
           }
           if (ok)

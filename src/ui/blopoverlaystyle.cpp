@@ -214,17 +214,48 @@ QString inputQss(Context ctx) {
              " QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {"
              "  border: 1px solid %8;"
              "}"
-             "QComboBox::drop-down { border: none; width: %6px; }"
+             "QComboBox::drop-down { border: none; width: %11px; }"
+             "QComboBox::down-arrow {"
+             "  image: url(:/assets/%13); width: 9px; height: 9px;"
+             "}"
              "QComboBox QAbstractItemView {"
              "  background: %9; color: %2; border: 1px solid %3;"
              "  selection-background-color: %10;"
+             "}"
+             // Native Windows-Spinbuttons wirken wie Fremdkoerper: schmale
+             // Buttons am rechten Rand mit Chevron-Glyphen statt Blockpfeilen.
+             "QSpinBox::up-button, QDoubleSpinBox::up-button {"
+             "  subcontrol-origin: border; subcontrol-position: top right;"
+             "  width: %11px; border-left: 1px solid %3; background: transparent;"
+             "  border-top-right-radius: %4px;"
+             "}"
+             "QSpinBox::down-button, QDoubleSpinBox::down-button {"
+             "  subcontrol-origin: border; subcontrol-position: bottom right;"
+             "  width: %11px; border-left: 1px solid %3; background: transparent;"
+             "  border-bottom-right-radius: %4px;"
+             "}"
+             "QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,"
+             " QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {"
+             "  background: %10;"
+             "}"
+             "QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {"
+             "  image: url(:/assets/%12); width: 8px; height: 8px;"
+             "}"
+             "QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {"
+             "  image: url(:/assets/%13); width: 8px; height: 8px;"
              "}")
       .arg(css(inputBg()), css(textPrimary()), css(borderColor()),
            QString::number(dp(kInputRadiusDp)),
            QString::number(dp(kInputHeightDp)),
            QString::number(dp(10)),
            css(accentSoft(ctx)), css(accent(ctx)), css(cardColor()),
-           css(hoverFill()));
+           css(hoverFill()), QString::number(dp(18)),
+           BlopTheme::instance().isDark()
+               ? QStringLiteral("chevron_up_dark.png")
+               : QStringLiteral("chevron_up_light.png"),
+           BlopTheme::instance().isDark()
+               ? QStringLiteral("chevron_down_dark.png")
+               : QStringLiteral("chevron_down_light.png"));
 }
 
 QString tabQss(Context ctx) {

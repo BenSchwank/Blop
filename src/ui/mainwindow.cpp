@@ -14116,7 +14116,8 @@ void MainWindow::rebuildPageSettingsTags() {
     tag->setCursor(Qt::PointingHandCursor);
     tag->setCheckable(true);
     tag->setChecked(active);
-    const QString acc = BlopTheme::accentPrimary().name(QColor::HexRgb);
+    const QString acc =
+        BlopOverlay::css(BlopOverlay::accent(BlopOverlay::Context::Editor));
     tag->setStyleSheet(QStringLiteral(
         "QPushButton {"
         "  background: %1;"
@@ -14127,18 +14128,22 @@ void MainWindow::rebuildPageSettingsTags() {
         "  font-weight: 600;"
         "  padding: 5px 12px;"
         "}"
+        "QPushButton:hover { background: %7; }"
         "QPushButton:checked {"
         "  background: %5;"
         "  border: 1px solid %6;"
         "  color: %6;"
         "}")
-                           .arg(active ? BlopStyle::paperPrimaryLight().name(QColor::HexRgb)
-                                       : BlopStyle::paperSurface().name(QColor::HexRgb),
-                                active ? acc : BlopStyle::paperBorder().name(QColor::HexRgb),
+                           .arg(active ? BlopOverlay::css(BlopOverlay::accentSoft(
+                                               BlopOverlay::Context::Editor))
+                                       : BlopOverlay::css(BlopOverlay::inputBg()),
+                                active ? acc : BlopOverlay::css(BlopOverlay::borderColor()),
                                 QString::number(UiScale::dp(BlopStyle::radiusMdDp())),
-                                BlopStyle::paperInk().name(QColor::HexRgb),
-                                BlopStyle::paperPrimaryLight().name(QColor::HexRgb),
-                                acc));
+                                BlopOverlay::css(BlopOverlay::textPrimary()),
+                                BlopOverlay::css(BlopOverlay::accentSoft(
+                                    BlopOverlay::Context::Editor)),
+                                acc,
+                                BlopOverlay::css(BlopOverlay::hoverFill())));
     connect(tag, &QPushButton::toggled, this, [this, text](bool on) {
       const QString notePath = currentEditorNotePath();
       if (notePath.isEmpty())
@@ -16716,7 +16721,18 @@ void MainWindow::setupRightSidebar() {
   btnAddTag->setObjectName(QStringLiteral("pageSettingsAddTag"));
   btnAddTag->setFixedHeight(UiScale::dp(36));
   btnAddTag->setCursor(Qt::PointingHandCursor);
-  btnAddTag->setStyleSheet(BlopStyle::paperOutlineChipQss());
+  btnAddTag->setStyleSheet(QStringLiteral(
+      "QPushButton {"
+      "  background: %1; color: %2; border: 1px dashed %3;"
+      "  border-radius: %4px; font-size: 13px; font-weight: 600;"
+      "}"
+      "QPushButton:hover { background: %5; color: %6; }")
+                             .arg(BlopOverlay::css(BlopOverlay::inputBg()),
+                                  BlopOverlay::css(BlopOverlay::textSecondary()),
+                                  BlopOverlay::css(BlopOverlay::borderColor()),
+                                  QString::number(UiScale::dp(10)),
+                                  BlopOverlay::css(BlopOverlay::hoverFill()),
+                                  BlopOverlay::css(BlopOverlay::textPrimary())));
   connect(btnAddTag, &QPushButton::clicked, this, [this]() {
     const QString raw = BlopDialogs::promptText(
         this, QStringLiteral("Neuer Tag"), QStringLiteral("Tag-Name:"));
@@ -24338,10 +24354,16 @@ void MainWindow::runOverlayGallery(const QString &root) {
   // WICHTIG: Shot/Close laufen ueber Timer — ein QMenu::exec/execBlocking
   // innerhalb des Openers startet einen tieferen Nested-Loop, aus dem ein
   // wartendes QEventLoop nicht aufwacht. Timer feuern trotzdem im exec-Loop.
+  // BLOP_UI_OVERLAYS_ONLY=name1,name2 — nur diese Eintraege (Dev-Iteration).
+  const QStringList onlyNames =
+      qEnvironmentVariable("BLOP_UI_OVERLAYS_ONLY")
+          .split(QLatin1Char(','), Qt::SkipEmptyParts);
   auto runEntries = [&](const QVector<Entry> &list) {
     for (const Entry &e : list) {
       ++counter;
       const int num = counter;
+      if (!onlyNames.isEmpty() && !onlyNames.contains(e.name))
+        continue;
       QString err;
       bool ok = false;
       if (e.open)

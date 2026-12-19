@@ -8,6 +8,7 @@
 #include <QApplication>
 #include <QFontMetrics>
 #include <QMouseEvent>
+#include <QWheelEvent>
 #include <QPainter>
 #include <QScreen>
 #include <QVariantAnimation>
@@ -58,17 +59,29 @@ NoteSettingsPopup::NoteSettingsPopup(QWidget *parent)
 void NoteSettingsPopup::openFor(ToolMode mode, const QPoint &globalAnchor) {
   m_mode = mode;
   m_model = NoteToolSettings::modelFor(mode);
+  m_scrollY = 0.0;
+  // Hoehenkappe vom Zielbildschirm: groessere Modelle scrollen statt ueber
+  // den Fensterrand zu laufen.
+  QScreen *scr = QApplication::screenAt(globalAnchor);
+  m_maxH = scr ? qreal(scr->availableGeometry().height() - UiScale::dp(64))
+               : 0.0;
   rebuild();
   m_open = true;
   // Horizontal auf den Anker zentrieren, darunter aufklappen, im Bildschirm
   // halten.
   QPoint pos(globalAnchor.x() - width() / 2, globalAnchor.y() + UiScale::dp(10));
-  if (QScreen *scr = QApplication::screenAt(globalAnchor)) {
+  if (scr) {
     const QRect avail = scr->availableGeometry();
     pos.setX(qBound(avail.left() + 4, pos.x(), avail.right() - width() - 4));
     if (pos.y() + height() > avail.bottom() - 4)
       pos.setY(qMax(avail.top() + 4,
                     globalAnchor.y() - height() - UiScale::dp(18)));
+    // Nicht ueber die Fenster-Oberkante hinaus: das Panel gehoert optisch
+    // zum Notiz-Fenster, nicht in den Desktop-Bereich darueber.
+    if (QWidget *host = parentWidget() ? parentWidget()->window() : nullptr) {
+      const int hostTop = host->mapToGlobal(QPoint(0, 0)).y();
+      pos.setY(qMax(hostTop + 4, pos.y()));
+    }
   }
   m_anchor = pos;
   move(pos);
@@ -175,7 +188,8 @@ void NoteSettingsPopup::rebuild() {
     m_chips.append(c);
     y += 30 * s;
   }
-  const qreal h = y + pad;
+  m_contentH = y + pad; // natuerliche Hoehe (fuer Scroll-Bereich)
+  const qreal h = (m_maxH > 0.0) ? qMin(m_contentH, m_maxH) : m_contentH;
   setFixedSize(int(w + 2 * kShadowPad * s), int(h + kShadowPad * s));
   // Close-X oben rechts.
   Chip x;
@@ -187,10 +201,41 @@ void NoteSettingsPopup::rebuild() {
 }
 
 int NoteSettingsPopup::chipAt(const QPointF &pos) const {
-  for (int i = 0; i < m_chips.size(); ++i)
-    if (m_chips[i].rect.contains(pos))
+  for (int i = 0; i < m_chips.size(); ++i) {
+    // Close sitzt fix im Header; alle anderen Chips scrollen mit dem Inhalt.
+    const QPointF p =
+        m_chips[i].close ? pos : pos + QPointF(0, m_scrollY);
+    if (m_chips[i].rect.contains(p))
       return i;
+  }
   return -1;
+}
+
+qreal NoteSettingsPopup::maxScroll() const {
+  const qreal s = UiScale::dp(1);
+  const qreal pad = 10 * s;
+  const qreal headerH = 30 * s;
+  const qreal viewTop = kShadowPad * s + pad + headerH;
+  const qreal viewBottom = height() - kShadowPad * s - pad;
+  const qreal contentH = m_contentH - viewTop;
+  return qMax<qreal>(0.0, contentH - (viewBottom - viewTop));
+}
+
+void NoteSettingsPopup::ensureChipVisible(int index) {
+  if (index < 0 || index >= m_chips.size() || m_chips[index].close)
+    return;
+  const qreal s = UiScale::dp(1);
+  const qreal pad = 10 * s;
+  const qreal headerH = 30 * s;
+  const qreal viewTop = kShadowPad * s + pad + headerH;
+  const qreal viewBottom = height() - kShadowPad * s - pad;
+  const QRectF &r = m_chips[index].rect;
+  if (r.top() - m_scrollY < viewTop)
+    m_scrollY = r.top() - viewTop - 4 * s;
+  else if (r.bottom() - m_scrollY > viewBottom)
+    m_scrollY = r.bottom() - viewBottom + 4 * s;
+  m_scrollY = qBound<qreal>(0.0, m_scrollY, maxScroll());
+  update();
 }
 
 int NoteSettingsPopup::debugChipCount() const { return m_chips.size(); }
@@ -229,7 +274,10 @@ QString NoteSettingsPopup::debugChipInfo(int index) const {
 bool NoteSettingsPopup::debugClickChip(int index) {
   if (index < 0 || index >= m_chips.size())
     return false;
+  ensureChipVisible(index);
   QRectF r = m_chips[index].rect;
+  if (!m_chips[index].close)
+    r.translate(0, -m_scrollY); // sichtbare Position des Chips
   const Group &g = m_model.groups.value(m_chips[index].group);
   // Slider: bei 70 % klicken -> deterministischer Zielwert fuer den Harness.
   const QPointF c = g.kind == Kind::Slider
@@ -292,6 +340,16 @@ void NoteSettingsPopup::paintEvent(QPaintEvent *) {
   auto &mgr = ToolManager::instance();
   const ToolConfig cfg = mgr.configFor(m_mode);
 
+  // Inhaltsbereich scrollt: Labels/Trennlinien/Chips clip-translatieren,
+  // Header + Close-X bleiben fix.
+  const qreal headerH = 30 * s;
+  const qreal contentTop = kShadowPad * s + pad + headerH;
+  const QRectF contentClip(card.left(), contentTop - 2 * s, card.width(),
+                           card.bottom() - pad - contentTop + 2 * s);
+  p.save();
+  p.setClipRect(contentClip);
+  p.translate(0, -m_scrollY);
+
   // Gruppen-Labels + Trennlinien.
   const qreal labelW = 68 * s;
   QFont small(font());
@@ -334,19 +392,8 @@ void NoteSettingsPopup::paintEvent(QPaintEvent *) {
     const Chip &c = m_chips[i];
     const bool hover = i == m_hover;
     const bool pressed = i == m_pressed;
-    if (c.close) {
-      if (hover) {
-        p.setPen(Qt::NoPen);
-        p.setBrush(dark ? QColor(255, 255, 255, 18) : QColor(0, 0, 0, 12));
-        p.drawEllipse(c.rect);
-      }
-      p.setPen(QPen(muted, 1.6 * s, Qt::SolidLine, Qt::RoundCap));
-      const QPointF ctr = c.rect.center();
-      const qreal r = c.rect.width() * 0.22;
-      p.drawLine(ctr - QPointF(r, r), ctr + QPointF(r, r));
-      p.drawLine(ctr - QPointF(r, -r), ctr + QPointF(r, -r));
-      continue;
-    }
+    if (c.close)
+      continue; // wird fix im Header gezeichnet (nach dem Clip-Restore)
     if (c.editor) {
       if (hover) {
         p.setPen(Qt::NoPen);
@@ -475,6 +522,37 @@ void NoteSettingsPopup::paintEvent(QPaintEvent *) {
     }
     p.restore();
   }
+  p.restore(); // Inhalts-Clip + Translate
+
+  // Fixe Elemente: Close-X im Header und ein schmaler Scroll-Indikator.
+  for (int i = 0; i < m_chips.size(); ++i) {
+    const Chip &c = m_chips[i];
+    if (!c.close)
+      continue;
+    if (i == m_hover) {
+      p.setPen(Qt::NoPen);
+      p.setBrush(dark ? QColor(255, 255, 255, 18) : QColor(0, 0, 0, 12));
+      p.drawEllipse(c.rect);
+    }
+    p.setPen(QPen(muted, 1.6 * s, Qt::SolidLine, Qt::RoundCap));
+    const QPointF ctr = c.rect.center();
+    const qreal r = c.rect.width() * 0.22;
+    p.drawLine(ctr - QPointF(r, r), ctr + QPointF(r, r));
+    p.drawLine(ctr - QPointF(r, -r), ctr + QPointF(r, -r));
+  }
+  const qreal range = maxScroll();
+  if (range > 1.0) {
+    const qreal viewTop = contentTop;
+    const qreal viewH = card.bottom() - pad - viewTop;
+    const qreal contentH = m_contentH - viewTop;
+    const qreal barH = qMax(24 * s, viewH * (viewH / contentH));
+    const qreal barY =
+        viewTop + (viewH - barH) * (m_scrollY / range);
+    p.setPen(Qt::NoPen);
+    p.setBrush(dark ? QColor(255, 255, 255, 34) : QColor(0, 0, 0, 34));
+    p.drawRoundedRect(QRectF(card.right() - 6 * s, barY, 2.5 * s, barH),
+                      1.25 * s, 1.25 * s);
+  }
   p.restore();
 }
 
@@ -537,6 +615,22 @@ void NoteSettingsPopup::mouseMoveEvent(QMouseEvent *e) {
     m_hover = idx;
     update();
   }
+}
+
+void NoteSettingsPopup::wheelEvent(QWheelEvent *e) {
+  const qreal range = maxScroll();
+  if (range <= 0.0) {
+    e->ignore();
+    return;
+  }
+  const qreal s = UiScale::dp(1);
+  const qreal step = e->angleDelta().y() / 120.0 * 3 * 30 * s;
+  const qreal next = qBound<qreal>(0.0, m_scrollY - step, range);
+  if (next != m_scrollY) {
+    m_scrollY = next;
+    update();
+  }
+  e->accept();
 }
 
 void NoteSettingsPopup::leaveEvent(QEvent *) {
