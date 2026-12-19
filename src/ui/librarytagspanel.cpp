@@ -179,12 +179,15 @@ LibraryTagsPanel::LibraryTagsPanel(QWidget *parent) : QWidget(parent) {
 #ifdef Q_OS_ANDROID
             QList<BlopInWindowMenu::Item> items;
             items.append({QStringLiteral("Umbenennen"), QIcon(),
-                          [this]() { onRenameClicked(); }, false, false});
+                          [this]() { onRenameClicked(); }, false, false, false,
+                          QStringLiteral("pencil")});
             items.append({QStringLiteral("Löschen"), QIcon(),
-                          [this]() { onDeleteClicked(); }, true, false});
+                          [this]() { onDeleteClicked(); }, true, false, false,
+                          QStringLiteral("trash")});
             BlopInWindowMenu::show(window() ? window() : this, globalPos, items);
 #else
             QMenu menu(this);
+            menu.setStyleSheet(BlopOverlay::menuQss());
             menu.addAction(QStringLiteral("Umbenennen"), this,
                            &LibraryTagsPanel::onRenameClicked);
             menu.addAction(QStringLiteral("Löschen"), this,

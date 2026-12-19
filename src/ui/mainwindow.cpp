@@ -8,6 +8,7 @@
 #include "UIStyles.h"
 #include "canvasview.h"
 #include "moderntoolbar.h"
+#include "lucideicons.h"
 #include "studiotoolbardebugpalette.h"
 #include "notechrome.h"
 #include "notechromeedge.h"
@@ -54,6 +55,19 @@
 #include "phoneshell.h"
 #include "phonechrome.h"
 #include "editoroverlays.h"
+#include "bloommenu.h"
+#include "calendardayview.h"
+#include "calendareventeditor.h"
+#include "dashdeskhero.h"
+#include "dashrightrail.h"
+#include "dashwidget.h"
+#include "donetodosoverlay.h"
+#include "graphaxissettingsdialog.h"
+#include "graphquickactionpopup.h"
+#include "notesettingspopup.h"
+#include "shapescatalogpopover.h"
+#include "toolpickeroverlay.h"
+#include "tools/GraphCanvasItem.h"
 
 // --- WICHTIGE ZUSÄTZLICHE INCLUDES ---
 #include "Note.h"
@@ -206,7 +220,10 @@
 #include <QWidgetAction>
 #include <algorithm>
 #include <functional>
+#include <chrono>
+#include <cstdlib>
 #include <memory>
+#include <thread>
 #include <utility>
 #include <QCloseEvent>
 #include <QShowEvent>
@@ -234,6 +251,7 @@
 #include "blop_diag.h"
 #include "blop_inwindow_menu.h"
 #include "blop_modal.h"
+#include "blopoverlaystyle.h"
 #include "blop_theme.h"
 #include "blopripple.h"
 
@@ -763,42 +781,8 @@ private:
 };
 
 QString blopWebMenuStyleSheet() {
-  // Light Mode: white surface, text-main, hover #F1F5F9, radius-md.
-  // Dark: elevated theme surface (legacy parity with BlopInWindowMenu).
-  auto rgba = [](const QColor &c) {
-    return QStringLiteral("rgba(%1,%2,%3,%4)")
-        .arg(c.red()).arg(c.green()).arg(c.blue())
-        .arg(QString::number(c.alphaF(), 'f', 3));
-  };
-  const bool dark = BlopTheme::instance().isDark();
-  const QString surface =
-      dark ? BlopTheme::surfaceElevated().name(QColor::HexRgb)
-           : BlopStyle::paperSurface().name(QColor::HexRgb);
-  const QString border =
-      dark ? rgba(BlopTheme::borderSubtle())
-           : BlopStyle::paperBorder().name(QColor::HexRgb);
-  const QString sepBg =
-      dark ? rgba(BlopTheme::borderDefault())
-           : BlopStyle::paperBorder().name(QColor::HexRgb);
-  const QString textCol =
-      dark ? BlopTheme::textPrimary().name(QColor::HexRgb)
-           : BlopStyle::paperInk().name(QColor::HexRgb);
-  const QString hoverBg =
-      dark ? rgba(BlopTheme::accentSubtle())
-           : BlopStyle::paperHover().name(QColor::HexRgb);
-  const QString selText =
-      dark ? BlopTheme::textOnAccent().name(QColor::HexRgb) : textCol;
-  const int rad = UiScale::dp(BlopStyle::radiusMdDp());
-  return QStringLiteral(
-             "QMenu { background-color: %1; border: 1px solid %2; "
-             "border-radius: %7px; padding: 6px; }"
-             "QMenu::separator { height: 1px; background: %3; "
-             "margin: 6px 12px; }"
-             "QMenu::item { color: %4; padding: 10px 22px; border-radius: %7px; "
-             "font-size: 13px; font-weight: 500; }"
-             "QMenu::item:selected { background-color: %5; color: %6; }")
-      .arg(surface, border, sepBg, textCol, hoverBg, selText,
-           QString::number(rad));
+  // Einheitliches Overlay-Menue-Design (Tokens aus BlopOverlay::menuQss).
+  return BlopOverlay::menuQss();
 }
 
 // Lightweight in-window toast. Replaces QMessageBox on Android, where any
@@ -2744,7 +2728,10 @@ MainWindow::MainWindow(QWidget *parent)
   // First-run wizard before reopening the last note (modal, blocks). The flag
   // is set up-front so the deferred startup tasks below wait for the wizard.
   // Snapshot/smoke must see the canvas — never park on Willkommen.
-  if (qEnvironmentVariableIsSet("BLOP_UI_SNAPSHOT")) {
+  if (qEnvironmentVariableIsSet("BLOP_UI_SNAPSHOT") ||
+      qEnvironmentVariableIsSet("BLOP_UI_OVERLAYS") ||
+      qEnvironmentVariableIsSet("BLOP_UI_STRUKTUR") ||
+      qEnvironmentVariableIsSet("BLOP_UI_TOUR")) {
     m_onboardingOpen = false;
   } else {
     m_onboardingOpen =
@@ -2782,9 +2769,56 @@ MainWindow::MainWindow(QWidget *parent)
         f.write((msg + QLatin1Char('\n')).toUtf8());
     };
     QTimer::singleShot(2000, this, [this, dir, log]() {
+      QDir().mkpath(dir); // harness dir may not exist yet at this point
       log(QStringLiteral("open: authLocked=%1 onboarding=%2")
               .arg(m_authNavigationLocked)
               .arg(m_onboardingOpen));
+#ifndef Q_OS_ANDROID
+      // Shell-Chrome fuer Icon-Review: Dashboard + Bibliothek, dunkel + hell.
+      // Theme-Modus wird anschliessend exakt wiederhergestellt.
+      {
+        auto settle = [](int ms) {
+          QEventLoop loop;
+          QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+          loop.exec();
+        };
+        const bool wasDark = BlopTheme::instance().isDark();
+        const bool followed = BlopTheme::instance().followSystem();
+        if (!wasDark) {
+          BlopTheme::instance().setMode(BlopTheme::Mode::Dark);
+          settle(250);
+        }
+        switchToApp(false); // Dashboard
+        if (m_libraryIconRail)
+          m_libraryIconRail->setActiveId(QStringLiteral("home"));
+        settle(400); // crossfadeStackTo laeuft animiert
+        grab().save(QDir(dir).filePath(
+            QStringLiteral("shell_dashboard_dark.png")));
+        // Bibliothek (nur Navigation, keine Nutzerdatei wird veraendert).
+        switchToApp(true);
+        if (m_libraryOrgBar)
+          m_libraryOrgBar->setSmartView(LibraryOrgBar::SmartView::All);
+        setLibraryFavoritesMode(false);
+        navigateLibraryToPath(m_rootPath);
+        onBackToOverview();
+        if (m_libraryIconRail)
+          m_libraryIconRail->setActiveId(QStringLiteral("library"));
+        settle(400);
+        grab().save(
+            QDir(dir).filePath(QStringLiteral("shell_library_dark.png")));
+        switchToApp(false); // zurueck zum Dashboard fuer die helle Aufnahme
+        BlopTheme::instance().setMode(BlopTheme::Mode::Light);
+        settle(500);
+        grab().save(QDir(dir).filePath(
+            QStringLiteral("shell_dashboard_light.png")));
+        BlopTheme::instance().setMode(wasDark ? BlopTheme::Mode::Dark
+                                              : BlopTheme::Mode::Light);
+        if (followed)
+          BlopTheme::instance().setFollowSystem(true);
+        settle(250);
+        log(QStringLiteral("shell shots done"));
+      }
+#endif
       // Frische 2-seitige A4-Notiz (Kariert) — keine Nutzerdatei anfassen.
       Note snapNote;
       snapNote.ensurePage(1);
@@ -2825,6 +2859,30 @@ MainWindow::MainWindow(QWidget *parent)
       });
       poll->start(500);
     });
+  }
+
+  // Dev-Hook BLOP_UI_OVERLAYS=<dir>: oeffnet alle Overlays/Dialoge/Menues
+  // einmal, speichert dark/light PNGs + index.log und beendet die App.
+  if (qEnvironmentVariableIsSet("BLOP_UI_OVERLAYS")) {
+    const QString dir = qEnvironmentVariable("BLOP_UI_OVERLAYS");
+    QTimer::singleShot(2500, this,
+                       [this, dir]() { runOverlayGallery(dir); });
+  }
+
+  // Dev-Hook BLOP_UI_STRUKTUR=<dir>: Demo-.struct anlegen, direkt oeffnen,
+  // PNG sichern, beenden. Phase via BLOP_UI_OVERLAYS_PHASE.
+  if (qEnvironmentVariableIsSet("BLOP_UI_STRUKTUR")) {
+    const QString dir = qEnvironmentVariable("BLOP_UI_STRUKTUR");
+    QTimer::singleShot(2500, this,
+                       [this, dir]() { runStrukturShot(dir); });
+  }
+
+  // Dev-Hook BLOP_UI_TOUR=<dir>: filmt die eigene UI (Qt Multimedia,
+  // H.264 mp4 + Keyframes + tour.log) waehrend eine Klick-Tour durchs
+  // Redesign laeuft; endet hart per _Exit(0).
+  if (qEnvironmentVariableIsSet("BLOP_UI_TOUR")) {
+    const QString dir = qEnvironmentVariable("BLOP_UI_TOUR");
+    QTimer::singleShot(2500, this, [this, dir]() { runUiTour(dir); });
   }
 
   auto failOAuthFlow = [this](const QString &reason) {
@@ -3367,7 +3425,6 @@ void MainWindow::applyThemeRefresh() {
       styleStrukturBackPill();
       applyLibraryNoteFrame(NoteChrome::isDark());
     }
-    refreshEditorThemeToggle();
   }
 #endif
 
@@ -3564,40 +3621,53 @@ void MainWindow::openModeMenuAtButton() {
 #ifdef Q_OS_ANDROID
   QList<BlopInWindowMenu::Item> items;
   items.append({tr("Notizen"), QIcon(),
-                [this]() { selectModeIndex(0); }});
+                [this]() { selectModeIndex(0); },
+                false, false, false, QStringLiteral("pages")});
   items.append({tr("Study"), QIcon(),
-                [this]() { selectModeIndex(1); }});
+                [this]() { selectModeIndex(1); },
+                false, false, false, QStringLiteral("library")});
   if (!m_webBookmarks.isEmpty())
     items.append({QString(), QIcon(), {}, false, true});
   for (int i = 0; i < m_webBookmarks.size(); ++i) {
     const int idx = 2 + i;
     items.append({m_webBookmarks[i].title, QIcon(), [this, idx]() {
       selectModeIndex(idx);
-    }});
+    }, false, false, false, QStringLiteral("link")});
   }
   items.append({QString(), QIcon(), {}, false, true});
   items.append({tr("URL hinzufügen…"), QIcon(),
-                [this]() { showAddWebBookmarkDialog(); }});
+                [this]() { showAddWebBookmarkDialog(); },
+                false, false, false, QStringLiteral("plus")});
   items.append({tr("Web-Lesezeichen verwalten…"), QIcon(),
-                [this]() { showManageWebBookmarksDialog(); }});
+                [this]() { showManageWebBookmarksDialog(); },
+                false, false, false, QStringLiteral("bookmarks")});
   BlopInWindowMenu::show(this, anchor->mapToGlobal(QPoint(0, anchor->height())), items);
 #else
   QMenu menu(this);
   menu.setStyleSheet(blopWebMenuStyleSheet());
-  QAction *aNotes = menu.addAction(tr("Notizen"));
+  const QColor modeInk = BlopOverlay::textPrimary();
+  QAction *aNotes = menu.addAction(
+      createModernIcon(QStringLiteral("pages"), modeInk), tr("Notizen"));
   aNotes->setData(0);
-  QAction *aStudy = menu.addAction(tr("Study"));
+  QAction *aStudy = menu.addAction(
+      createModernIcon(QStringLiteral("library"), modeInk), tr("Study"));
   aStudy->setData(1);
   if (!m_webBookmarks.isEmpty())
     menu.addSeparator();
   for (int i = 0; i < m_webBookmarks.size(); ++i) {
-    QAction *a = menu.addAction(m_webBookmarks[i].title);
+    QAction *a = menu.addAction(
+        createModernIcon(QStringLiteral("link"), modeInk),
+        m_webBookmarks[i].title);
     a->setData(2 + i);
   }
   menu.addSeparator();
-  QAction *aAdd = menu.addAction(tr("URL hinzufügen…"));
+  QAction *aAdd = menu.addAction(
+      createModernIcon(QStringLiteral("plus"), modeInk),
+      tr("URL hinzufügen…"));
   aAdd->setData(-1);
-  QAction *aManage = menu.addAction(tr("Web-Lesezeichen verwalten…"));
+  QAction *aManage = menu.addAction(
+      createModernIcon(QStringLiteral("bookmarks"), modeInk),
+      tr("Web-Lesezeichen verwalten…"));
   aManage->setData(-2);
   QAction *chosen =
       menu.exec(anchor->mapToGlobal(QPoint(0, anchor->height())));
@@ -4876,24 +4946,6 @@ void MainWindow::setupTitleBar() {
   navLayout->addSpacing(4);
 #endif
 
-  m_btnEditorThemeToggle = new ModernButton(m_topNavControls);
-  m_btnEditorThemeToggle->setText(QString());
-  m_btnEditorThemeToggle->setToolButtonStyle(Qt::ToolButtonIconOnly);
-  m_btnEditorThemeToggle->setFixedSize(kTitleBarNavH, kTitleBarNavH);
-  m_btnEditorThemeToggle->setIconSize(
-      QSize(kTitleBarNavH - 4, kTitleBarNavH - 4));
-  m_btnEditorThemeToggle->setToolTip(QStringLiteral("Hell / Dunkel"));
-  m_btnEditorThemeToggle->setCursor(Qt::PointingHandCursor);
-  m_btnEditorThemeToggle->setStyleSheet(
-      BlopStyle::quietIconButtonQss(BlopStyle::radiusMdDp()));
-  connect(m_btnEditorThemeToggle, &QAbstractButton::clicked, this, [this]() {
-    NoteChrome::toggleMode();
-    applyThemeRefresh();
-  });
-  m_btnEditorThemeToggle->hide();
-  navLayout->addWidget(m_btnEditorThemeToggle);
-  navLayout->addSpacing(2);
-
   m_btnEditorNoteOverflow = new ModernButton(m_topNavControls);
   m_btnEditorNoteOverflow->setIcon(
       createModernIcon(QStringLiteral("more_pill"), BlopTheme::textSecondary()));
@@ -5719,7 +5771,9 @@ void MainWindow::openSettingsShell() {
               ProfileEditorDialog editor(p, this);
               connect(&editor, &ProfileEditorDialog::previewRequested, this,
                       &MainWindow::applyProfile);
-              if (BlopModal::execBlocking(this, &editor) == QDialog::Accepted) {
+              if (BlopModal::execBlocking(this, &editor, BlopModal::Mode::Auto,
+                                          qMin(UiScale::dp(600), 699)) ==
+                  QDialog::Accepted) {
                 m_profileManager->updateProfile(editor.getProfile(), true);
                 applyProfile(editor.getProfile());
               } else {
@@ -6600,15 +6654,8 @@ void MainWindow::applyTheme() {
           "QTabBar::tab { background: %3; color: #888; padding: 10px "
           "25px; border-top-left-radius: 12px; border-top-right-radius: 12px; "
           "margin-right: 2px;} "
-          "QTabBar::tab:selected { background: %1; color: white; } "
-          "QMenu { background-color: %3; border: 1px solid %4; "
-          "border-radius: 10px; padding: 10px; color: %5; } "
-          "QMenu::item { padding: 8px 20px; border-radius: 5px; } "
-          "QMenu::item:selected { background-color: %2; color: white; } ")
-          .arg(c, c_light,
-               BlopTheme::surfaceBackground().name(QColor::HexRgb),
-               BlopTheme::borderDefault().name(QColor::HexRgb),
-               BlopTheme::textPrimary().name(QColor::HexRgb));
+          "QTabBar::tab:selected { background: %1; color: white; } ")
+          .arg(c, c_light);
 #ifdef Q_OS_ANDROID
   style += QString(
       "QScrollBar:vertical {"
@@ -6957,6 +7004,12 @@ void MainWindow::applyTheme() {
       m_lblLibrarySubtitle->setStyleSheet(QString());
     if (m_overviewSearchBar)
       m_overviewSearchBar->setStyleSheet(QString());
+    // Der Such-Rahmen bekam beim setupUi ein einmaliges Literal-Stylesheet
+    // (darkLib damals fixiert) — ohne Clear bleibt er nach einem
+    // Theme-Wechsel weiss.
+    if (auto *frame = m_overviewContainer->findChild<QWidget *>(
+            QStringLiteral("overviewSearchFrame")))
+      frame->setStyleSheet(QString());
     if (auto *folderBtn = m_overviewContainer->findChild<QPushButton *>(
             QStringLiteral("overviewBtnNewFolder")))
       folderBtn->setStyleSheet(QString());
@@ -7293,9 +7346,9 @@ void MainWindow::showLibrarySizeMenu(const QPoint &globalPos) {
     return;
   auto item = [this](const QString &label, int density) {
     BlopInWindowMenu::Item it;
-    it.label = (m_libraryDensity == density ? QStringLiteral("✓  ")
-                                            : QStringLiteral("    ")) +
-               label;
+    it.label = label;
+    it.checkable = true;
+    it.checked = (m_libraryDensity == density);
     it.handler = [this, density]() { setLibraryDensity(density); };
     return it;
   };
@@ -7351,8 +7404,7 @@ void MainWindow::applyProfile(const UiProfile &profile) {
 #ifndef Q_OS_ANDROID
     // Desktop-Titelleiste: ⋯ + Seitenmanager — feste Maße aus setupTitleBar(),
     // nicht durch Profil-„Button-Größe“ überschreiben (war immer wieder winzig).
-    if (btn == m_btnEditorNoteOverflow || btn == m_btnEditorThemeToggle ||
-        btn == m_btnTitleBarPageManager) {
+    if (btn == m_btnEditorNoteOverflow || btn == m_btnTitleBarPageManager) {
       continue;
     }
 #endif
@@ -7404,6 +7456,12 @@ QIcon MainWindow::createModernIcon(const QString &name, const QColor &color) {
   pixmap.fill(Qt::transparent);
   QPainter p(&pixmap);
   p.setRenderHint(QPainter::Antialiasing);
+  // Lucide first (desktop chrome shares the toolbar's icon set); the
+  // hand-drawn branches below stay as fallback for unmapped names.
+  const QColor lucideInk =
+      color.isValid() ? color : QColor(QStringLiteral("#C8CDDC"));
+  if (blopDrawLucideGlyph64(&p, name, lucideInk))
+    return QIcon(pixmap);
   if (name == "menu_pill" || name == "settings_pill" || name == "pages_pill" || name == "more_pill") {
     // Quiet glyph only — no colored capsule (avoids leftover Blop-purple pills).
     const QColor glyph = color.isValid() ? color : QColor(QStringLiteral("#C8CDDC"));
@@ -13380,6 +13438,7 @@ void MainWindow::createCloudFolder() {
 void MainWindow::showCloudContextMenu(const QPoint &globalPos,
                                       const QModelIndex &index) {
   QMenu menu(this);
+  menu.setStyleSheet(blopWebMenuStyleSheet());
   if (index.isValid()) {
     const bool isFolder = index.data(Qt::UserRole + 14).toBool();
     menu.addAction(isFolder ? QStringLiteral("Öffnen")
@@ -14066,7 +14125,8 @@ void MainWindow::rebuildPageSettingsTags() {
     tag->setCursor(Qt::PointingHandCursor);
     tag->setCheckable(true);
     tag->setChecked(active);
-    const QString acc = BlopTheme::accentPrimary().name(QColor::HexRgb);
+    const QString acc =
+        BlopOverlay::css(BlopOverlay::accent(BlopOverlay::Context::Editor));
     tag->setStyleSheet(QStringLiteral(
         "QPushButton {"
         "  background: %1;"
@@ -14077,18 +14137,22 @@ void MainWindow::rebuildPageSettingsTags() {
         "  font-weight: 600;"
         "  padding: 5px 12px;"
         "}"
+        "QPushButton:hover { background: %7; }"
         "QPushButton:checked {"
         "  background: %5;"
         "  border: 1px solid %6;"
         "  color: %6;"
         "}")
-                           .arg(active ? BlopStyle::paperPrimaryLight().name(QColor::HexRgb)
-                                       : BlopStyle::paperSurface().name(QColor::HexRgb),
-                                active ? acc : BlopStyle::paperBorder().name(QColor::HexRgb),
+                           .arg(active ? BlopOverlay::css(BlopOverlay::accentSoft(
+                                               BlopOverlay::Context::Editor))
+                                       : BlopOverlay::css(BlopOverlay::inputBg()),
+                                active ? acc : BlopOverlay::css(BlopOverlay::borderColor()),
                                 QString::number(UiScale::dp(BlopStyle::radiusMdDp())),
-                                BlopStyle::paperInk().name(QColor::HexRgb),
-                                BlopStyle::paperPrimaryLight().name(QColor::HexRgb),
-                                acc));
+                                BlopOverlay::css(BlopOverlay::textPrimary()),
+                                BlopOverlay::css(BlopOverlay::accentSoft(
+                                    BlopOverlay::Context::Editor)),
+                                acc,
+                                BlopOverlay::css(BlopOverlay::hoverFill())));
     connect(tag, &QPushButton::toggled, this, [this, text](bool on) {
       const QString notePath = currentEditorNotePath();
       if (notePath.isEmpty())
@@ -15732,8 +15796,9 @@ void MainWindow::setupRightSidebar() {
   m_pageSettingsCard->setObjectName(QStringLiteral("PageSettingsCard"));
   m_pageSettingsCard->setProperty("blopOwnsBackground", true);
   m_pageSettingsCard->setProperty("blopForcePaper", true);
-  m_pageSettingsCard->setMinimumWidth(UiScale::dp(520));
-  m_pageSettingsCard->setMinimumHeight(UiScale::dp(420));
+  m_pageSettingsCard->setMinimumWidth(UiScale::dp(660));
+  m_pageSettingsCard->setMaximumWidth(UiScale::dp(920));
+  m_pageSettingsCard->setMinimumHeight(UiScale::dp(520));
   const int radLg = UiScale::dp(BlopStyle::radiusLgDp());
   m_pageSettingsCard->setStyleSheet(
       QStringLiteral("QWidget#PageSettingsCard { background: %1; border: 1px solid %2; "
@@ -15797,7 +15862,7 @@ void MainWindow::setupRightSidebar() {
 
   auto *navRail = new QWidget(body);
   navRail->setObjectName(QStringLiteral("PageSettingsNav"));
-  navRail->setFixedWidth(UiScale::dp(130));
+  navRail->setFixedWidth(UiScale::dp(148));
   navRail->setAttribute(Qt::WA_StyledBackground, true);
   auto *navLay = new QVBoxLayout(navRail);
   navLay->setContentsMargins(UiScale::dp(8), UiScale::dp(8), UiScale::dp(8),
@@ -15943,6 +16008,59 @@ void MainWindow::setupRightSidebar() {
   styleBtnsLayout->addWidget(m_btnStyleDotted);
   optLayout->addWidget(styleBtnsContainer);
 
+  // --- Papierfarbe der aktuellen Seite (A4-Notizen) ---
+  optLayout->addWidget(
+      sectionLabel(QStringLiteral("PAPIERFARBE"), optContent));
+  auto *paperRow = new QWidget(optContent);
+  paperRow->setObjectName(QStringLiteral("pageSettingsPaperRow"));
+  auto *paperLay = new QHBoxLayout(paperRow);
+  paperLay->setContentsMargins(0, 0, 0, 0);
+  paperLay->setSpacing(UiScale::dp(8));
+  m_grpPaperColor = new QButtonGroup(this);
+  m_grpPaperColor->setExclusive(true);
+  const QList<QPair<QString, QColor>> paperTones = {
+      {QStringLiteral("Weiss"), QColor(0xFF, 0xFF, 0xFF)},
+      {QStringLiteral("Creme"), QColor(0xFD, 0xF6, 0xE3)},
+      {QStringLiteral("Sepia"), QColor(0xF4, 0xE8, 0xD0)},
+      {QStringLiteral("Grau"), QColor(0xF1, 0xF5, 0xF9)},
+      {QStringLiteral("Blau"), QColor(0xEA, 0xF2, 0xFB)},
+      {QStringLiteral("Dunkel"), QColor(0x23, 0x26, 0x2B)},
+  };
+  for (int i = 0; i < paperTones.size(); ++i) {
+    auto *b = new QPushButton(paperRow);
+    b->setObjectName(QStringLiteral("paperColor:%1").arg(i));
+    b->setCheckable(true);
+    b->setCursor(Qt::PointingHandCursor);
+    b->setToolTip(paperTones[i].first);
+    b->setFixedSize(UiScale::dp(36), UiScale::dp(36));
+    const QColor c = paperTones[i].second;
+    const int d = UiScale::dp(22);
+    QPixmap pm(d, d);
+    pm.fill(Qt::transparent);
+    QPainter pp(&pm);
+    pp.setRenderHint(QPainter::Antialiasing);
+    pp.setPen(QPen(QColor(0, 0, 0, 60), 1));
+    pp.setBrush(c);
+    pp.drawRoundedRect(QRectF(0.5, 0.5, d - 1, d - 1), 4, 4);
+    pp.end();
+    b->setIcon(QIcon(pm));
+    b->setIconSize(pm.size());
+    m_grpPaperColor->addButton(b, i);
+    paperLay->addWidget(b);
+    connect(b, &QPushButton::clicked, this, [this, i, paperTones]() {
+      if (MultiPageNoteView *nv = currentNoteView()) {
+        const int idx = nv->currentPageIndex();
+        if (nv->note() && idx >= 0 && idx < nv->note()->pages.size()) {
+          nv->applyLayoutToPages({idx},
+                                 nv->note()->pages[idx].backgroundType,
+                                 paperTones[i].second);
+        }
+      }
+    });
+  }
+  paperLay->addStretch();
+  optLayout->addWidget(paperRow);
+
 #ifndef Q_OS_ANDROID
   // --- Seitenleisten-Layout (hide / move) ---
   optLayout->addWidget(
@@ -16024,6 +16142,44 @@ void MainWindow::setupRightSidebar() {
   edgeLay->addWidget(rRight);
   edgeLay->addStretch();
   optLayout->addWidget(edgeRow);
+
+  // HUD-Pille (Undo/Zoom) — Seite waehlbar.
+  auto *lblHud = new QLabel(QStringLiteral("HUD-Position:"), optContent);
+  lblHud->setObjectName(QStringLiteral("pageSettingsHudLabel"));
+  lblHud->setStyleSheet(
+      QStringLiteral("color: %1; font-size: 11px; background: transparent;")
+          .arg(BlopStyle::paperInkMuted().name(QColor::HexRgb)));
+  optLayout->addWidget(lblHud);
+  auto *hudRow = new QWidget(optContent);
+  hudRow->setObjectName(QStringLiteral("pageSettingsHudRow"));
+  auto *hudLay = new QHBoxLayout(hudRow);
+  hudLay->setContentsMargins(0, 0, 0, 0);
+  hudLay->setSpacing(12);
+  auto *rHudLeft = new QRadioButton(QStringLiteral("Links"), hudRow);
+  auto *rHudRight = new QRadioButton(QStringLiteral("Rechts"), hudRow);
+  rHudLeft->setStyleSheet(radioCss);
+  rHudRight->setStyleSheet(radioCss);
+  const bool hudRightNow =
+      QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+          .value(QStringLiteral("ui/zoom_hud_side"),
+                 QStringLiteral("left"))
+          .toString() == QLatin1String("right");
+  rHudLeft->setChecked(!hudRightNow);
+  rHudRight->setChecked(hudRightNow);
+  auto *hudGroup = new QButtonGroup(hudRow);
+  hudGroup->addButton(rHudLeft, 0);
+  hudGroup->addButton(rHudRight, 1);
+  connect(hudGroup, &QButtonGroup::idClicked, this, [this](int id) {
+    QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+        .setValue(QStringLiteral("ui/zoom_hud_side"),
+                  id == 1 ? QStringLiteral("right")
+                          : QStringLiteral("left"));
+    positionNoteChrome();
+  });
+  hudLay->addWidget(rHudLeft);
+  hudLay->addWidget(rHudRight);
+  hudLay->addStretch();
+  optLayout->addWidget(hudRow);
 #endif
 
   QLabel *lblGrid = new QLabel(QStringLiteral("Rasterabstand (px):"), optContent);
@@ -16082,6 +16238,64 @@ void MainWindow::setupRightSidebar() {
   themeLay->addWidget(m_btnColorWhite, 1);
   themeLay->addWidget(m_btnColorDark, 1);
   optLayout->addWidget(themeRow);
+
+  // --- Akzentfarbe des Editors (persoenlich) — faerbt gesamtes Note-Chrome.
+  optLayout->addWidget(
+      sectionLabel(QStringLiteral("AKZENTFARBE"), optContent));
+  auto *accentRow = new QWidget(optContent);
+  accentRow->setObjectName(QStringLiteral("pageSettingsAccentRow"));
+  auto *accentLay = new QHBoxLayout(accentRow);
+  accentLay->setContentsMargins(0, 0, 0, 0);
+  accentLay->setSpacing(UiScale::dp(8));
+  const QList<QPair<QString, QColor>> accentTones = {
+      {QStringLiteral("Blau"), QColor(0x5B, 0x9D, 0xFF)},
+      {QStringLiteral("Tuerkis"), QColor(0x2D, 0xD4, 0xBF)},
+      {QStringLiteral("Gruen"), QColor(0x34, 0xD3, 0x99)},
+      {QStringLiteral("Gelb"), QColor(0xFB, 0xBF, 0x24)},
+      {QStringLiteral("Orange"), QColor(0xFB, 0x92, 0x3C)},
+      {QStringLiteral("Rot"), QColor(0xF8, 0x71, 0x71)},
+      {QStringLiteral("Violett"), QColor(0xA7, 0x8B, 0xFA)},
+      {QStringLiteral("Pink"), QColor(0xF4, 0x72, 0xB6)},
+  };
+  {
+    auto *grpAccent = new QButtonGroup(this);
+    grpAccent->setExclusive(true);
+    const QColor curAccent = NoteChrome::accent();
+    for (int i = 0; i < accentTones.size(); ++i) {
+      auto *b = new QPushButton(accentRow);
+      b->setObjectName(QStringLiteral("accentColor:%1").arg(i));
+      b->setCheckable(true);
+      b->setCursor(Qt::PointingHandCursor);
+      b->setToolTip(accentTones[i].first);
+      b->setFixedSize(UiScale::dp(36), UiScale::dp(36));
+      const QColor c = accentTones[i].second;
+      const int d = UiScale::dp(20);
+      QPixmap pm(d, d);
+      pm.fill(Qt::transparent);
+      QPainter pp(&pm);
+      pp.setRenderHint(QPainter::Antialiasing);
+      pp.setPen(QPen(QColor(0, 0, 0, 50), 1));
+      pp.setBrush(c);
+      pp.drawEllipse(QRectF(0.5, 0.5, d - 1, d - 1));
+      pp.end();
+      b->setIcon(QIcon(pm));
+      b->setIconSize(pm.size());
+      b->setProperty("accentHex", c.name(QColor::HexRgb));
+      b->setChecked(c == curAccent);
+      grpAccent->addButton(b, i);
+      accentLay->addWidget(b);
+      connect(b, &QPushButton::clicked, this, [this, c]() {
+        NoteChrome::setAccent(c);
+        refreshPageSettingsTheme();
+        applyThemeRefresh();
+        positionNoteChrome();
+        if (m_noteToolbars)
+          m_noteToolbars->applyStyle();
+      });
+    }
+    accentLay->addStretch();
+    optLayout->addWidget(accentRow);
+  }
 
   optLayout->addWidget(sectionLabel(QStringLiteral("EINGABE"), optContent));
   m_btnInputPen = new QPushButton(QStringLiteral("Nur Stift\n(1 Finger scrollt)"));
@@ -16227,7 +16441,7 @@ void MainWindow::setupRightSidebar() {
   variantRow->setObjectName(QStringLiteral("pageSettingsStudioVariantRow"));
   auto *variantLay = new QHBoxLayout(variantRow);
   variantLay->setContentsMargins(0, 0, 0, 0);
-  variantLay->setSpacing(UiScale::dp(6));
+  variantLay->setSpacing(UiScale::dp(8));
   auto *bgVariant = new QButtonGroup(this);
   bgVariant->setExclusive(true);
   // Desktop: pick the note toolbar that is actually rendered
@@ -16243,9 +16457,14 @@ void MainWindow::setupRightSidebar() {
     auto *b = new QPushButton(o.second, variantRow);
     b->setCheckable(true);
     b->setCursor(Qt::PointingHandCursor);
-    b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
-    b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    b->setMinimumWidth(0);
+    b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
+    QFont segFont = b->font();
+    segFont.setPixelSize(int(13 * UiScale::dp(1)));
+    segFont.setWeight(QFont::DemiBold);
+    b->setMinimumWidth(
+        QFontMetrics(segFont).horizontalAdvance(o.second) +
+        UiScale::dp(28));
+    b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     b->setStyleSheet(toolSegQss);
     bgVariant->addButton(b, o.first);
     if (o.first == savedVariant)
@@ -16298,14 +16517,16 @@ void MainWindow::setupRightSidebar() {
                            QWidget *parent) -> QPair<QPushButton *, QPushButton *> {
     QLabel *lbl = new QLabel(label, parent);
     lbl->setStyleSheet(QStringLiteral(
-        "color: %1; font-size: 11px; background: transparent;")
+        "color: %1; font-size: 12px; background: transparent;"
+        "padding-top: 2px;")
                            .arg(BlopStyle::paperInkMuted().name(
                                QColor::HexRgb)));
     toolsLayout->addWidget(lbl);
     auto *row = new QWidget(parent);
+    row->setObjectName(QStringLiteral("pageSettingsToggleRow"));
     auto *lay = new QHBoxLayout(row);
     lay->setContentsMargins(0, 0, 0, 0);
-    lay->setSpacing(UiScale::dp(6));
+    lay->setSpacing(UiScale::dp(8));
     auto *bOff = new QPushButton(QStringLiteral("Aus"), row);
     auto *bOn = new QPushButton(QStringLiteral("An"), row);
     auto *bg = new QButtonGroup(row);
@@ -16315,9 +16536,8 @@ void MainWindow::setupRightSidebar() {
     for (QPushButton *b : {bOff, bOn}) {
       b->setCheckable(true);
       b->setCursor(Qt::PointingHandCursor);
-      b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
-      b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-      b->setMinimumWidth(0);
+      b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
+      b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
       b->setStyleSheet(toolSegQss);
       lay->addWidget(b);
     }
@@ -16353,52 +16573,121 @@ void MainWindow::setupRightSidebar() {
             [this]() { setToolPropertiesVisible(false); });
   }
 
-  // Rest-Einstellungen pro Werkzeug (alles ausser Farbe/Staerke — die
-  // leben im Schnell-Panel der Leisten).
+  // Saemtliche Einstellungs-Gruppen pro Werkzeug (volles Modell):
+  // Farbe = Swatch-Reihe, Staerke/Choice = Segmente, Toggle = Schalter,
+  // Slider = Regler. Gleiche Sprache wie das Schnell-Panel an den Leisten.
   const ToolMode toolModes[] = {ToolMode::Pen,        ToolMode::Pencil,
                                 ToolMode::Highlighter, ToolMode::Eraser,
                                 ToolMode::Lasso,       ToolMode::Text,
-                                ToolMode::StickyNote};
+                                ToolMode::StickyNote,  ToolMode::Image,
+                                ToolMode::Ruler,       ToolMode::Shape};
+  auto swatchIcon = [](const QColor &c) -> QIcon {
+    const int d = UiScale::dp(18);
+    QPixmap pm(d, d);
+    pm.fill(Qt::transparent);
+    QPainter pp(&pm);
+    pp.setRenderHint(QPainter::Antialiasing);
+    if (c.isValid()) {
+      pp.setPen(QPen(QColor(0, 0, 0, 60), 1));
+      pp.setBrush(c);
+      pp.drawEllipse(QRectF(0.5, 0.5, d - 1, d - 1));
+    } else {
+      pp.setPen(QPen(BlopStyle::paperInkMuted(), 1.6));
+      pp.setBrush(Qt::NoBrush);
+      pp.drawEllipse(QRectF(1.5, 1.5, d - 3, d - 3));
+      pp.drawLine(QPointF(4, 4), QPointF(d - 4, d - 4));
+    }
+    pp.end();
+    return QIcon(pm);
+  };
   for (const ToolMode mode : toolModes) {
     const QVector<NoteToolSettings::Group> groups =
-        NoteToolSettings::overlayGroupsFor(mode);
+        NoteToolSettings::modelFor(mode).groups;
     if (groups.isEmpty())
       continue;
     toolsLayout->addWidget(sectionLabel(
         NoteToolSettings::modelFor(mode).title.toUpper(), toolsContent));
+    const ToolConfig modeCfg = ToolManager::instance().configFor(mode);
     for (const NoteToolSettings::Group &g : groups) {
       QLabel *lbl = new QLabel(g.title, toolsContent);
       lbl->setStyleSheet(QStringLiteral(
-          "color: %1; font-size: 11px; background: transparent;")
+          "color: %1; font-size: 12px; background: transparent;"
+          "padding-top: 2px;")
                              .arg(BlopStyle::paperInkMuted().name(
                                  QColor::HexRgb)));
       toolsLayout->addWidget(lbl);
       auto *row = new QWidget(toolsContent);
       auto *lay = new QHBoxLayout(row);
       lay->setContentsMargins(0, 0, 0, 0);
-      lay->setSpacing(UiScale::dp(6));
-      auto *bg = new QButtonGroup(row);
-      bg->setExclusive(true);
-      const int sel = NoteToolSettings::selectedIndex(
-          g, ToolManager::instance().configFor(mode));
-      for (int i = 0; i < g.opts.size(); ++i) {
-        auto *b = new QPushButton(g.opts[i].label, row);
-        b->setObjectName(QStringLiteral("toolOpt:%1:%2:%3")
-                             .arg(int(mode))
-                             .arg(g.key)
-                             .arg(i));
-        b->setCheckable(true);
-        b->setCursor(Qt::PointingHandCursor);
-        b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
-        b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-        b->setMinimumWidth(0);
-        b->setStyleSheet(toolSegQss);
-        bg->addButton(b, i);
-        if (i == sel)
-          b->setChecked(true);
-        lay->addWidget(b);
-        connect(b, &QPushButton::clicked, this,
-                [mode, g, i]() { NoteToolSettings::apply(mode, g, i); });
+      lay->setSpacing(UiScale::dp(8));
+      if (g.kind == NoteToolSettings::Kind::Slider) {
+        auto *sl = new QSlider(Qt::Horizontal, row);
+        sl->setObjectName(QStringLiteral("toolSlider:%1:%2")
+                              .arg(int(mode))
+                              .arg(g.key));
+        sl->setRange(int(g.minV), int(g.maxV));
+        sl->setSingleStep(qMax(1, int(g.step)));
+        sl->setPageStep(qMax(1, int(g.step)) * 2);
+        sl->setValue(
+            int(NoteToolSettings::valueOf(g, modeCfg) + 0.5));
+        sl->setCursor(Qt::PointingHandCursor);
+        lay->addWidget(sl, 1);
+        connect(sl, &QSlider::valueChanged, this,
+                [mode, g](int v) { NoteToolSettings::applyValue(mode, g, v); });
+      } else if (g.kind == NoteToolSettings::Kind::Toggle) {
+        // Schalter: je Option ein checkbarer Chip (an = Akzent).
+        for (int i = 0; i < g.opts.size(); ++i) {
+          auto *b = new QPushButton(g.opts[i].label, row);
+          const QString optKey = g.opts[i].key.isEmpty()
+                                     ? g.key
+                                     : g.opts[i].key;
+          b->setObjectName(QStringLiteral("toolTgl:%1:%2:%3")
+                               .arg(int(mode))
+                               .arg(optKey)
+                               .arg(i));
+          b->setCheckable(true);
+          b->setCursor(Qt::PointingHandCursor);
+          b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
+          b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+          b->setStyleSheet(toolSegQss);
+          b->setChecked(
+              NoteToolSettings::optState(g, i, modeCfg) == 1);
+          lay->addWidget(b);
+          connect(b, &QPushButton::clicked, this,
+                  [mode, g, i]() {
+                    NoteToolSettings::toggleOpt(mode, g, i);
+                  });
+        }
+      } else {
+        auto *bg = new QButtonGroup(row);
+        bg->setExclusive(true);
+        const int sel = NoteToolSettings::selectedIndex(g, modeCfg);
+        const bool colorRow = g.kind == NoteToolSettings::Kind::Color;
+        for (int i = 0; i < g.opts.size(); ++i) {
+          auto *b = new QPushButton(row);
+          b->setObjectName(QStringLiteral("toolOpt:%1:%2:%3")
+                               .arg(int(mode))
+                               .arg(g.key)
+                               .arg(i));
+          b->setCheckable(true);
+          b->setCursor(Qt::PointingHandCursor);
+          b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
+          b->setStyleSheet(toolSegQss);
+          if (colorRow) {
+            b->setIcon(swatchIcon(g.opts[i].swatch));
+            b->setToolTip(g.opts[i].label);
+            b->setFixedWidth(UiScale::dp(BlopStyle::touchTargetMinDp()));
+          } else {
+            b->setText(g.opts[i].label);
+            b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+          }
+          bg->addButton(b, i);
+          if (i == sel)
+            b->setChecked(true);
+          lay->addWidget(b);
+          connect(b, &QPushButton::clicked, this,
+                  [mode, g, i]() { NoteToolSettings::apply(mode, g, i); });
+        }
       }
       toolsLayout->addWidget(row);
     }
@@ -16441,7 +16730,18 @@ void MainWindow::setupRightSidebar() {
   btnAddTag->setObjectName(QStringLiteral("pageSettingsAddTag"));
   btnAddTag->setFixedHeight(UiScale::dp(36));
   btnAddTag->setCursor(Qt::PointingHandCursor);
-  btnAddTag->setStyleSheet(BlopStyle::paperOutlineChipQss());
+  btnAddTag->setStyleSheet(QStringLiteral(
+      "QPushButton {"
+      "  background: %1; color: %2; border: 1px dashed %3;"
+      "  border-radius: %4px; font-size: 13px; font-weight: 600;"
+      "}"
+      "QPushButton:hover { background: %5; color: %6; }")
+                             .arg(BlopOverlay::css(BlopOverlay::inputBg()),
+                                  BlopOverlay::css(BlopOverlay::textSecondary()),
+                                  BlopOverlay::css(BlopOverlay::borderColor()),
+                                  QString::number(UiScale::dp(10)),
+                                  BlopOverlay::css(BlopOverlay::hoverFill()),
+                                  BlopOverlay::css(BlopOverlay::textPrimary())));
   connect(btnAddTag, &QPushButton::clicked, this, [this]() {
     const QString raw = BlopDialogs::promptText(
         this, QStringLiteral("Neuer Tag"), QStringLiteral("Tag-Name:"));
@@ -16513,17 +16813,22 @@ void MainWindow::setupRightSidebar() {
 }
 
 void MainWindow::refreshPageSettingsTheme() {
-  // Light Mode large modal: white surface, left nav, primary-light tiles.
+  // Themengetreue Karte: BlopOverlay-Tokens, Editor-Akzent (#5B9DFF) fuer
+  // Nav-Auswahl, Segmente, Slider und Checkboxen.
   if (!m_pageSettingsCard)
     return;
-  const QString surfaceBg = BlopStyle::paperSurface().name(QColor::HexRgb);
-  const QString appBg = BlopStyle::paperBg().name(QColor::HexRgb);
-  const QString surfaceMuted = BlopStyle::paperChipBg().name(QColor::HexRgb);
-  const QString textPrimary = BlopStyle::paperInk().name(QColor::HexRgb);
-  const QString textSecondary = BlopStyle::paperInkMuted().name(QColor::HexRgb);
-  const QString border = BlopStyle::paperBorder().name(QColor::HexRgb);
-  const QString accent = BlopTheme::accentPrimary().name(QColor::HexRgb);
-  const int radLg = UiScale::dp(BlopStyle::radiusLgDp());
+  const auto kCtx = BlopOverlay::Context::Editor;
+  const QString surfaceBg =
+      BlopOverlay::css(BlopOverlay::cardColor());
+  const QString appBg = BlopOverlay::css(BlopOverlay::inputBg());
+  const QString surfaceMuted = BlopOverlay::css(BlopOverlay::inputBg());
+  const QString textPrimary = BlopOverlay::css(BlopOverlay::textPrimary());
+  const QString textSecondary =
+      BlopOverlay::css(BlopOverlay::textSecondary());
+  const QString border = BlopOverlay::css(BlopOverlay::borderColor());
+  const QString accent = BlopOverlay::css(BlopOverlay::accent(kCtx));
+  const QString accentSoft = BlopOverlay::css(BlopOverlay::accentSoft(kCtx));
+  const int radLg = UiScale::dp(BlopOverlay::kDialogRadiusDp);
 
   m_pageSettingsCard->setAttribute(Qt::WA_StyledBackground, true);
   m_pageSettingsCard->setProperty("blopOwnsBackground", true);
@@ -16571,7 +16876,21 @@ void MainWindow::refreshPageSettingsTheme() {
                                .arg(surfaceBg, QString::number(radLg)));
   }
 
-  const QString navQss = BlopStyle::paperSideNavQss();
+  // Nav-Auswahl: weiche Akzent-Fuellung + Akzent-Randleiste (Editor-Kontext).
+  const QString navQss = QStringLiteral(
+      "QPushButton {"
+      "  background: transparent; color: %1; border: none;"
+      "  border-left: 3px solid transparent; border-radius: %2px;"
+      "  text-align: left; padding: 12px 14px; font-size: 13px;"
+      "  font-weight: 600; min-height: %3px; }"
+      "QPushButton:checked {"
+      "  background: %4; color: %5; border-left: 3px solid %5; }"
+      "QPushButton:hover:!checked { background: %6; color: %7; }")
+      .arg(textSecondary,
+           QString::number(UiScale::dp(BlopStyle::radiusMdDp())),
+           QString::number(UiScale::dp(BlopStyle::touchTargetMinDp())),
+           accentSoft, accent,
+           BlopOverlay::css(BlopOverlay::hoverFill()), textPrimary);
   if (m_pageSettingsNavOptions)
     m_pageSettingsNavOptions->setStyleSheet(navQss);
   if (m_pageSettingsNavTools)
@@ -16596,7 +16915,7 @@ void MainWindow::refreshPageSettingsTheme() {
         .arg(textSecondary));
   }
 
-  const QString segmentBtnQss = BlopStyle::paperSegmentQss();
+  const QString segmentBtnQss = BlopOverlay::segmentQss(kCtx);
   for (QPushButton *b : {m_btnFormatInfinite, m_btnFormatA4, m_btnStyleBlank,
                           m_btnStyleLined, m_btnStyleSquared, m_btnStyleDotted}) {
     if (b) {
@@ -16604,7 +16923,19 @@ void MainWindow::refreshPageSettingsTheme() {
       b->setStyleSheet(segmentBtnQss);
     }
   }
-  const QString themeTileQss = BlopStyle::paperThemeTileQss();
+  // Theme-Kacheln (Hell/Dunkel): Kartenflaeche + Akzent-Rahmen im Checked.
+  const QString themeTileQss = QStringLiteral(
+      "QPushButton {"
+      "  background: %1; color: %2; border: 2px solid %3;"
+      "  border-radius: %4px; padding: 10px 12px; min-height: %5px;"
+      "  max-height: %5px; font-size: 14px; font-weight: 700;"
+      "  text-align: center; }"
+      "QPushButton:checked {"
+      "  background: %6; color: %7; border: 2px solid %7; }"
+      "QPushButton:hover:!checked { background: %8; border-color: %7; }")
+      .arg(surfaceMuted, textPrimary, border, QString::number(radLg),
+           QString::number(UiScale::dp(60)), accentSoft, accent,
+           BlopOverlay::css(BlopOverlay::hoverFill()));
   if (m_btnColorWhite) {
     m_btnColorWhite->setFixedHeight(UiScale::dp(60));
     m_btnColorWhite->setStyleSheet(themeTileQss);
@@ -16641,8 +16972,7 @@ void MainWindow::refreshPageSettingsTheme() {
       "QComboBox::drop-down { border: 0px; }"
       "QComboBox QAbstractItemView { background: %1; color: %2;"
       "  selection-background-color: %4; selection-color: %2; }")
-      .arg(surfaceBg, textPrimary, border,
-           BlopStyle::paperPrimaryLight().name(QColor::HexRgb),
+      .arg(surfaceBg, textPrimary, border, accentSoft,
            QString::number(UiScale::dp(BlopStyle::radiusMdDp())),
            QString::number(UiScale::dp(BlopStyle::touchTargetMinDp() - 8)));
   if (m_comboToolbarStyle) m_comboToolbarStyle->setStyleSheet(comboQss);
@@ -16658,34 +16988,101 @@ void MainWindow::refreshPageSettingsTheme() {
   if (m_sliderGridSpacing) m_sliderGridSpacing->setStyleSheet(sliderQss);
   if (m_sliderToolbarScale) m_sliderToolbarScale->setStyleSheet(sliderQss);
 
+  // Werkzeuge-Tab: Toggle-Zeilen (Aus/An) + Werkzeug-Chips + Regler auf
+  // Editor-Tokens. Chips bekommen eine luftigere, modernere Form
+  // (hoeher, runder, mehr Innenabstand) statt der quetschen Default-
+  // Segment-Optik.
+  const QString toolChipQss =
+      segmentBtnQss + QStringLiteral(
+                          "QPushButton {"
+                          "  padding: 8px 16px;"
+                          "  border-radius: %1px;"
+                          "  font-size: 13px;"
+                          "  min-height: %2px;"
+                          "}")
+                          .arg(QString::number(UiScale::dp(11)),
+                               QString::number(UiScale::dp(
+                                   BlopStyle::touchTargetMinDp())));
+  if (m_pageSettingsTabTools) {
+    for (QPushButton *b :
+         m_pageSettingsTabTools->findChildren<QPushButton *>()) {
+      const QString n = b->objectName();
+      if (n.startsWith(QLatin1String("toolOpt:")) ||
+          n.startsWith(QLatin1String("toolTgl:")) ||
+          (b->parentWidget() &&
+           b->parentWidget()->objectName() ==
+               QStringLiteral("pageSettingsToggleRow"))) {
+        b->setStyleSheet(toolChipQss);
+      }
+    }
+    for (QSlider *sl : m_pageSettingsTabTools->findChildren<QSlider *>())
+      sl->setStyleSheet(sliderQss);
+  }
+
+  // Farb-Swatches (Papier + Akzent): dezenter Rahmen, Checked = Akzent-Ring.
+  const QString swatchQss = QStringLiteral(
+      "QPushButton { background: transparent; border: 2px solid transparent;"
+      "  border-radius: %1px; }"
+      "QPushButton:checked { border: 2px solid %2; background: %3; }"
+      "QPushButton:hover:!checked { background: %3; }")
+      .arg(QString::number(UiScale::dp(BlopStyle::radiusMdDp())), accent,
+           BlopOverlay::css(BlopOverlay::hoverFill()));
+  for (const QString &rowName :
+       {QStringLiteral("pageSettingsPaperRow"),
+        QStringLiteral("pageSettingsAccentRow")}) {
+    if (auto *row = m_pageSettingsCard->findChild<QWidget *>(rowName)) {
+      for (QPushButton *b : row->findChildren<QPushButton *>()) {
+        b->setStyleSheet(swatchQss);
+        const QString hex = b->property("accentHex").toString();
+        if (!hex.isEmpty()) {
+          QSignalBlocker blk(b);
+          b->setChecked(QColor(hex) == NoteChrome::accent());
+        }
+      }
+    }
+  }
+
   const QString checkQss = QStringLiteral(
       "QCheckBox { color: %1; background: transparent; spacing: 10px;"
       "  font-size: 13px; min-height: %4px; }"
       "QCheckBox::indicator { width: 18px; height: 18px; border-radius: 4px;"
       "  border: 1.5px solid %2; background: %3; }"
       "QCheckBox::indicator:checked {"
-      "  background: #2563EB; border: 1.5px solid #2563EB;"
+      "  background: %5; border: 1.5px solid %5;"
       "  image: url(:/assets/check_white.svg); }")
       .arg(textPrimary, border, surfaceBg,
-           QString::number(UiScale::dp(BlopStyle::touchTargetMinDp() - 4)));
+           QString::number(UiScale::dp(BlopStyle::touchTargetMinDp() - 4)),
+           accent);
   const QString radioQss = QStringLiteral(
       "QRadioButton { color: %1; background: transparent; font-size: 13px;"
       "  spacing: 8px; min-height: %4px; }"
       "QRadioButton::indicator { width: 16px; height: 16px; border-radius: 8px;"
       "  border: 1.5px solid %2; background: %3; }"
       "QRadioButton::indicator:checked {"
-      "  background: #2563EB; border: 1.5px solid #2563EB;"
+      "  background: %5; border: 1.5px solid %5;"
       "  image: url(:/assets/radio_dot_white.svg); }")
       .arg(textPrimary, border, surfaceBg,
-           QString::number(UiScale::dp(BlopStyle::touchTargetMinDp() - 4)));
+           QString::number(UiScale::dp(BlopStyle::touchTargetMinDp() - 4)),
+           accent);
   for (QCheckBox *cb : m_pageSettingsCard->findChildren<QCheckBox *>())
     cb->setStyleSheet(checkQss);
   for (QRadioButton *rb : m_pageSettingsCard->findChildren<QRadioButton *>())
     rb->setStyleSheet(radioQss);
 
+  // + Tag Chip: Outline-Style aus den Overlay-Tokens, Hover = Akzent.
   if (auto *addTag = m_pageSettingsCard->findChild<QPushButton *>(
           QStringLiteral("pageSettingsAddTag")))
-    addTag->setStyleSheet(BlopStyle::paperOutlineChipQss());
+    addTag->setStyleSheet(QStringLiteral(
+        "QPushButton {"
+        "  background: transparent; color: %1; border: 1px solid %2;"
+        "  border-radius: %3px; padding: 10px 12px; min-height: %4px;"
+        "  font-size: 12px; font-weight: 600; }"
+        "QPushButton:hover { background: %5; border-color: %6; color: %6; }"
+        "QPushButton:pressed { background: %5; }")
+        .arg(textPrimary, border,
+             QString::number(UiScale::dp(BlopStyle::radiusMdDp())),
+             QString::number(UiScale::dp(BlopStyle::touchTargetMinDp() - 4)),
+             accentSoft, accent));
 
   for (QLabel *lbl : m_pageSettingsCard->findChildren<QLabel *>()) {
     if (lbl == m_lblActiveNote)
@@ -17390,7 +17787,6 @@ void MainWindow::updateSidebarState() {
     }
     if (m_btnEditorNoteOverflow)
       m_btnEditorNoteOverflow->setVisible(inNotesMode && showNoteOverflow);
-    refreshEditorThemeToggle();
 #ifndef Q_OS_ANDROID
     // Stub bell stays hidden until real notifications exist.
     if (m_btnTitleBarBell)
@@ -17657,8 +18053,8 @@ void MainWindow::setPageSettingsOverlayVisible(bool show) {
     syncPageSettingsPanelFromEditor();
     rebuildPageSettingsTags();
     refreshToolOptionButtons();
-    // BlopModal sizes the card; keep a 520dp floor so content does not clip.
-    m_pageSettingsCard->setMinimumWidth(UiScale::dp(520));
+    // BlopModal sizes the card; keep a 660dp floor so content does not clip.
+    m_pageSettingsCard->setMinimumWidth(UiScale::dp(660));
     m_pageSettingsCard->setMaximumWidth(QWIDGETSIZE_MAX);
     m_pageSettingsCard->setMaximumHeight(QWIDGETSIZE_MAX);
     m_pageSettingsCard->setMinimumHeight(0);
@@ -17667,15 +18063,21 @@ void MainWindow::setPageSettingsOverlayVisible(bool show) {
     refreshPageSettingsTheme();
     m_pageSettingsCard->show();
 #ifndef Q_OS_ANDROID
-    // Desktop: compact centered card (540 preferred, min 520).
-    m_pageSettingsModal = BlopModal::present(this, m_pageSettingsCard,
-                                             BlopModal::Mode::Card);
+    // Desktop: Breite als Fenster-Fraktion in px (nicht dp) — Mode::Card
+    // schaltet erst ab 700px auf "sized card", dp-Werte rutschen je nach
+    // UiScale sonst in den Compact-Pfad und die Karte bleibt winzig.
+    // WICHTIG: preferredCardWidth muss an present() uebergeben werden —
+    // ein setPreferredCardWidth() danach verliert gegen die laufende
+    // Start-Animation, die die alte 420dp-Geometrie als Endwert haelt.
+    const int targetW = qBound(UiScale::dp(520),
+                               int(width() * 0.64),
+                               qMax(1, width() - 2 * UiScale::dp(24)));
+    m_pageSettingsCard->setMinimumWidth(qMin(UiScale::dp(560), targetW));
+    m_pageSettingsCard->setMinimumHeight(0);
+    m_pageSettingsModal = BlopModal::present(
+        this, m_pageSettingsCard, BlopModal::Mode::Card,
+        QStringLiteral("Seite & Notiz"), targetW);
     if (m_pageSettingsModal) {
-      const int targetW = qMin(UiScale::dp(540),
-                               qMax(UiScale::dp(520), int(width() * 0.72)));
-      m_pageSettingsCard->setMinimumWidth(UiScale::dp(520));
-      m_pageSettingsCard->setMinimumHeight(0);
-      m_pageSettingsModal->setPreferredCardWidth(targetW);
 #else
     m_pageSettingsModal = BlopModal::present(this, m_pageSettingsCard,
                                              BlopModal::Mode::Auto);
@@ -17717,6 +18119,17 @@ void MainWindow::refreshToolOptionButtons() {
   // toolOpt:<mode>:<group.key>:<optIndex> — Checked aus der ToolConfig lesen.
   if (!m_pageSettingsCard)
     return;
+  auto findGroup = [](ToolMode mode, const QString &key,
+                      NoteToolSettings::Group *out) -> bool {
+    for (const NoteToolSettings::Group &g :
+         NoteToolSettings::modelFor(mode).groups)
+      if (g.key == key) {
+        if (out)
+          *out = g;
+        return true;
+      }
+    return false;
+  };
   const auto buttons = m_pageSettingsCard->findChildren<QAbstractButton *>(
       QRegularExpression(QStringLiteral("^toolOpt:")));
   for (QAbstractButton *b : buttons) {
@@ -17726,16 +18139,53 @@ void MainWindow::refreshToolOptionButtons() {
     const ToolMode mode = static_cast<ToolMode>(parts[1].toInt());
     const QString key = parts[2];
     const int optIndex = parts[3].toInt();
+    NoteToolSettings::Group g;
+    if (!findGroup(mode, key, &g))
+      continue;
+    const int sel = NoteToolSettings::selectedIndex(
+        g, ToolManager::instance().configFor(mode));
+    QSignalBlocker blocker(b);
+    b->setChecked(sel == optIndex);
+  }
+  // toolTgl:<mode>:<optKey>:<optIndex> — Schalter = optState 0/1.
+  const auto toggles = m_pageSettingsCard->findChildren<QAbstractButton *>(
+      QRegularExpression(QStringLiteral("^toolTgl:")));
+  for (QAbstractButton *b : toggles) {
+    const QStringList parts = b->objectName().split(QLatin1Char(':'));
+    if (parts.size() != 4)
+      continue;
+    const ToolMode mode = static_cast<ToolMode>(parts[1].toInt());
+    const QString optKey = parts[2];
+    const int optIndex = parts[3].toInt();
     for (const NoteToolSettings::Group &g :
          NoteToolSettings::modelFor(mode).groups) {
-      if (g.key != key)
+      if (g.kind != NoteToolSettings::Kind::Toggle || optIndex >= g.opts.size())
         continue;
-      const int sel = NoteToolSettings::selectedIndex(
-          g, ToolManager::instance().configFor(mode));
+      const QString key = g.opts[optIndex].key.isEmpty()
+                              ? g.key
+                              : g.opts[optIndex].key;
+      if (key != optKey)
+        continue;
       QSignalBlocker blocker(b);
-      b->setChecked(sel == optIndex);
+      b->setChecked(NoteToolSettings::optState(
+          g, optIndex, ToolManager::instance().configFor(mode)) == 1);
       break;
     }
+  }
+  // toolSlider:<mode>:<group.key> — Regler = valueOf.
+  const auto sliders = m_pageSettingsCard->findChildren<QSlider *>(
+      QRegularExpression(QStringLiteral("^toolSlider:")));
+  for (QSlider *sl : sliders) {
+    const QStringList parts = sl->objectName().split(QLatin1Char(':'));
+    if (parts.size() != 3)
+      continue;
+    const ToolMode mode = static_cast<ToolMode>(parts[1].toInt());
+    NoteToolSettings::Group g;
+    if (!findGroup(mode, parts[2], &g))
+      continue;
+    QSignalBlocker blocker(sl);
+    sl->setValue(int(NoteToolSettings::valueOf(
+        g, ToolManager::instance().configFor(mode)) + 0.5));
   }
 }
 
@@ -17751,6 +18201,11 @@ void MainWindow::debugSnapshotToolOverlay(const QString &dir) {
     loop.exec();
   };
   log(QStringLiteral("19 overlay-verify"));
+  showPageSettingsTab(0); // Optionen
+  wait(400);
+  if (m_pageSettingsCard)
+    m_pageSettingsCard->grab().save(
+        QDir(dir).filePath(QStringLiteral("t19_overlay_options.png")));
   showPageSettingsTab(1); // Werkzeuge
   wait(400);
   if (m_pageSettingsCard)
@@ -17792,6 +18247,74 @@ void MainWindow::debugSnapshotToolOverlay(const QString &dir) {
     else {
       ++vfail;
       log(QStringLiteral("19 FAIL %1").arg(b->objectName()));
+    }
+  }
+  // Schalter: Klick kippt den Zustand; isChecked muss der Config folgen.
+  const QList<QAbstractButton *> tgls =
+      m_pageSettingsCard
+          ? m_pageSettingsCard->findChildren<QAbstractButton *>(
+                QRegularExpression(QStringLiteral("^toolTgl:")))
+          : QList<QAbstractButton *>();
+  for (QAbstractButton *b : tgls) {
+    const QStringList parts = b->objectName().split(QLatin1Char(':'));
+    if (parts.size() != 4)
+      continue;
+    const ToolMode mode = static_cast<ToolMode>(parts[1].toInt());
+    const QString optKey = parts[2];
+    const int opt = parts[3].toInt();
+    b->click();
+    wait(60);
+    bool ok = false;
+    for (const NoteToolSettings::Group &g :
+         NoteToolSettings::modelFor(mode).groups) {
+      if (g.kind != NoteToolSettings::Kind::Toggle || opt >= g.opts.size())
+        continue;
+      const QString key =
+          g.opts[opt].key.isEmpty() ? g.key : g.opts[opt].key;
+      if (key != optKey)
+        continue;
+      ok = (NoteToolSettings::optState(g, opt, mgr.configFor(mode)) == 1) ==
+           b->isChecked();
+      break;
+    }
+    if (ok)
+      ++vpass;
+    else {
+      ++vfail;
+      log(QStringLiteral("19 FAIL %1").arg(b->objectName()));
+    }
+  }
+  // Regler: auf 70 % setzen, Wert muss in der Config ankommen.
+  const QList<QSlider *> sliders =
+      m_pageSettingsCard
+          ? m_pageSettingsCard->findChildren<QSlider *>(
+                QRegularExpression(QStringLiteral("^toolSlider:")))
+          : QList<QSlider *>();
+  for (QSlider *sl : sliders) {
+    const QStringList parts = sl->objectName().split(QLatin1Char(':'));
+    if (parts.size() != 3)
+      continue;
+    const ToolMode mode = static_cast<ToolMode>(parts[1].toInt());
+    const QString key = parts[2];
+    bool ok = false;
+    for (const NoteToolSettings::Group &g :
+         NoteToolSettings::modelFor(mode).groups) {
+      if (g.key != key || g.kind != NoteToolSettings::Kind::Slider)
+        continue;
+      const int target =
+          int(((g.maxV - g.minV) * 0.7) / g.step) * int(g.step) +
+          int(g.minV);
+      sl->setValue(target);
+      wait(60);
+      ok = qAbs(NoteToolSettings::valueOf(g, mgr.configFor(mode)) - target) <=
+           g.step;
+      break;
+    }
+    if (ok)
+      ++vpass;
+    else {
+      ++vfail;
+      log(QStringLiteral("19 FAIL %1").arg(sl->objectName()));
     }
   }
   for (ToolMode vm : vtools) {
@@ -17883,6 +18406,29 @@ void MainWindow::syncPageSettingsPanelFromEditor() {
   setNamedVisible("pageSettingsStyleRow");
   setNamedVisible("pageSettingsGridLabel");
   setNamedVisible("pageSettingsGridSlider");
+  // Papierfarbe nur fuer A4-Notizen (MultiPageNoteView).
+  if (m_pageSettingsCard) {
+    if (QWidget *w = m_pageSettingsCard->findChild<QWidget *>(
+            QStringLiteral("pageSettingsPaperRow")))
+      w->setVisible(a4Note);
+  }
+  if (a4Note && m_grpPaperColor) {
+    if (MultiPageNoteView *nv = currentNoteView()) {
+      const int idx = nv->currentPageIndex();
+      if (nv->note() && idx >= 0 && idx < nv->note()->pages.size()) {
+        const QRgb cur = nv->note()->pages[idx].paperColor.rgb();
+        const QRgb tones[] = {QColor(0xFF, 0xFF, 0xFF).rgb(),
+                              QColor(0xFD, 0xF6, 0xE3).rgb(),
+                              QColor(0xF4, 0xE8, 0xD0).rgb(),
+                              QColor(0xF1, 0xF5, 0xF9).rgb(),
+                              QColor(0xEA, 0xF2, 0xFB).rgb(),
+                              QColor(0x23, 0x26, 0x2B).rgb()};
+        for (int i = 0; i < 6; ++i)
+          if (QAbstractButton *b = m_grpPaperColor->button(i))
+            b->setChecked(tones[i] == cur);
+      }
+    }
+  }
   // Theme Light|Dark always available while a note is open (NoteChrome).
   if (auto *themeLbl = m_pageSettingsCard
           ? m_pageSettingsCard->findChild<QWidget *>(
@@ -17992,7 +18538,8 @@ void MainWindow::onEditorNoteOverflowMenu() {
   QList<BlopInWindowMenu::Item> items;
   items.append({QStringLiteral("Optionen && Tags…"),
                 SelectionMenuIcons::gearIcon(),
-                [this]() { setPageSettingsOverlayVisible(true); }});
+                [this]() { setPageSettingsOverlayVisible(true); },
+                false, false, false, QStringLiteral("settings_pill")});
   items.append({QString(), QIcon(), {}, false, true});
   items.append({QStringLiteral("An Breite anpassen"),
                 SelectionMenuIcons::fitWidthIcon(),
@@ -18009,7 +18556,8 @@ void MainWindow::onEditorNoteOverflowMenu() {
                     cv->fitPage();
                     updateNoteBottomChrome();
                   }
-                }});
+                },
+                false, false, false, QStringLiteral("fit_page")});
 #ifdef Q_OS_ANDROID
   items.append({QString(), QIcon(), {}, false, true});
   items.append({QStringLiteral("Als PDF exportieren"), QIcon(),
@@ -18031,7 +18579,8 @@ void MainWindow::onEditorNoteOverflowMenu() {
                          : QStringLiteral("Fehler"),
                       ok ? QStringLiteral("PDF gespeichert:\n%1").arg(path)
                          : QStringLiteral("PDF-Export fehlgeschlagen."));
-                }});
+                },
+                false, false, false, QStringLiteral("file_output")});
   items.append({QStringLiteral("Als Bild exportieren"), QIcon(),
                 [this, cv]() {
                   if (!cv)
@@ -18051,7 +18600,8 @@ void MainWindow::onEditorNoteOverflowMenu() {
                          : QStringLiteral("Fehler"),
                       ok ? QStringLiteral("Bild gespeichert:\n%1").arg(path)
                          : QStringLiteral("Bild-Export fehlgeschlagen."));
-                }});
+                },
+                false, false, false, QStringLiteral("image")});
   items.append({QStringLiteral("PDF importieren"), QIcon(), [this, cv]() {
                   if (!cv)
                     return;
@@ -18071,8 +18621,10 @@ void MainWindow::onEditorNoteOverflowMenu() {
                                : QStringLiteral(
                                      "PDF konnte nicht importiert werden."));
                       });
-                }});
-  BlopInWindowMenu::show(this, globalPos, items);
+                },
+                false, false, false, QStringLiteral("file_input")});
+  BlopInWindowMenu::show(this, globalPos, items,
+                         BlopOverlay::Context::Editor);
 #else
   // Desktop infinite: same export/options actions as the floating ⋯.
   items.append({QString(), QIcon(), {}, false, true});
@@ -18095,7 +18647,8 @@ void MainWindow::onEditorNoteOverflowMenu() {
                          : QStringLiteral("Fehler"),
                       ok ? QStringLiteral("PDF gespeichert:\n%1").arg(path)
                          : QStringLiteral("PDF-Export fehlgeschlagen."));
-                }});
+                },
+                false, false, false, QStringLiteral("file_output")});
   items.append({QStringLiteral("Als Bild exportieren"), QIcon(),
                 [this, cv]() {
                   if (!cv)
@@ -18115,8 +18668,10 @@ void MainWindow::onEditorNoteOverflowMenu() {
                          : QStringLiteral("Fehler"),
                       ok ? QStringLiteral("Bild gespeichert:\n%1").arg(path)
                          : QStringLiteral("Bild-Export fehlgeschlagen."));
-                }});
-  BlopInWindowMenu::show(this, globalPos, items);
+                },
+                false, false, false, QStringLiteral("image")});
+  BlopInWindowMenu::show(this, globalPos, items,
+                         BlopOverlay::Context::Editor);
 #endif
 }
 
@@ -18301,6 +18856,13 @@ void MainWindow::openNotePath(const QString &absolutePath) {
         });
     return;
   }
+  // Struktur notes are plain JSON — open them directly too (e.g. a .struct
+  // outside the library root, or one the file model has not indexed yet).
+  if (QFileInfo(abs).suffix().compare(QLatin1String("struct"),
+                                      Qt::CaseInsensitive) == 0) {
+    openStrukturPath(abs);
+    return;
+  }
   qWarning() << "openNotePath: cannot resolve model index for" << absolutePath;
 }
 
@@ -18464,6 +19026,7 @@ protected:
       if (n.isHub || !n.pinned || !n.rect.contains(e->pos()))
         continue;
       QMenu menu(this);
+      menu.setStyleSheet(blopWebMenuStyleSheet());
       QAction *rm = menu.addAction(QStringLiteral("Verknüpfung entfernen"));
       if (menu.exec(e->globalPos()) == rm)
         removeLink(n.path);
@@ -18824,24 +19387,34 @@ void MainWindow::onFileDoubleClicked(const QModelIndex &index) {
       connect(noteBtn, &QPushButton::clicked, this, [this, canvas, capPath](){
           QMenu *menu = new QMenu(this);
           menu->setAttribute(Qt::WA_DeleteOnClose);
-          menu->setStyleSheet(QStringLiteral(
-              "QMenu { background: #FFFFFF; border: 1px solid #E2E8F0;"
-              "  border-radius: 10px; padding: 6px; }"
-              "QMenu::item { color: #1E293B; padding: 10px 20px;"
-              "  border-radius: 6px; font-size: 13px; }"
-              "QMenu::item:selected { background: %1; color: white; }")
-                                  .arg(NoteChrome::accent().name(
-                                      QColor::HexRgb)));
-          auto *actLayout = menu->addAction("Seitenlayout...");
-          auto *actOptions = menu->addAction("Optionen && Tags...");
+          menu->setStyleSheet(BlopOverlay::menuQss());
+          const QColor menuInk = BlopOverlay::textPrimary();
+          auto *actLayout = menu->addAction(
+              createModernIcon(QStringLiteral("layout_rows"), menuInk),
+              QStringLiteral("Seitenlayout..."));
+          auto *actOptions = menu->addAction(
+              createModernIcon(QStringLiteral("settings_pill"), menuInk),
+              QStringLiteral("Optionen && Tags..."));
           menu->addSeparator();
-          auto *actPdf = menu->addAction("\U00002714  Als PDF exportieren");
-          auto *actImg = menu->addAction("\U0001F5BC  Als Bild exportieren");
+          auto *actPdf = menu->addAction(
+              createModernIcon(QStringLiteral("file_output"), menuInk),
+              QStringLiteral("Als PDF exportieren"));
+          auto *actImg = menu->addAction(
+              createModernIcon(QStringLiteral("image"), menuInk),
+              QStringLiteral("Als Bild exportieren"));
           menu->addSeparator();
-          auto *actImportPdf = menu->addAction("PDF importieren");
-          auto *actShareUser = menu->addAction("Mit Username teilen...");
-          auto *actCreateLink = menu->addAction("Share-Link erstellen...");
-          auto *actImportLink = menu->addAction("Datei aus Link importieren...");
+          auto *actImportPdf = menu->addAction(
+              createModernIcon(QStringLiteral("file_input"), menuInk),
+              QStringLiteral("PDF importieren"));
+          auto *actShareUser = menu->addAction(
+              createModernIcon(QStringLiteral("share"), menuInk),
+              QStringLiteral("Mit Username teilen..."));
+          auto *actCreateLink = menu->addAction(
+              createModernIcon(QStringLiteral("link"), menuInk),
+              QStringLiteral("Share-Link erstellen..."));
+          auto *actImportLink = menu->addAction(
+              createModernIcon(QStringLiteral("import"), menuInk),
+              QStringLiteral("Datei aus Link importieren..."));
           auto *chosen = menu->exec(QCursor::pos());
           QFileInfo fi(capPath);
           if (chosen == actLayout || chosen == actOptions) {
@@ -19043,80 +19616,7 @@ void MainWindow::onFileDoubleClicked(const QModelIndex &index) {
     } else {
       QFileInfo fi(path);
       if (fi.suffix().toLower() == "struct") {
-        // Reuse an already-open Struktur tab instead of duplicating.
-        for (int i = 0; i < m_editorTabs->count(); ++i) {
-          QWidget *w = m_editorTabs->widget(i);
-          if (w && w->property("filePath").toString() ==
-                       QFileInfo(path).absoluteFilePath()) {
-            m_editorTabs->setCurrentIndex(i);
-            if (m_documentTabBar)
-              m_documentTabBar->setCurrentIndex(i);
-            if (auto *se = qobject_cast<StrukturNoteEditor *>(w))
-              se->refreshAllEmbeds();
-            switchToStrukturChrome();
-            return;
-          }
-        }
-        auto *editor = new StrukturNoteEditor(this);
-        editor->setProperty("filePath", QFileInfo(path).absoluteFilePath());
-        editor->loadDocument(QFileInfo(path).absoluteFilePath());
-        editor->onOpenEmbed = [this, source = QPointer<StrukturNoteEditor>(editor)](
-                                  const QString &notePath, int pageIndex) {
-          m_pendingOpenPageIndex = pageIndex;
-          // A4 notes load async: remember the source first, resolve the tab
-          // in syncStrukturBackPill() once the note is current.
-          if (source)
-            showStrukturBackPill(source, notePath);
-          openNotePath(notePath);
-        };
-        editor->onCreateLinkedNote = [this, path](const QString &title) -> QString {
-          QString safe = title;
-          safe.replace(QLatin1Char('/'), QLatin1Char('_'))
-              .replace(QLatin1Char('\\'), QLatin1Char('_'));
-          if (safe.isEmpty())
-            safe = QStringLiteral("Eingebettete Notiz");
-          // Hide from the library: store under .blop-embeds next to the .struct.
-          const QString parentDir = QFileInfo(path).absolutePath();
-          const QString dir =
-              parentDir + QLatin1Char('/') + QStringLiteral(".blop-embeds");
-          QDir().mkpath(dir);
-          QString outPath = dir + QLatin1Char('/') + safe + QStringLiteral(".bnote");
-          int n = 1;
-          while (QFileInfo::exists(outPath)) {
-            outPath = dir + QLatin1Char('/') + safe + QStringLiteral(" (") +
-                      QString::number(n++) + QStringLiteral(").bnote");
-          }
-          Note note;
-          note.id = QUuid::createUuid().toString();
-          note.title = title;
-          NotePage p;
-          p.paperColor = UIStyles::PageBackground;
-          p.backgroundType = 1; // lined
-          note.pages.append(p);
-          if (!NoteManager::saveNote(note, outPath))
-            return QString();
-          mirrorNoteIfNeeded(outPath);
-          return QFileInfo(outPath).absoluteFilePath();
-        };
-        editor->onAppendPage = [this](const QString &notePath) -> int {
-          Note note;
-          if (!NoteManager::loadNote(notePath, note))
-            return -1;
-          NotePage p;
-          p.paperColor = UIStyles::PageBackground;
-          p.backgroundType = note.pages.isEmpty() ? 1 : note.pages.last().backgroundType;
-          if (!note.pages.isEmpty() && note.pages.last().paperColor.isValid())
-            p.paperColor = note.pages.last().paperColor;
-          note.pages.append(p);
-          if (!NoteManager::saveNote(note, notePath))
-            return -1;
-          mirrorNoteIfNeeded(notePath);
-          return note.pages.size() - 1;
-        };
-        m_editorTabs->addTab(editor, fileName);
-        m_editorTabs->setCurrentWidget(editor);
-        addNoteTab(QFileInfo(fileName).baseName());
-        switchToStrukturChrome();
+        openStrukturPath(path);
         return;
       } else if (fi.suffix().toLower() == "md" || fi.suffix().toLower() == "txt") {
         MarkdownEditor *mdEditor = new MarkdownEditor(this);
@@ -19163,6 +19663,83 @@ void MainWindow::onFileDoubleClicked(const QModelIndex &index) {
     }
     switchToEditorChrome();
   }
+}
+
+void MainWindow::openStrukturPath(const QString &absolutePath) {
+  const QString abs = QFileInfo(absolutePath).absoluteFilePath();
+  // Reuse an already-open Struktur tab instead of duplicating.
+  for (int i = 0; i < m_editorTabs->count(); ++i) {
+    QWidget *w = m_editorTabs->widget(i);
+    if (w && w->property("filePath").toString() == abs) {
+      m_editorTabs->setCurrentIndex(i);
+      if (m_documentTabBar)
+        m_documentTabBar->setCurrentIndex(i);
+      if (auto *se = qobject_cast<StrukturNoteEditor *>(w))
+        se->refreshAllEmbeds();
+      switchToStrukturChrome();
+      return;
+    }
+  }
+  auto *editor = new StrukturNoteEditor(this);
+  editor->setProperty("filePath", abs);
+  editor->loadDocument(abs);
+  editor->onOpenEmbed = [this, source = QPointer<StrukturNoteEditor>(editor)](
+                            const QString &notePath, int pageIndex) {
+    m_pendingOpenPageIndex = pageIndex;
+    // A4 notes load async: remember the source first, resolve the tab
+    // in syncStrukturBackPill() once the note is current.
+    if (source)
+      showStrukturBackPill(source, notePath);
+    openNotePath(notePath);
+  };
+  editor->onCreateLinkedNote = [this, abs](const QString &title) -> QString {
+    QString safe = title;
+    safe.replace(QLatin1Char('/'), QLatin1Char('_'))
+        .replace(QLatin1Char('\\'), QLatin1Char('_'));
+    if (safe.isEmpty())
+      safe = QStringLiteral("Eingebettete Notiz");
+    // Hide from the library: store under .blop-embeds next to the .struct.
+    const QString parentDir = QFileInfo(abs).absolutePath();
+    const QString dir =
+        parentDir + QLatin1Char('/') + QStringLiteral(".blop-embeds");
+    QDir().mkpath(dir);
+    QString outPath = dir + QLatin1Char('/') + safe + QStringLiteral(".bnote");
+    int n = 1;
+    while (QFileInfo::exists(outPath)) {
+      outPath = dir + QLatin1Char('/') + safe + QStringLiteral(" (") +
+                QString::number(n++) + QStringLiteral(").bnote");
+    }
+    Note note;
+    note.id = QUuid::createUuid().toString();
+    note.title = title;
+    NotePage p;
+    p.paperColor = UIStyles::PageBackground;
+    p.backgroundType = 1; // lined
+    note.pages.append(p);
+    if (!NoteManager::saveNote(note, outPath))
+      return QString();
+    mirrorNoteIfNeeded(outPath);
+    return QFileInfo(outPath).absoluteFilePath();
+  };
+  editor->onAppendPage = [this](const QString &notePath) -> int {
+    Note note;
+    if (!NoteManager::loadNote(notePath, note))
+      return -1;
+    NotePage p;
+    p.paperColor = UIStyles::PageBackground;
+    p.backgroundType = note.pages.isEmpty() ? 1 : note.pages.last().backgroundType;
+    if (!note.pages.isEmpty() && note.pages.last().paperColor.isValid())
+      p.paperColor = note.pages.last().paperColor;
+    note.pages.append(p);
+    if (!NoteManager::saveNote(note, notePath))
+      return -1;
+    mirrorNoteIfNeeded(notePath);
+    return note.pages.size() - 1;
+  };
+  m_editorTabs->addTab(editor, QFileInfo(abs).fileName());
+  m_editorTabs->setCurrentWidget(editor);
+  addNoteTab(QFileInfo(abs).completeBaseName());
+  switchToStrukturChrome();
 }
 
 void MainWindow::flushPendingA4Save() {
@@ -19479,34 +20056,42 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
 
   const auto populateMenu = [this, persistent, doShareUser, doCreateLink,
                              doImportLink, explorerExtras](QMenu *menu) {
+    const QColor menuInk = BlopOverlay::textPrimary();
+    auto act = [this, menu, menuInk](const QString &glyph, const QString &text,
+                                   std::function<void()> fn) {
+      QAction *a = menu->addAction(
+          createModernIcon(glyph, menuInk), text);
+      QObject::connect(a, &QAction::triggered, this, [fn]() { fn(); });
+      return a;
+    };
     const QString pathEarly = m_fileModel->filePath(QModelIndex(persistent));
     const bool isDirEarly = m_fileModel->isDir(QModelIndex(persistent));
     if (explorerExtras && !isPathInLibraryTrash(pathEarly)) {
       const QString folder =
           isDirEarly ? pathEarly : QFileInfo(pathEarly).absolutePath();
-      menu->addAction(QStringLiteral("Neue Notiz hier"),
-                      [this, folder]() {
+      act(QStringLiteral("plus"), QStringLiteral("Neue Notiz hier"),
+          [this, folder]() {
                         navigateLibraryToPath(folder);
                         onNewPage();
                       });
-      menu->addAction(QStringLiteral("Neuer Ordner hier"),
-                      [this, folder]() {
+      act(QStringLiteral("folder"), QStringLiteral("Neuer Ordner hier"),
+          [this, folder]() {
                         navigateLibraryToPath(folder);
                         onCreateFolder();
                       });
       menu->addSeparator();
     }
 
-    menu->addAction(QStringLiteral("Öffnen"), [this, persistent]() {
+    act(QStringLiteral("open"), QStringLiteral("Öffnen"), [this, persistent]() {
       if (!persistent.isValid()) return;
       onFileDoubleClicked(QModelIndex(persistent));
     });
-    menu->addAction(QStringLiteral("Umbenennen"), [this, persistent]() {
+    act(QStringLiteral("pencil"), QStringLiteral("Umbenennen"), [this, persistent]() {
       if (!persistent.isValid()) return;
       startRename(QModelIndex(persistent));
     });
     if (!isPathInLibraryTrash(pathEarly)) {
-      menu->addAction(QStringLiteral("Duplizieren"), [this, pathEarly]() {
+      act(QStringLiteral("copy"), QStringLiteral("Duplizieren"), [this, pathEarly]() {
         duplicateLibraryItem(pathEarly);
       });
     }
@@ -19519,7 +20104,8 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
 
     if (inTrash) {
       menu->addSeparator();
-      menu->addAction(
+      act(
+          QStringLiteral("undo"),
           n > 1 ? QStringLiteral("Wiederherstellen (%1)").arg(n)
                 : QStringLiteral("Wiederherstellen"),
           [this, targets]() {
@@ -19533,10 +20119,11 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
               m_fileListView->viewport()->update();
             }
           });
-      menu->addAction(QStringLiteral("Papierkorb leeren\u2026"), this,
-                      &MainWindow::emptyLibraryTrash);
+      act(QStringLiteral("trash"), QStringLiteral("Papierkorb leeren\u2026"),
+          [this]() { emptyLibraryTrash(); });
       menu->addSeparator();
-      menu->addAction(
+      act(
+          QStringLiteral("trash"),
           n > 1 ? QStringLiteral("Endgültig löschen (%1)").arg(n)
                 : QStringLiteral("Endgültig löschen"),
           [this, targets]() {
@@ -19587,7 +20174,8 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
         return out.isEmpty() ? QStringList{path} : out;
       }();
       const int nn = noteTargets.size();
-      menu->addAction(
+      act(
+          QStringLiteral("star"),
           nn > 1
               ? (fav ? QStringLiteral("Aus Favoriten entfernen (%1)").arg(nn)
                      : QStringLiteral("Zu Favoriten (%1)").arg(nn))
@@ -19626,17 +20214,19 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
       addColor(LibraryOrgStore::ColorLabel::Violet);
       addColor(LibraryOrgStore::ColorLabel::Slate);
 
-      menu->addAction(
+      act(
+          QStringLiteral("tag"),
           nn > 1 ? QStringLiteral("Tags zuweisen\u2026 (%1)").arg(nn)
                  : QStringLiteral("Tags zuweisen\u2026"),
           [this, noteTargets]() { assignTagsForNotePaths(noteTargets); });
     }
 
     menu->addSeparator();
-    menu->addAction(QStringLiteral("Mit Username teilen\u2026"), doShareUser);
-    menu->addAction(QStringLiteral("Share-Link erstellen\u2026"), doCreateLink);
-    menu->addAction(QStringLiteral("Datei aus Link importieren\u2026"), doImportLink);
-    menu->addAction(
+    act(QStringLiteral("share"), QStringLiteral("Mit Username teilen\u2026"), doShareUser);
+    act(QStringLiteral("link"), QStringLiteral("Share-Link erstellen\u2026"), doCreateLink);
+    act(QStringLiteral("import"), QStringLiteral("Datei aus Link importieren\u2026"), doImportLink);
+    act(
+        QStringLiteral("trash"),
         n > 1 ? QStringLiteral("In Papierkorb (%1)").arg(n)
               : QStringLiteral("Löschen"),
         [this, targets]() {
@@ -19687,19 +20277,19 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
                 [this, persistent]() {
                   if (!persistent.isValid()) return;
                   onFileDoubleClicked(QModelIndex(persistent));
-                }, false, false});
+                }, false, false, false, QStringLiteral("open")});
   items.append({QStringLiteral("Umbenennen"), QIcon(),
                 [this, persistent]() {
                   if (!persistent.isValid()) return;
                   startRename(QModelIndex(persistent));
-                }, false, false});
+                }, false, false, false, QStringLiteral("pencil")});
   if (!isPathInLibraryTrash(m_fileModel->filePath(QModelIndex(persistent)))) {
     items.append({QStringLiteral("Duplizieren"), QIcon(),
                   [this, persistent]() {
                     if (!persistent.isValid()) return;
                     duplicateLibraryItem(
                         m_fileModel->filePath(QModelIndex(persistent)));
-                  }, false, false});
+                  }, false, false, false, QStringLiteral("copy")});
   }
   {
     const QString path = m_fileModel->filePath(QModelIndex(persistent));
@@ -19723,9 +20313,10 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
                m_fileListView->viewport()->update();
              }
            },
-           false, false});
+           false, false, false, QStringLiteral("undo")});
       items.append({QStringLiteral("Papierkorb leeren\u2026"), QIcon(),
-                    [this]() { emptyLibraryTrash(); }, false, false});
+                    [this]() { emptyLibraryTrash(); },
+                    false, false, false, QStringLiteral("trash")});
       items.append({QString(), QIcon(), {}, false, true});
       items.append(
           {n > 1 ? QStringLiteral("Endgültig löschen (%1)").arg(n)
@@ -19757,7 +20348,7 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
              applyLibraryFilters();
              updateLibraryHeader();
            },
-           true, false});
+           true, false, false, QStringLiteral("trash")});
       BlopInWindowMenu::show(this, globalPos, items);
       return;
     }
@@ -19785,19 +20376,19 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
                m_fileListView->viewport()->update();
              applyLibraryFilters();
            },
-           false, false});
+           false, false, false, QStringLiteral("star")});
       items.append(
           {nn > 1 ? QStringLiteral("Tags zuweisen\u2026 (%1)").arg(nn)
                   : QStringLiteral("Tags zuweisen\u2026"),
            QIcon(),
            [this, noteTargets]() { assignTagsForNotePaths(noteTargets); },
-           false, false});
+           false, false, false, QStringLiteral("tag")});
     }
   }
   items.append({QString(), QIcon(), {}, false, true});
-  items.append({QStringLiteral("Mit Username teilen\u2026"), QIcon(), doShareUser, false, false});
-  items.append({QStringLiteral("Share-Link erstellen\u2026"), QIcon(), doCreateLink, false, false});
-  items.append({QStringLiteral("Datei aus Link importieren\u2026"), QIcon(), doImportLink, false, false});
+  items.append({QStringLiteral("Mit Username teilen\u2026"), QIcon(), doShareUser, false, false, false, QStringLiteral("share")});
+  items.append({QStringLiteral("Share-Link erstellen\u2026"), QIcon(), doCreateLink, false, false, false, QStringLiteral("link")});
+  items.append({QStringLiteral("Datei aus Link importieren\u2026"), QIcon(), doImportLink, false, false, false, QStringLiteral("import")});
   items.append({QString(), QIcon(), {}, false, true});
   {
     const QString path = m_fileModel->filePath(QModelIndex(persistent));
@@ -19833,7 +20424,7 @@ void MainWindow::showContextMenu(const QPoint &globalPos,
            applyLibraryFilters();
            updateLibraryHeader();
          },
-         true, false});
+         true, false, false, QStringLiteral("trash")});
   }
   BlopInWindowMenu::show(this, globalPos, items);
 #else
@@ -21151,6 +21742,7 @@ void MainWindow::refreshNoteChromeStyle() {
 
 void MainWindow::showNoteChromeEdgeMenu(const QPoint &globalPos) {
   QMenu menu(this);
+  menu.setStyleSheet(blopWebMenuStyleSheet());
   auto addEdge = [&](const QString &label, NoteChromeEdge edge) {
     QAction *a = menu.addAction(label);
     a->setCheckable(true);
@@ -21340,9 +21932,18 @@ void MainWindow::positionNoteChrome() {
     if (m_zoomHud->width() < 40 || m_zoomHud->height() < 20)
       m_zoomHud->resize(qMax(m_zoomHud->sizeHint().width(), 200),
                         UiScale::dp(34));
-    int zx = qMax(16, W - m_zoomHud->width() - 16);
+    // Position: "ui/zoom_hud_side" (default links — rechts sitzen die
+    // Werkzeug-Leisten/Rad, links bleibt die Pille mit dem Stift erreichbar).
+    const bool hudLeft =
+        QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+            .value(QStringLiteral("ui/zoom_hud_side"),
+                   QStringLiteral("left"))
+            .toString() != QLatin1String("right");
+    int zx = hudLeft
+                 ? 16 + noteChromeClearanceLeft()
+                 : qMax(16, W - m_zoomHud->width() - 16);
     int zy = qMax(16, H - m_zoomHud->height() - 16);
-    if (noteToolbarsActive()) {
+    if (!hudLeft && noteToolbarsActive()) {
       const QRect tb = m_noteToolbars->activeRect();
       // Radiant: keep ~16px gap left of the fan (bottom: 16).
       if (tb.isValid() && m_noteToolbars->style() == NoteToolbarStyle::Radiant) {
@@ -22107,7 +22708,6 @@ void MainWindow::applyNoteChromeTheme() {
   applyLibraryNoteFrame(true);
   positionNoteChrome();
   styleStrukturBackPill();
-  refreshEditorThemeToggle();
 #endif
   styleNoteHeaderChrome();
   refreshTopNavChrome();
@@ -22138,34 +22738,6 @@ void MainWindow::styleStrukturBackPill() {
                      "QPushButton#StrukturBackPill:hover { background: %4; }"
                      "QPushButton#StrukturBackPill:pressed { background: %5; }")
           .arg(bg, fg, border, hover, pressed));
-}
-
-void MainWindow::refreshEditorThemeToggle() {
-  if (!m_btnEditorThemeToggle)
-    return;
-  const bool onDashboard =
-      m_shellStack && m_shellStack->currentIndex() == 0;
-  const bool inEditor =
-      m_rightStack && m_rightStack->currentWidget() == m_editorContainer &&
-      !onDashboard;
-  const bool notesMode =
-      m_modeSelector && m_modeSelector->currentIndex() == 0;
-  const bool hasOpen =
-      m_editorTabs && m_editorTabs->count() > 0 &&
-      m_documentTabBar && m_documentTabBar->noteChromeMode();
-  const bool show =
-      notesMode && inEditor && hasOpen && !m_authNavigationLocked;
-  m_btnEditorThemeToggle->setVisible(show);
-  if (!show)
-    return;
-  const QColor ink = NoteChrome::textSecondary();
-  m_btnEditorThemeToggle->setIcon(
-      createModernIcon(QStringLiteral("palette"), ink));
-  m_btnEditorThemeToggle->setToolTip(
-      NoteChrome::isDark() ? QStringLiteral("Hell")
-                           : QStringLiteral("Dunkel"));
-  m_btnEditorThemeToggle->setStyleSheet(
-      BlopStyle::quietIconButtonQss(BlopStyle::radiusMdDp()));
 }
 
 void MainWindow::refreshTopNavChrome() {
@@ -22770,18 +23342,20 @@ void MainWindow::showNoteBookmarksMenu() {
     for (int idx : bms) {
       const QString title = view->pageTitle(idx);
       const bool here = (idx == view->currentPageIndex());
-      items.push_back(
-          {QStringLiteral("%1%2 — %3")
-               .arg(here ? QStringLiteral("★ ") : QString())
-               .arg(idx + 1)
-               .arg(title.isEmpty() ? QStringLiteral("Seite") : title),
-           QIcon(),
-           [this, idx]() {
-             if (auto *v = currentNoteView()) {
-               v->scrollToPage(idx, true);
-               updateNoteBottomChrome();
-             }
-           }});
+      BlopInWindowMenu::Item it;
+      it.label = QStringLiteral("%1 — %2")
+                     .arg(idx + 1)
+                     .arg(title.isEmpty() ? QStringLiteral("Seite") : title);
+      it.glyph = QStringLiteral("bookmark");
+      it.checkable = true;
+      it.checked = here;
+      it.handler = [this, idx]() {
+        if (auto *v = currentNoteView()) {
+          v->scrollToPage(idx, true);
+          updateNoteBottomChrome();
+        }
+      };
+      items.push_back(it);
     }
     BlopInWindowMenu::Item sepBm;
     sepBm.separator = true;
@@ -22804,24 +23378,29 @@ void MainWindow::showNoteBookmarksMenu() {
              next = bms.first(); // wrap
            v->scrollToPage(next, true);
            updateNoteBottomChrome();
-         }});
+         },
+         false, false, false, QStringLiteral("bookmarks")});
   }
   BlopInWindowMenu::Item sep;
   sep.separator = true;
   items.push_back(sep);
   const int cur = view->currentPageIndex();
-  items.push_back({view->isPageBookmarked(cur)
-                       ? QStringLiteral("Lesezeichen hier entfernen")
-                       : QStringLiteral("Aktuelle Seite markieren"),
-                   QIcon(),
-                   [this, cur]() {
-                     if (auto *v = currentNoteView()) {
-                       v->togglePageBookmark(cur);
-                       if (m_pageThumbnailSidebar)
-                         m_pageThumbnailSidebar->rebuild();
-                       updateNoteBottomChrome();
-                     }
-                   }});
+  BlopInWindowMenu::Item bmHere;
+  bmHere.label = view->isPageBookmarked(cur)
+                     ? QStringLiteral("Lesezeichen hier entfernen")
+                     : QStringLiteral("Aktuelle Seite markieren");
+  bmHere.glyph = QStringLiteral("bookmark");
+  bmHere.checkable = true;
+  bmHere.checked = view->isPageBookmarked(cur);
+  bmHere.handler = [this, cur]() {
+    if (auto *v = currentNoteView()) {
+      v->togglePageBookmark(cur);
+      if (m_pageThumbnailSidebar)
+        m_pageThumbnailSidebar->rebuild();
+      updateNoteBottomChrome();
+    }
+  };
+  items.push_back(bmHere);
   // Rename current page for clearer bookmark labels.
   items.push_back(
       {QStringLiteral("Seite umbenennen…"), QIcon(),
@@ -22842,12 +23421,13 @@ void MainWindow::showNoteBookmarksMenu() {
              m_pageThumbnailSidebar->rebuild();
            updateNoteBottomChrome();
          }
-       }});
+       },
+       false, false, false, QStringLiteral("pencil")});
   QPoint anchor(UiScale::dp(60), UiScale::dp(80));
   if (m_noteLeftRail)
     anchor = m_noteLeftRail->mapToGlobal(
         QPoint(m_noteLeftRail->width(), UiScale::dp(80)));
-  BlopInWindowMenu::show(this, anchor, items);
+  BlopInWindowMenu::show(this, anchor, items, BlopOverlay::Context::Editor);
 }
 
 void MainWindow::showNoteHistoryMenu() {
@@ -22863,7 +23443,7 @@ void MainWindow::showNoteHistoryMenu() {
            v->undo();
          updateNoteBottomChrome();
        },
-       false, false});
+       false, false, false, QStringLiteral("undo")});
   items.push_back(
       {QStringLiteral("Wiederholen (%1)").arg(view->redoDepth()),
        QIcon(),
@@ -22872,7 +23452,7 @@ void MainWindow::showNoteHistoryMenu() {
            v->redo();
          updateNoteBottomChrome();
        },
-       false, false});
+       false, false, false, QStringLiteral("redo")});
   BlopInWindowMenu::Item sep;
   sep.separator = true;
   items.push_back(sep);
@@ -22888,13 +23468,14 @@ void MainWindow::showNoteHistoryMenu() {
              v->scrollToPage(i, true);
              updateNoteBottomChrome();
            }
-         }});
+         },
+         false, false, false, QStringLiteral("pages")});
   }
   QPoint anchor(UiScale::dp(60), UiScale::dp(120));
   if (m_noteLeftRail)
     anchor = m_noteLeftRail->mapToGlobal(
         QPoint(m_noteLeftRail->width(), UiScale::dp(120)));
-  BlopInWindowMenu::show(this, anchor, items);
+  BlopInWindowMenu::show(this, anchor, items, BlopOverlay::Context::Editor);
 }
 
 void MainWindow::showNoteExportMenu(QWidget *anchor) {
@@ -22938,7 +23519,8 @@ void MainWindow::showNoteExportMenu(QWidget *anchor) {
                          : QStringLiteral("Fehler"),
                       ok ? QStringLiteral("PDF gespeichert:\n%1").arg(path)
                          : QStringLiteral("PDF-Export fehlgeschlagen."));
-                }});
+                },
+                false, false, false, QStringLiteral("file_output")});
   items.append({QStringLiteral("Als Bild exportieren"), QIcon(),
                 [this, cv]() {
                   if (!cv)
@@ -22958,8 +23540,10 @@ void MainWindow::showNoteExportMenu(QWidget *anchor) {
                          : QStringLiteral("Fehler"),
                       ok ? QStringLiteral("Bild gespeichert:\n%1").arg(path)
                          : QStringLiteral("Bild-Export fehlgeschlagen."));
-                }});
-  BlopInWindowMenu::show(this, globalPos, items);
+                },
+                false, false, false, QStringLiteral("image")});
+  BlopInWindowMenu::show(this, globalPos, items,
+                         BlopOverlay::Context::Editor);
 }
 
 void MainWindow::switchToSelectTool() { onToolSelect(); }
@@ -23566,3 +24150,1803 @@ void MainWindow::resetOAuthTimer() {
     qWarning() << "MainWindow: resetOAuthTimer called but no MainWindow instance found";
 }
 #endif
+
+// ============================================================================
+// BLOP_UI_OVERLAYS — dev gallery: oeffnet jedes Overlay/Dialog/Menue der
+// Desktop-App einmal, speichert <dir>\dark|light\NN_<name>.png + index.log.
+// ============================================================================
+void MainWindow::runOverlayGallery(const QString &root) {
+#ifdef Q_OS_ANDROID
+  Q_UNUSED(root);
+#else
+  // Hard-Watchdog: ein nativer modaler Dialog wuerde den Event-Loop
+  // einfrieren; nach dem Gesamtbudget hart beenden, damit kein Fenster
+  // stehen bleibt. Laueft unabhaengig vom Qt-Loop.
+  std::thread([] {
+    std::this_thread::sleep_for(std::chrono::minutes(8));
+    std::_Exit(0);
+  }).detach();
+
+  QDir().mkpath(root + QStringLiteral("/dark"));
+  QDir().mkpath(root + QStringLiteral("/light"));
+  // Split-Phase (s.u.): eigene Logdatei je Lauf, sonst ueberschreibt
+  // der zweite Prozess das Log des ersten.
+  const QString phaseOnly =
+      qEnvironmentVariable("BLOP_UI_OVERLAYS_PHASE").toLower();
+  QFile lf(QDir(root).filePath(
+      phaseOnly.isEmpty()
+          ? QStringLiteral("index.log")
+          : QStringLiteral("index_%1.log").arg(phaseOnly)));
+  if (!lf.open(QIODevice::WriteOnly | QIODevice::Text)) {
+    qWarning("BLOP_UI_OVERLAYS: cannot write %s",
+             qUtf8Printable(lf.fileName()));
+    QTimer::singleShot(0, qApp, &QCoreApplication::quit);
+    return;
+  }
+  QTextStream ts(&lf);
+  ts.setEncoding(QStringConverter::Utf8);
+  auto lg = [&ts](const QString &m) { ts << m << QLatin1Char('\n'); ts.flush(); };
+
+  auto wait = [](int ms) {
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    loop.exec();
+  };
+  auto defer = [this](std::function<void()> fn) {
+    QTimer::singleShot(0, this, std::move(fn));
+  };
+
+  int counter = 0;
+  QString phase;
+  auto savePng = [&](const QPixmap &pm, const QString &name) {
+    pm.save(QDir(root).filePath(
+        QStringLiteral("%1/%2_%3.png")
+            .arg(phase)
+            .arg(counter, 2, 10, QLatin1Char('0'))
+            .arg(name)));
+  };
+  // Fenster + sichtbare Popup-Top-Level in ein Bild; modale Top-Level-
+  // Dialoge (Onboarding) greifen wir direkt.
+  auto shot = [&](const QString &name) {
+    wait(160);
+    if (QWidget *m = qApp->activeModalWidget()) {
+      if (m->isWindow() && m->isVisible()) {
+        savePng(m->grab(), name);
+        return;
+      }
+    }
+    QPixmap pm = grab();
+    QPainter p(&pm);
+    for (QWidget *w : QApplication::topLevelWidgets()) {
+      if (w == this || !w->isVisible())
+        continue;
+      const Qt::WindowFlags f = w->windowFlags();
+      if (!(f & Qt::Popup) && !(f & Qt::Tool) && !(f & Qt::ToolTip))
+        continue;
+      p.drawPixmap(mapFromGlobal(w->mapToGlobal(QPoint(0, 0))), w->grab());
+    }
+    p.end();
+    savePng(pm, name);
+  };
+  // Frisst DeferredDelete-Events: geschlossene Overlays duerfen in den
+  // verschachtelten Eventloops der Galerie NICHT abgerissen werden.
+  // Ihr Abriss (~BlopModal -> Kind-Destruktoren) crasht dort in
+  // Qt-intern kaputter Reihenfolge (z. B. ~QAbstractItemView vs. ein
+  // bereits geloeschtes Model/SelModel, repoduzierbar an
+  // dash_cal_max / dlg_prompt_choice). Sie bleiben stattdessen
+  // versteckt bestehen — der Hook-Prozess endet ohnehin.
+  struct DeferredDeleteBlocker final : QObject {
+    bool eventFilter(QObject *o, QEvent *e) override {
+      if (e->type() == QEvent::DeferredDelete)
+        return true;
+      return QObject::eventFilter(o, e);
+    }
+  };
+  auto *delBlocker = new DeferredDeleteBlocker;
+  delBlocker->setParent(this);
+  auto blockDeletes = [this, delBlocker]() {
+    for (QWidget *w : findChildren<QWidget *>())
+      w->installEventFilter(delBlocker);
+    for (QWidget *w : QApplication::topLevelWidgets())
+      w->installEventFilter(delBlocker);
+  };
+  auto closePopups = [&]() {
+    blockDeletes();
+    if (QDialog *d = qobject_cast<QDialog *>(qApp->activeModalWidget()))
+      d->reject();
+    for (QWidget *w : QApplication::topLevelWidgets()) {
+      if (w == this || !w->isVisible())
+        continue;
+      const Qt::WindowFlags f = w->windowFlags();
+      if ((f & Qt::Popup) || (f & Qt::Tool) || (f & Qt::ToolTip) ||
+          w->inherits("QDialog"))
+        w->hide();
+    }
+    // In-window Menues (BlopInWindowMenu = QFrame-Kind des Fensters).
+    for (QWidget *b :
+         findChildren<QWidget *>(QStringLiteral("BlopInWindowMenuBackdrop")))
+      b->close();
+    // Lasso-/Transform-/Crop-Session auf der Test-Notiz beenden, sonst
+    // zeigt NoteSelectionMenu/TransformOverlay sich nach dem hide() wieder.
+    if (MultiPageNoteView *v = currentNoteView()) {
+      v->cancelCrop();
+      v->applyTransform();
+      if (v->scene())
+        v->scene()->clearSelection();
+    }
+    // Klassenweise in-window Popups, die ohne Popup-Flag leben.
+    for (QWidget *w : findChildren<QWidget *>()) {
+      const QLatin1String cn(w->metaObject()->className());
+      if (w->isVisible() &&
+          (cn == QLatin1String("NoteSelectionMenu") ||
+           cn == QLatin1String("GraphQuickActionPopup") ||
+           cn == QLatin1String("DoneTodosOverlay") ||
+           cn == QLatin1String("ToolPickerOverlay") ||
+           cn == QLatin1String("AllPagesOverlay") ||
+           cn == QLatin1String("BloomMenu") ||
+           cn == QLatin1String("PenStudioPopover") ||
+           cn == QLatin1String("NoteSettingsPopup") ||
+           cn == QLatin1String("NoteToolMenuPopup") ||
+           cn == QLatin1String("ToolPropertiesPanel") ||
+           cn == QLatin1String("CropMenu")))
+        w->hide();
+    }
+    for (BlopModal *m : findChildren<BlopModal *>())
+      m->dismiss();
+    // dismiss() ist animiert (~140ms Fade) und emittted() treibt
+    // execBlocking — erst abwarten, dann nur echte Reste verstecken.
+    wait(320);
+    for (BlopModal *m : findChildren<BlopModal *>())
+      if (m->isVisible())
+        m->hide();
+    wait(60);
+  };
+  auto findBtn = [](QWidget *host, const QString &text) -> QPushButton * {
+    for (QPushButton *b : host->findChildren<QPushButton *>())
+      if (b->text() == text)
+        return b;
+    return nullptr;
+  };
+  auto postCtx = [](QWidget *w, const QPoint &pos) {
+    auto *ev = new QContextMenuEvent(QContextMenuEvent::Mouse, pos,
+                                     w->mapToGlobal(pos));
+    QCoreApplication::postEvent(w, ev);
+  };
+  auto centerGlobal = [this]() {
+    return mapToGlobal(rect().center());
+  };
+  auto sendToView = [](MultiPageNoteView *v, QEvent::Type t,
+                       const QPoint &pos) {
+    const bool rel = t == QEvent::MouseButtonRelease;
+    QMouseEvent e(t, QPointF(pos),
+                  QPointF(v->viewport()->mapToGlobal(pos)),
+                  t == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                  rel ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+    if (t == QEvent::MouseButtonPress)
+      v->mousePressEvent(&e);
+    else if (t == QEvent::MouseMove)
+      v->mouseMoveEvent(&e);
+    else
+      v->mouseReleaseEvent(&e);
+  };
+  auto drawStroke = [&](MultiPageNoteView *v) {
+    noteActivateTool(ToolMode::Pen);
+    const QPointF c = v->mapToScene(v->viewport()->rect().center());
+    QVector<QPointF> pts;
+    for (int i = 0; i <= 10; ++i)
+      pts.append(c + QPointF(-80.0 + i * 16.0, 16.0 * std::sin(i * 0.9)));
+    sendToView(v, QEvent::MouseButtonPress, v->mapFromScene(pts.first()));
+    for (int i = 1; i < pts.size(); ++i)
+      sendToView(v, QEvent::MouseMove, v->mapFromScene(pts[i]));
+    sendToView(v, QEvent::MouseButtonRelease, v->mapFromScene(pts.last()));
+    wait(80);
+    return c;
+  };
+  auto lassoSelect = [&](MultiPageNoteView *v, const QPointF &c) {
+    // Echtes Werkzeug ueber den ToolManager aktivieren — setToolMode()
+    // setzt nur den Cursor-Modus, die Events laufen ueber
+    // ToolEngine::activeTool(). Default-lassoMode ist Rectangle, daher
+    // eine schlichte Diagonale statt eines Freihand-Loops.
+    noteActivateTool(ToolMode::Lasso);
+    QVector<QPointF> pts;
+    pts << c + QPointF(-140, -90) << c + QPointF(-60, -30)
+        << c + QPointF(60, 30) << c + QPointF(140, 90);
+    sendToView(v, QEvent::MouseButtonPress, v->mapFromScene(pts.first()));
+    for (int i = 1; i < pts.size(); ++i)
+      sendToView(v, QEvent::MouseMove, v->mapFromScene(pts[i]));
+    wait(120);
+    sendToView(v, QEvent::MouseButtonRelease, v->mapFromScene(pts.last()));
+    wait(200);
+    noteActivateTool(ToolMode::Pen);
+  };
+
+  struct Entry {
+    QString name, cls, how;
+    std::function<bool(QString *)> open;
+    std::function<void()> close;
+    QString nr;
+    /// Steuert Shot/Close/Log komplett selbst ueber interne Timer
+    /// (mehrseitige exec-Dialoge). `waitMs` deckelt die Wartezeit.
+    bool selfManaged = false;
+    int waitMs = 1100;
+  };
+
+  // WICHTIG: Shot/Close laufen ueber Timer — ein QMenu::exec/execBlocking
+  // innerhalb des Openers startet einen tieferen Nested-Loop, aus dem ein
+  // wartendes QEventLoop nicht aufwacht. Timer feuern trotzdem im exec-Loop.
+  // BLOP_UI_OVERLAYS_ONLY=name1,name2 — nur diese Eintraege (Dev-Iteration).
+  const QStringList onlyNames =
+      qEnvironmentVariable("BLOP_UI_OVERLAYS_ONLY")
+          .split(QLatin1Char(','), Qt::SkipEmptyParts);
+  auto runEntries = [&](const QVector<Entry> &list) {
+    for (const Entry &e : list) {
+      ++counter;
+      const int num = counter;
+      if (!onlyNames.isEmpty() && !onlyNames.contains(e.name))
+        continue;
+      QString err;
+      bool ok = false;
+      if (e.open)
+        ok = e.open(&err);
+      else
+        err = e.nr;
+      lg(QStringLiteral("%1 %2 %3 — begin").arg(phase).arg(num).arg(e.name));
+      if (ok && e.selfManaged) {
+        blockDeletes();
+        wait(e.waitMs);
+        blockDeletes();
+        wait(60);
+      } else if (ok) {
+        // Widgets koennen beim Oeffnen schon deleteLater()s auf interne
+        // Teile queued haben (z. B. baut QCalendarWidget Views neu) —
+        // lieber sofort flushen, solange der Baum komplett ist.
+        QCoreApplication::sendPostedEvents(nullptr,
+                                           QEvent::DeferredDelete);
+        QTimer::singleShot(500, this, [&, num, e]() {
+          shot(e.name);
+          lg(QStringLiteral("%1 %2 %3 [%4] via %5 — OK")
+                 .arg(phase)
+                 .arg(num, 2, 10, QLatin1Char('0'))
+                 .arg(e.name, e.cls, e.how));
+        });
+        QTimer::singleShot(750, this, [&, e]() {
+          blockDeletes();
+          if (e.close)
+            e.close();
+          else
+            closePopups();
+        });
+        wait(1250);
+        // Reste melden — ein nicht geschlossenes Overlay darf nicht in
+        // den naechsten Shot laufen.
+        QStringList rest;
+        for (QWidget *w : findChildren<QWidget *>()) {
+          const QLatin1String cn(w->metaObject()->className());
+          if (w->isVisible() &&
+              (cn.endsWith(QLatin1String("Overlay")) ||
+               cn.endsWith(QLatin1String("Popup")) ||
+               cn.endsWith(QLatin1String("Popover")) ||
+               cn.endsWith(QLatin1String("Menu")) ||
+               cn == QLatin1String("BlopModal")))
+            rest.append(QString::fromLatin1(cn));
+        }
+        for (QWidget *w : QApplication::topLevelWidgets()) {
+          if (w != this && w->isVisible() &&
+              (w->windowFlags() & Qt::Popup))
+            rest.append(QString::fromLatin1(
+                w->metaObject()->className()) + QStringLiteral("(top)"));
+        }
+        if (!rest.isEmpty()) {
+          lg(QStringLiteral("%1 %2 %3 — leftover visible: %4")
+                 .arg(phase)
+                 .arg(num)
+                 .arg(e.name, rest.join(QLatin1String(", "))));
+          // Zweiter Sweep: manche Overlays zeigen sich versetzt wieder
+          // (gebatches selectionChanged) — Reste duerfen nicht in den
+          // naechsten Shot laufen.
+          closePopups();
+        }
+      } else {
+        const bool skipped = err.startsWith(QLatin1String("SKIPPED"));
+        lg(QStringLiteral("%1 %2 %3 [%4] via %5 — %6")
+               .arg(phase)
+               .arg(num, 2, 10, QLatin1Char('0'))
+               .arg(e.name, e.cls, e.how)
+               .arg(skipped ? err
+                            : QStringLiteral("NOT REACHABLE (%1)").arg(err)));
+        wait(60);
+      }
+    }
+  };
+
+  // ------------------------------------------------------------------
+  // Dashboard / Shell
+  // ------------------------------------------------------------------
+  QVector<Entry> shellEntries;
+  shellEntries.append(
+      {"dash_overflow", "BlopInWindowMenu", "DashboardPage::showOverflowMenu",
+       [this](QString *err) {
+         if (!m_dashboardPage) {
+           *err = QStringLiteral("no dashboard page");
+           return false;
+         }
+         m_dashboardPage->debugShowOverflowMenu();
+         return true;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"dash_blocks", "BlopInWindowMenu", "DashboardPage::showBlocksMenu",
+       [this](QString *err) {
+         if (!m_dashboardPage) {
+           *err = QStringLiteral("no dashboard page");
+           return false;
+         }
+         m_dashboardPage->debugShowBlocksMenu();
+         return true;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"dash_hero_library", "BlopInWindowMenu", "DashDeskHero::showLibraryMenu",
+       [this](QString *err) {
+         auto *h = m_dashboardPage
+                       ? m_dashboardPage->findChild<DashDeskHero *>()
+                       : nullptr;
+         if (!h) {
+           *err = QStringLiteral("no DashDeskHero");
+           return false;
+         }
+         h->debugShowLibraryMenu();
+         return true;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"dash_hero_secondary", "BlopInWindowMenu",
+       "DashDeskHero::showSecondaryMenu",
+       [this](QString *err) {
+         auto *h = m_dashboardPage
+                       ? m_dashboardPage->findChild<DashDeskHero *>()
+                       : nullptr;
+         if (!h) {
+           *err = QStringLiteral("no DashDeskHero");
+           return false;
+         }
+         h->debugShowSecondaryMenu();
+         return true;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"dash_rail_menu", "BlopInWindowMenu", "DashRightRail::showRailMenu",
+       [this](QString *err) {
+         auto *r = m_dashboardPage
+                       ? m_dashboardPage->findChild<DashRightRail *>()
+                       : nullptr;
+         if (!r || !r->isVisible()) {
+           *err = QStringLiteral("right rail is phone-only (hidden on desktop)");
+           return false;
+         }
+         if (auto *b = r->findChild<QPushButton *>()) {
+           b->click();
+           return true;
+         }
+         *err = QStringLiteral("no rail button");
+         return false;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"dash_style_menu", "BlopInWindowMenu", "DashWidget::showStyleMenu",
+       [this](QString *err) {
+         if (!m_dashboardPage) {
+           *err = QStringLiteral("no dashboard page");
+           return false;
+         }
+         for (DashWidget *w : m_dashboardPage->findChildren<DashWidget *>()) {
+           if (w->isVisible()) {
+             w->debugShowStyleMenu();
+             return true;
+           }
+         }
+         *err = QStringLiteral("no visible dash card");
+         return false;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"dash_calview_menu", "QMenu", "DashWidget m_calViewBtn click",
+       [this, defer](QString *err) {
+         if (!m_dashboardPage) {
+           *err = QStringLiteral("no dashboard page");
+           return false;
+         }
+         for (DashWidget *w : m_dashboardPage->findChildren<DashWidget *>()) {
+           if (auto *b = w->findChild<QPushButton *>(
+                   QStringLiteral("CalView"))) {
+             if (b->isVisible()) {
+               defer([b]() { b->click(); });
+               return true;
+             }
+           }
+         }
+         *err = QStringLiteral("no calendar card / CalView button");
+         return false;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"dash_preset_menu", "QMenu", "DashFocusPreset button click",
+       [this, defer](QString *err) {
+         if (!m_dashboardPage) {
+           *err = QStringLiteral("no dashboard page");
+           return false;
+         }
+         for (DashWidget *w : m_dashboardPage->findChildren<DashWidget *>()) {
+           if (auto *b = w->findChild<QPushButton *>(
+                   QStringLiteral("DashFocusPreset"))) {
+             defer([b]() { b->click(); });
+             return true;
+           }
+         }
+         *err = QStringLiteral("no focus preset link");
+         return false;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"dash_greeting_menu", "BlopInWindowMenu",
+       "intro edit button (edit mode)",
+       [this, findBtn](QString *err) {
+         if (!m_dashboardPage) {
+           *err = QStringLiteral("no dashboard page");
+           return false;
+         }
+         m_dashboardPage->setEditMode(true);
+         for (QPushButton *b :
+              m_dashboardPage->findChildren<QPushButton *>()) {
+           if (b->isVisible() &&
+               (b->text().contains(QLatin1String("anpassen")) ||
+                b->text().contains(QLatin1String("Edit text")))) {
+             b->click();
+             return true;
+           }
+         }
+         *err = QStringLiteral("no greeting edit button");
+         return false;
+       },
+       [this, &closePopups]() {
+         closePopups();
+         if (m_dashboardPage)
+           m_dashboardPage->setEditMode(false);
+       },
+       {}});
+  shellEntries.append(
+      {"cal_mode_menu", "BlopInWindowMenu", "CalendarDayView::showModeMenu",
+       [this](QString *err) {
+         auto *dv = m_dashboardPage
+                        ? m_dashboardPage->findChild<CalendarDayView *>()
+                        : nullptr;
+         if (!dv) {
+           *err = QStringLiteral("no CalendarDayView on dashboard");
+           return false;
+         }
+         dv->debugShowModeMenu();
+         return true;
+       },
+       nullptr, {}});
+  shellEntries.append({"cal_event_menu", "BlopInWindowMenu",
+                       "CalendarDayView::showEventMenu", nullptr, nullptr,
+                       QStringLiteral("needs a calendar event on the shown "
+                                      "day — no user events must be touched")});
+  shellEntries.append(
+      {"dash_cal_max", "BlopModal", "DashboardPage::showCalendarMaximized",
+       [this](QString *err) {
+         if (!m_dashboardPage) {
+           *err = QStringLiteral("no dashboard page");
+           return false;
+         }
+         m_dashboardPage->showCalendarMaximized();
+         return true;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"done_todos", "DoneTodosOverlay", "DoneTodosOverlay::open(anchor)",
+       [this](QString *err) {
+         if (!m_dashboardPage) {
+           *err = QStringLiteral("no dashboard page");
+           return false;
+         }
+         QWidget *anchor = m_dashboardPage->findChild<QWidget *>(
+             QStringLiteral("DashDoneLink"));
+         if (!anchor) {
+           for (QWidget *w : m_dashboardPage->findChildren<QLabel *>())
+             if (w->objectName().contains(QLatin1String("Done"))) {
+               anchor = w;
+               break;
+             }
+         }
+         if (!anchor) {
+           *err = QStringLiteral("no DashDoneLink anchor");
+           return false;
+         }
+         DoneTodosOverlay::open(anchor);
+         return true;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"mode_menu", "QMenu", "MainWindow::openModeMenuAtButton",
+       [this, defer](QString *) {
+         defer([this]() { openModeMenuAtButton(); });
+         return true;
+       },
+       nullptr, {}});
+  shellEntries.append(
+      {"bookmark_overflow", "QMenu",
+       "MainWindow::openWebBookmarkOverflowMenuFromWidget",
+       [this, defer](QString *err) {
+         QWidget *anchor = m_libraryIconRail ? static_cast<QWidget *>(m_libraryIconRail)
+                                             : static_cast<QWidget *>(this);
+         defer([this, anchor]() {
+           openWebBookmarkOverflowMenuFromWidget(anchor);
+         });
+         (void)err;
+         return true;
+       },
+       nullptr, {}});
+
+  // ------------------------------------------------------------------
+  // Bibliothek
+  // ------------------------------------------------------------------
+  QVector<Entry> libraryEntries;
+  libraryEntries.append(
+      {"lib_sort_menu", "BlopInWindowMenu", "LibraryOrgBar sort button",
+       [this, defer](QString *err) {
+         if (!m_libraryOrgBar) {
+           *err = QStringLiteral("no org bar");
+           return false;
+         }
+         auto *b = m_libraryOrgBar->findChild<QPushButton *>(
+             QStringLiteral("libraryOrgSort"));
+         if (!b) {
+           *err = QStringLiteral("no sort button");
+           return false;
+         }
+         defer([b]() { b->click(); });
+         return true;
+       },
+       nullptr, {}});
+  libraryEntries.append(
+      {"lib_card_ctx", "BlopInWindowMenu",
+       "context event on library card",
+       [this, postCtx](QString *err) {
+         if (!m_fileListView) {
+           *err = QStringLiteral("no file list view");
+           return false;
+         }
+         const QModelIndex idx =
+             m_fileListView->indexAt(QPoint(80, 80));
+         QPoint pos(80, 80);
+         if (idx.isValid())
+           pos = m_fileListView->visualRect(idx).center();
+         postCtx(m_fileListView->viewport(), pos);
+         return true;
+       },
+       nullptr, {}});
+  libraryEntries.append(
+      {"lib_size_menu", "BlopInWindowMenu", "MainWindow::showLibrarySizeMenu",
+       [this](QString *err) {
+         if (!m_fileListView) {
+           *err = QStringLiteral("no file list view");
+           return false;
+         }
+         showLibrarySizeMenu(m_fileListView->viewport()->mapToGlobal(
+             QPoint(m_fileListView->viewport()->width() / 2, 60)));
+         return true;
+       },
+       nullptr, {}});
+  libraryEntries.append(
+      {"lib_detail_panel", "LibraryDetailPanel",
+       "setPath + setCollapsed(false)",
+       [this](QString *err) {
+         if (!m_libraryDetail) {
+           *err = QStringLiteral("no detail panel");
+           return false;
+         }
+         const QStringList recent = LibraryOrgStore::recentPaths(1);
+         if (!recent.isEmpty())
+           m_libraryDetail->setPath(recent.first());
+         else
+           m_libraryDetail->setPath(QStringLiteral("preview.note"));
+         m_libraryDetail->setCollapsed(false);
+         return true;
+       },
+       [this]() {
+         if (m_libraryDetail)
+           m_libraryDetail->setCollapsed(true);
+       },
+       {}});
+  libraryEntries.append(
+      {"lib_tags_ctx", "BlopInWindowMenu",
+       "context event on a tag item",
+       [this, postCtx](QString *err) {
+         if (!m_libraryTagsPanel) {
+           *err = QStringLiteral("no tags panel");
+           return false;
+         }
+         // Suche ein Tag-Item-Widget im Panel.
+         for (QWidget *w : m_libraryTagsPanel->findChildren<QWidget *>()) {
+           if (w->isVisible() && w->height() < 60 && w->width() > 40 &&
+               w->parentWidget() != m_libraryTagsPanel) {
+             postCtx(w, w->rect().center());
+             return true;
+           }
+         }
+         *err = QStringLiteral("no tag items (no user tags)");
+         return false;
+       },
+       nullptr, {}});
+
+  // ------------------------------------------------------------------
+  // Settings-Seiten (eingebetteter Shell-Dialog, jede Sektion)
+  // ------------------------------------------------------------------
+  QVector<Entry> settingsEntries;
+  {
+    openSettingsShell();
+    wait(500);
+    const QStringList titles =
+        m_settingsShellDlg ? m_settingsShellDlg->sectionTitles()
+                           : QStringList();
+    for (int i = 0; i < titles.size(); ++i) {
+      const QString slug =
+          QStringLiteral("settings_%1_%2")
+              .arg(i, 2, 10, QLatin1Char('0'))
+              .arg(QString(titles[i])
+                       .replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9]+")),
+                                QStringLiteral("_"))
+                       .toLower());
+      // Konto-/Anmelde-Sektion: User-Request — kein Auth-Pfad in der Gallery.
+      if (titles[i].contains(QLatin1String("konto"), Qt::CaseInsensitive) ||
+          titles[i].contains(QLatin1String("account"),
+                             Qt::CaseInsensitive) ||
+          titles[i].contains(QLatin1String("anmeld"), Qt::CaseInsensitive)) {
+        settingsEntries.append(
+            {slug, "SettingsDialog", "openSettingsShell + setSectionIndex",
+             nullptr, nullptr,
+             QStringLiteral("SKIPPED (user request: intro/login)")});
+        continue;
+      }
+      settingsEntries.append(
+          {slug, "SettingsDialog", "openSettingsShell + setSectionIndex",
+           [this, i](QString *) {
+             openSettingsShell();
+             if (m_settingsShellDlg)
+               m_settingsShellDlg->setSectionIndex(i);
+             return true;
+           },
+           nullptr, {}});
+    }
+    settingsEntries.append(
+        {"settings_profile_ctx", "BlopInWindowMenu",
+         "context event on profile list",
+         [this, postCtx](QString *err) {
+           openSettingsShell();
+           if (m_settingsShellDlg) {
+             const QStringList t = m_settingsShellDlg->sectionTitles();
+             for (int i = 0; i < t.size(); ++i) {
+               if (t[i].contains(QLatin1String("rofil"))) {
+                 m_settingsShellDlg->setSectionIndex(i);
+                 break;
+               }
+             }
+           }
+           if (m_settingsShellDlg) {
+             for (QListWidget *lw :
+                  m_settingsShellDlg->findChildren<QListWidget *>()) {
+               if (lw->isVisible() && lw->count() > 0) {
+                 postCtx(lw->viewport(), QPoint(40, 20));
+                 return true;
+               }
+             }
+           }
+           *err = QStringLiteral("no profile list widget");
+           return false;
+         },
+         nullptr, {}});
+  }
+
+  // ------------------------------------------------------------------
+  // Dialoge (modal, via execBlocking/exec — deferred aufrufen, waehrend
+  // des Nested-Loop greifen, ueber BlopModal/reject schliessen)
+  // ------------------------------------------------------------------
+  QVector<Entry> dialogEntries;
+  dialogEntries.append(
+      {"dlg_newnote", "NewNoteDialog",
+       "NewNoteDialog + BlopModal::execBlocking (Float, 520dp)",
+       [this, defer](QString *) {
+         defer([this]() {
+           NewNoteDialog dlg(this);
+           BlopModal::execBlocking(this, &dlg, BlopModal::Mode::Float,
+                                   UiScale::dp(520));
+         });
+         return true;
+       },
+       nullptr, {}});
+  dialogEntries.append(
+      {"dlg_help", "HelpDialog", "MainWindow::showHelp (execBlocking Card)",
+       [this, defer](QString *) {
+         defer([this]() { showHelp(); });
+         return true;
+       },
+       nullptr, {}});
+  dialogEntries.append(
+      {"dlg_profile_editor", "ProfileEditorDialog",
+       "ProfileEditorDialog + execBlocking",
+       [this, defer](QString *) {
+         defer([this]() {
+           UiProfile p;
+           ProfileEditorDialog editor(p, this);
+           BlopModal::execBlocking(this, &editor, BlopModal::Mode::Auto,
+                                   qMin(UiScale::dp(600), 699));
+         });
+         return true;
+       },
+       nullptr, {}});
+  // User-Request 2026-12-16: Intro/Login komplett ueberspringen —
+  // OnboardingWizard + jegliche Auth-/Account-Schritte werden nicht geoeffnet
+  // (kein Wizard, kein Sign-in, kein ui/onboardingDone-Write).
+  dialogEntries.append({"dlg_onboarding", "OnboardingWizard",
+                        "showOnboardingWizard", nullptr, nullptr,
+                        QStringLiteral("SKIPPED (user request: "
+                                       "intro/login)")});
+  dialogEntries.append(
+      {"dlg_confirm", "BlopDialogs", "BlopDialogs::confirm",
+       [this, defer](QString *) {
+         defer([this]() {
+           BlopDialogs::confirm(this, QStringLiteral("Eintrag löschen"),
+                                QStringLiteral("Soll der Eintrag wirklich "
+                                               "gelöscht werden?"),
+                                QStringLiteral("Löschen"),
+                                QStringLiteral("Abbrechen"));
+         });
+         return true;
+       },
+       nullptr, {}});
+  dialogEntries.append(
+      {"dlg_prompt_text", "BlopDialogs", "BlopDialogs::promptText",
+       [this, defer](QString *) {
+         defer([this]() {
+           BlopDialogs::promptText(this, QStringLiteral("Umbenennen"),
+                                   QStringLiteral("Neuer Name:"),
+                                   QStringLiteral("Beispiel"));
+         });
+         return true;
+       },
+       nullptr, {}});
+  dialogEntries.append(
+      {"dlg_prompt_choice", "BlopDialogs", "BlopDialogs::promptChoice",
+       [this, defer](QString *) {
+         defer([this]() {
+           BlopDialogs::promptChoice(this, QStringLiteral("Layout wählen"),
+                                     QStringLiteral("Ansicht:"),
+                                     {QStringLiteral("Kacheln"),
+                                      QStringLiteral("Liste"),
+                                      QStringLiteral("Kompakt")},
+                                     0);
+         });
+         return true;
+       },
+       nullptr, {}});
+  dialogEntries.append(
+      {"dlg_prompt_int", "BlopDialogs", "BlopDialogs::promptInt",
+       [this, defer](QString *) {
+         defer([this]() {
+           BlopDialogs::promptInt(this, QStringLiteral("Anzahl"),
+                                  QStringLiteral("Wert:"), 4, 1, 12, nullptr);
+         });
+         return true;
+       },
+       nullptr, {}});
+  dialogEntries.append(
+      {"dlg_notify", "BlopDialogs", "BlopDialogs::notify",
+       [this, defer](QString *) {
+         defer([this]() {
+           BlopDialogs::notify(this, QStringLiteral("Exportiert"),
+                               QStringLiteral("Die Datei wurde gespeichert."));
+         });
+         return true;
+       },
+       nullptr, {}});
+  {
+    auto sess = std::make_shared<BlopDialogs::ProgressSession>();
+    dialogEntries.append(
+        {"dlg_progress", "BlopDialogs", "BlopDialogs::presentProgress",
+         [this, sess](QString *) {
+           *sess = BlopDialogs::presentProgress(
+               this, QStringLiteral("Importiere PDF"),
+               QStringLiteral("Seiten werden übernommen …"));
+           if (sess->isOpen() && sess->bar)
+             sess->setValue(40);
+           return sess->isOpen();
+         },
+         [sess]() { sess->close(); },
+         {}});
+  }
+  dialogEntries.append(
+      {"dlg_event_editor", "CalendarEventEditor",
+       "CalendarEventEditor::promptNew",
+       [this, defer](QString *) {
+         defer([this]() {
+           CalendarEvent draft;
+           CalendarEventEditor::promptNew(
+               this, QDateTime::currentDateTime(), &draft);
+         });
+         return true;
+       },
+       nullptr, {}});
+
+  // ------------------------------------------------------------------
+  // Note-Editor — Eintraege laufen nach Oeffnen der Wegwerf-Notiz.
+  // ------------------------------------------------------------------
+  QVector<Entry> noteEntries;
+  auto needView = [this](QString *err) -> MultiPageNoteView * {
+    MultiPageNoteView *v = currentNoteView();
+    if (!v)
+      *err = QStringLiteral("no note view");
+    return v;
+  };
+  noteEntries.append(
+      {"overlay_options", "Seite & Notiz", "showPageSettingsTab(0)",
+       [this](QString *) {
+         showPageSettingsTab(0);
+         return true;
+       },
+       [this]() { setPageSettingsOverlayVisible(false); }, {}});
+  noteEntries.append(
+      {"overlay_tools", "Seite & Notiz", "showPageSettingsTab(1)",
+       [this](QString *) {
+         showPageSettingsTab(1);
+         return true;
+       },
+       [this]() { setPageSettingsOverlayVisible(false); }, {}});
+  noteEntries.append(
+      {"overlay_tags", "Seite & Notiz", "showPageSettingsTab(2)",
+       [this](QString *) {
+         showPageSettingsTab(2);
+         return true;
+       },
+       [this]() { setPageSettingsOverlayVisible(false); }, {}});
+  noteEntries.append(
+      {"pen_studio", "PenStudioPopover",
+       "NoteToolbarHost::penStudioRequested (realer Pfad, lazy-erzeugt)",
+       [this, &wait](QString *err) {
+         if (!m_noteToolbars) {
+           *err = QStringLiteral("no note toolbars");
+           return false;
+         }
+         // Der popover wird erst im penStudioRequested-Handler angelegt;
+         // ueber das Signal gehen wir den produktiven Weg (Anker unten).
+         emit m_noteToolbars->penStudioRequested();
+         wait(250);
+         if (!m_penStudio || !m_penStudio->isVisible()) {
+           *err = QStringLiteral("pen studio did not open");
+           return false;
+         }
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"shapes_catalog", "ShapesCatalogPopover",
+       "NoteFloatToolbar::showShapesPopover",
+       [this, centerGlobal](QString *err) {
+         auto *ft = m_editorCenterWidget
+                        ? m_editorCenterWidget->findChild<NoteFloatToolbar *>()
+                        : nullptr;
+         if (!ft) {
+           *err = QStringLiteral("no float toolbar");
+           return false;
+         }
+         ft->debugShowShapesPopover(centerGlobal());
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"measure_popover", "QFrame popup",
+       "NoteFloatToolbar::showMeasurePopover",
+       [this, centerGlobal](QString *err) {
+         auto *ft = m_editorCenterWidget
+                        ? m_editorCenterWidget->findChild<NoteFloatToolbar *>()
+                        : nullptr;
+         if (!ft) {
+           *err = QStringLiteral("no float toolbar");
+           return false;
+         }
+         ft->debugShowMeasurePopover(centerGlobal());
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"note_settings_pen", "NoteSettingsPopup",
+       "NoteSettingsPopup::openFor(Pen)",
+       [this, centerGlobal](QString *err) {
+         auto *pop = m_noteToolbars
+                         ? qobject_cast<NoteSettingsPopup *>(
+                               m_noteToolbars->settingsPopup())
+                         : nullptr;
+         if (!pop) {
+           *err = QStringLiteral("no settings popup");
+           return false;
+         }
+         pop->openFor(ToolMode::Pen, centerGlobal());
+         return true;
+       },
+       [this]() {
+         if (auto *pop = qobject_cast<NoteSettingsPopup *>(
+                 m_noteToolbars->settingsPopup()))
+           pop->closePopup();
+       },
+       {}});
+  noteEntries.append(
+      {"note_settings_eraser", "NoteSettingsPopup",
+       "NoteSettingsPopup::openFor(Eraser)",
+       [this, centerGlobal](QString *err) {
+         auto *pop = m_noteToolbars
+                         ? qobject_cast<NoteSettingsPopup *>(
+                               m_noteToolbars->settingsPopup())
+                         : nullptr;
+         if (!pop) {
+           *err = QStringLiteral("no settings popup");
+           return false;
+         }
+         pop->openFor(ToolMode::Eraser, centerGlobal());
+         return true;
+       },
+       [this]() {
+         if (auto *pop = qobject_cast<NoteSettingsPopup *>(
+                 m_noteToolbars->settingsPopup()))
+           pop->closePopup();
+       },
+       {}});
+  noteEntries.append(
+      {"tool_menu_popup", "NoteToolMenuPopup",
+       "NoteToolMenuPopup::openFor",
+       [this, centerGlobal](QString *err) {
+         auto *pop = m_noteToolbars
+                         ? qobject_cast<NoteToolMenuPopup *>(
+                               m_noteToolbars->toolMenuPopup())
+                         : nullptr;
+         if (!pop) {
+           *err = QStringLiteral("no tool menu popup");
+           return false;
+         }
+         pop->openFor(centerGlobal());
+         return true;
+       },
+       [this]() {
+         if (auto *pop = qobject_cast<NoteToolMenuPopup *>(
+                 m_noteToolbars->toolMenuPopup()))
+           pop->closePopup();
+       },
+       {}});
+  noteEntries.append(
+      {"tool_properties", "ToolPropertiesPanel",
+       "stroke+lasso selection, dann setToolPropertiesVisible(true)",
+       [this, drawStroke, lassoSelect](QString *err) {
+         auto *v = currentNoteView();
+         if (!v) {
+           *err = QStringLiteral("no note view");
+           return false;
+         }
+         if (!m_toolPropertiesPanel) {
+           *err = QStringLiteral("no properties panel");
+           return false;
+         }
+         // positionNoteChrome() versteckt das Panel ohne Szene-Selektion
+         // sofort wieder — erst einen Strich selektieren.
+         if (v->scene()->selectedItems().isEmpty()) {
+           const QPointF c = drawStroke(v);
+           lassoSelect(v, c);
+         }
+         if (v->scene()->selectedItems().isEmpty()) {
+           *err = QStringLiteral("no selection for properties panel");
+           return false;
+         }
+         // Das Lasso-Aktionsmenue soll nicht in den Shot ragen.
+        for (QWidget *w : v->findChildren<QWidget *>())
+          if (QLatin1String(w->metaObject()->className()) ==
+              QLatin1String("NoteSelectionMenu"))
+            w->hide();
+        setToolPropertiesVisible(true);
+         m_toolPropertiesPanel->setVisibleForTool(ToolMode::Pen);
+         return true;
+       },
+       [this]() { setToolPropertiesVisible(false); }, {}});
+  noteEntries.append(
+      {"all_pages", "AllPagesOverlay", "AllPagesOverlay::present",
+       [this, needView](QString *err) {
+         if (!m_allPagesOverlay) {
+           *err = QStringLiteral("no overlay");
+           return false;
+         }
+         if (!needView(err))
+           return false;
+         m_allPagesOverlay->setNoteView(currentNoteView());
+         m_allPagesOverlay->present();
+         return true;
+       },
+       [this]() {
+         if (m_allPagesOverlay)
+           m_allPagesOverlay->dismiss(); // schliesst auch den BlopModal
+       },
+       {}});
+  noteEntries.append(
+      {"lasso_menu", "NoteSelectionMenu",
+       "pen stroke + lasso loop on disposable note",
+       [this, drawStroke, lassoSelect](QString *err) {
+         auto *v = currentNoteView();
+         if (!v) {
+           *err = QStringLiteral("no note view");
+           return false;
+         }
+         const QPointF c = drawStroke(v);
+         lassoSelect(v, c);
+         for (QWidget *w : QApplication::topLevelWidgets())
+           if (w->isVisible() && (w->windowFlags() & Qt::Popup))
+             return true;
+         *err = QStringLiteral("no selection menu after lasso");
+         return false;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"transform_overlay", "TransformOverlay",
+       "MultiPageNoteView::startTransformSession",
+       [this, drawStroke, lassoSelect](QString *err) {
+         auto *v = currentNoteView();
+         if (!v) {
+           *err = QStringLiteral("no note view");
+           return false;
+         }
+         if (v->scene()->selectedItems().isEmpty()) {
+           const QPointF c = drawStroke(v);
+           lassoSelect(v, c);
+         }
+         if (v->scene()->selectedItems().isEmpty()) {
+           *err = QStringLiteral("no selection for transform");
+           return false;
+         }
+         v->startTransformSession();
+         return true;
+       },
+       [this, &closePopups]() {
+         if (auto *v = currentNoteView()) {
+           v->applyTransform();
+         }
+         closePopups();
+       },
+       {}});
+  noteEntries.append(
+      {"crop_menu", "CropMenu",
+       "stroke+lasso selection, dann MultiPageNoteView::startCropSession",
+       [this, drawStroke, lassoSelect](QString *err) {
+         auto *v = currentNoteView();
+         if (!v) {
+           *err = QStringLiteral("no note view");
+           return false;
+         }
+         // startCropSession() return early ohne selektierte Strokes.
+         if (v->scene()->selectedItems().isEmpty()) {
+           const QPointF c = drawStroke(v);
+           lassoSelect(v, c);
+         }
+         if (v->scene()->selectedItems().isEmpty()) {
+           *err = QStringLiteral("no selection for crop");
+           return false;
+         }
+         v->startCropSession();
+         return true;
+       },
+       [this]() {
+         if (auto *v = currentNoteView())
+           v->cancelCrop();
+       },
+       {}});
+  {
+    auto gi = std::make_shared<GraphCanvasItem *>(nullptr);
+    noteEntries.append(
+        {"graph_quick", "GraphQuickActionPopup",
+         "debugAddGraphForOverlays (Graph + Funktion)",
+         [this, gi](QString *err) {
+           auto *v = currentNoteView();
+           if (!v) {
+             *err = QStringLiteral("no note view");
+             return false;
+           }
+           *gi = v->debugAddGraphForOverlays();
+           if (!*gi) {
+             *err = QStringLiteral("graph creation failed");
+             return false;
+           }
+           return true;
+         },
+         [this, &closePopups]() {
+           if (auto *v = currentNoteView()) {
+             if (auto *pop = v->findChild<GraphQuickActionPopup *>())
+               pop->hide();
+             v->scene()->clearSelection();
+           }
+           closePopups();
+         },
+         {}});
+    noteEntries.append(
+        {"graph_axis_settings", "GraphAxisSettingsDialog",
+         "GraphAxisSettingsDialog + execBlocking",
+         [this, defer, gi](QString *err) {
+           GraphCanvasItem *item = *gi;
+           if (!item || item->scene() == nullptr) {
+             *err = QStringLiteral("no graph item (needs graph_quick first)");
+             return false;
+           }
+           defer([this, item]() {
+             GraphAxisSettingsDialog dlg(item, this);
+             BlopModal::execBlocking(this, &dlg);
+           });
+           return true;
+         },
+         nullptr, {}});
+  }
+  noteEntries.append(
+      {"bloom_menu", "BloomMenu", "BloomMenu::popup",
+       [this](QString *) {
+         QVector<BloomItem> items;
+         for (const auto &spec : std::initializer_list<
+                                  std::pair<const char *, ToolMode>>{
+                  {"pen", ToolMode::Pen},
+                  {"highlighter", ToolMode::Highlighter},
+                  {"eraser", ToolMode::Eraser},
+                  {"lasso", ToolMode::Lasso},
+                  {"text", ToolMode::Text},
+                  {"sticky-note", ToolMode::StickyNote}}) {
+           BloomItem it;
+           it.icon = QString::fromLatin1(spec.first);
+           it.mode = spec.second;
+           items.append(it);
+         }
+         BloomMenu::popup(this, rect().center(), items, ToolMode::Pen,
+                          NoteChrome::accent());
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"tool_picker", "ToolPickerOverlay", "ToolPickerOverlay::present",
+       [this](QString *err) {
+         QWidget *host =
+             m_editorCenterWidget ? static_cast<QWidget *>(m_editorCenterWidget)
+                                  : static_cast<QWidget *>(this);
+         ToolPickerOverlay::present(host, NoteChrome::accent(),
+                                    QSet<ToolMode>(),
+                                    [](ToolMode) {});
+         (void)err;
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"radial_fab", "RadialToolbarFab", "setExpanded(true)",
+       [this](QString *err) {
+         if (!m_radialFab || !m_radialFab->isVisible()) {
+           *err = QStringLiteral("fab not visible in this chrome mode");
+           return false;
+         }
+         m_radialFab->setExpanded(true);
+         return true;
+       },
+       [this]() {
+         if (m_radialFab)
+           m_radialFab->setExpanded(false);
+       },
+       {}});
+  {
+    auto savedStyle = std::make_shared<NoteToolbarStyle>(NoteToolbarStyle::Bar);
+    auto ringTile = std::make_shared<int>(-1);
+    noteEntries.append(
+        {"radial_rings", "NoteRadiantToolbar rings",
+         "temporaer ui/note_toolbar=radiant + Klick aufs Width/Center-Tile "
+         "(Style wird danach wiederhergestellt)",
+         [this, savedStyle, ringTile, &wait](QString *err) {
+           if (!m_noteToolbars) {
+             *err = QStringLiteral("no note toolbars");
+             return false;
+           }
+           *savedStyle = noteToolbarStyle();
+           if (*savedStyle != NoteToolbarStyle::Radiant) {
+             setNoteToolbarStyle(NoteToolbarStyle::Radiant);
+             m_noteToolbars->applyStyle();
+             positionNoteToolbars();
+             syncNoteToolbarUndoState();
+             wait(350);
+           }
+           auto *rt = qobject_cast<NoteRadiantToolbar *>(
+               m_noteToolbars->activeToolbar());
+           if (!rt || !rt->isVisible()) {
+             *err = QStringLiteral("radiant skin not active");
+             return false;
+           }
+           // Width- oder Center-Tile togglet die Einstellungsringe.
+           for (int i = 0; i < rt->debugTileCount(); ++i) {
+             const QString info = rt->debugTileInfo(i);
+             if (info.startsWith(QLatin1String("Width")) ||
+                 info.startsWith(QLatin1String("Center"))) {
+               *ringTile = i;
+               break;
+             }
+           }
+           if (*ringTile < 0) {
+             *err = QStringLiteral("no Width/Center tile");
+             return false;
+           }
+           rt->debugClickTile(*ringTile);
+           wait(450); // Ring-Aufklapp-Animation
+           if (!rt->debugSettingsOpen()) {
+             *err = QStringLiteral("rings did not open");
+             return false;
+           }
+           return true;
+         },
+         [this, savedStyle, ringTile]() {
+           if (!m_noteToolbars)
+             return;
+           if (auto *rt = qobject_cast<NoteRadiantToolbar *>(
+                   m_noteToolbars->activeToolbar())) {
+             if (*ringTile >= 0 && rt->debugSettingsOpen())
+               rt->debugClickTile(*ringTile); // Ringe wieder einklappen
+           }
+           setNoteToolbarStyle(*savedStyle);
+           m_noteToolbars->applyStyle();
+           positionNoteToolbars();
+           syncNoteToolbarUndoState();
+         },
+         {}});
+  }
+  noteEntries.append(
+      {"editor_overflow", "BlopInWindowMenu",
+       "MainWindow::onEditorNoteOverflowMenu", nullptr, nullptr,
+       QStringLiteral("overflow menu is NoteEditor/CanvasView-only; the "
+                      "snapshot note uses MultiPageNoteView")});
+  noteEntries.append(
+      {"note_chrome_edge", "QMenu", "MainWindow::showNoteChromeEdgeMenu",
+       [this, defer](QString *err) {
+         if (!m_btnEditorNoteOverflow) {
+           *err = QStringLiteral("no overflow button");
+           return false;
+         }
+         defer([this]() {
+           showNoteChromeEdgeMenu(mapToGlobal(
+               QPoint(width() / 2, UiScale::dp(60))));
+         });
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"note_bookmarks_menu", "BlopInWindowMenu",
+       "MainWindow::showNoteBookmarksMenu",
+       [this, needView](QString *err) {
+         if (!needView(err))
+           return false;
+         showNoteBookmarksMenu();
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"note_history_menu", "BlopInWindowMenu",
+       "MainWindow::showNoteHistoryMenu",
+       [this, needView](QString *err) {
+         if (!needView(err))
+           return false;
+         showNoteHistoryMenu();
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"note_export_menu", "QMenu",
+       "MainWindow::showNoteExportMenu",
+       [this, needView, defer](QString *err) {
+         if (!needView(err))
+           return false;
+         // showOverflowMenuFromAnchor endet in menu->exec() — darf nicht
+         // direkt im Opener laufen, sonst haengt der Loop; defer + die
+         // Shot/Close-Timer feuern im exec-Loop.
+         defer([this]() { showNoteExportMenu(m_btnEditorNoteOverflow); });
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"thumb_ctx", "BlopInWindowMenu",
+       "context event on page thumbnail item",
+       [this, postCtx](QString *err) {
+         if (!m_pageThumbnailSidebar) {
+           *err = QStringLiteral("no thumbnail sidebar");
+           return false;
+         }
+         for (QAbstractItemView *lv :
+              m_pageThumbnailSidebar->findChildren<QAbstractItemView *>()) {
+           if (lv->model() && lv->model()->rowCount() > 0) {
+             const QModelIndex idx = lv->model()->index(0, 0);
+             postCtx(lv->viewport(), lv->visualRect(idx).center());
+             return true;
+           }
+         }
+         *err = QStringLiteral("no populated thumbnail list");
+         return false;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"bm_rail_ctx", "BlopInWindowMenu",
+       "context event on PageBookmarkRail",
+       [this, postCtx](QString *err) {
+         if (!m_pageBookmarkRail) {
+           *err = QStringLiteral("no bookmark rail");
+           return false;
+         }
+         postCtx(m_pageBookmarkRail,
+                 m_pageBookmarkRail->rect().center());
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"bottom_more_menu", "BlopInWindowMenu",
+       "MultiPageNoteView::showBottomMoreMenu",
+       [this, findBtn](QString *err) {
+         auto *v = currentNoteView();
+         if (!v) {
+           *err = QStringLiteral("no note view");
+           return false;
+         }
+         auto *b = findBtn(v, QStringLiteral("Mehr"));
+         if (!b) {
+           *err = QStringLiteral("no Mehr button (pages bar)");
+           return false;
+         }
+         v->debugShowBottomMoreMenu();
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"import_menu", "BlopInWindowMenu",
+       "pages bar Importieren button",
+       [this, findBtn](QString *err) {
+         auto *v = currentNoteView();
+         if (!v) {
+           *err = QStringLiteral("no note view");
+           return false;
+         }
+         auto *b = findBtn(v, QStringLiteral("Importieren"));
+         if (!b) {
+           *err = QStringLiteral("no Importieren button");
+           return false;
+         }
+         b->click();
+         return true;
+       },
+       nullptr, {}});
+
+  // ---------- ModernToolbar (Top-Rail) ----------
+  auto topTb = [this]() -> ModernToolbar * {
+    return m_editorCenterWidget
+               ? m_editorCenterWidget->findChild<ModernToolbar *>()
+               : nullptr;
+  };
+  noteEntries.append(
+      {"tb_btn_ctx", "BlopInWindowMenu",
+       "context event on a toolbar button",
+       [this, topTb, postCtx](QString *err) {
+         ModernToolbar *tb = topTb();
+         if (!tb || !tb->isVisible()) {
+           *err = QStringLiteral("no ModernToolbar");
+           return false;
+         }
+         const auto btns = tb->findChildren<ToolbarBtn *>();
+         if (btns.isEmpty()) {
+           *err = QStringLiteral("no toolbar buttons");
+           return false;
+         }
+         postCtx(btns.first(), btns.first()->rect().center());
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"tb_rail_dock", "QMenu",
+       "ModernToolbar::showRailDockEdgeMenu",
+       [this, topTb, defer](QString *err) {
+         ModernToolbar *tb = topTb();
+         if (!tb || !tb->isVisible()) {
+           *err = QStringLiteral("no ModernToolbar");
+           return false;
+         }
+         defer([tb]() { tb->debugShowRailDockMenu(); });
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"tb_tool_flyout", "QMenu",
+       "ModernToolbar::showToolFlyout",
+       [this, topTb, defer](QString *err) {
+         ModernToolbar *tb = topTb();
+         if (!tb || !tb->isVisible()) {
+           *err = QStringLiteral("no ModernToolbar");
+           return false;
+         }
+         defer([tb]() { tb->debugShowFlyoutFor(ToolMode::Highlighter); });
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append(
+      {"tb_markup_library", "Markup library popup",
+       "ModernToolbar::showMarkupLibrary",
+       [this, topTb, defer](QString *err) {
+         ModernToolbar *tb = topTb();
+         if (!tb) {
+           *err = QStringLiteral("no ModernToolbar");
+           return false;
+         }
+         defer([tb]() { tb->showMarkupLibrary(); });
+         return true;
+       },
+       nullptr, {}});
+  noteEntries.append({"tb_markup_item_ctx", "QMenu",
+                      "context event on markup item", nullptr, nullptr,
+                      QStringLiteral("needs saved markup items (user data)")});
+  noteEntries.append(
+      {"page_manager", "PageManager", "MainWindow::onTogglePageManager",
+       nullptr, nullptr,
+       QStringLiteral("desktop uses PageBookmarkRail; PageManager toggle "
+                      "branches away before show()")});
+  noteEntries.append({"noteeditor_ctx", "BlopInWindowMenu",
+                      "NoteEditor context menu", nullptr, nullptr,
+                      QStringLiteral("snapshot note is MultiPageNoteView; "
+                                     "NoteEditor not instantiated")});
+  noteEntries.append({"struktur_insert", "BlopInWindowMenu",
+                      "StrukturNoteEditor::showInsertMenuAt", nullptr, nullptr,
+                      QStringLiteral("needs a Struktur note; creation path "
+                                     "would touch note storage")});
+  noteEntries.append({"struktur_block_ctx", "BlopInWindowMenu",
+                      "StrukturNoteEditor block context menu", nullptr, nullptr,
+                      QStringLiteral("needs a Struktur note; creation path "
+                                     "would touch note storage")});
+  noteEntries.append({"wordframe_ctx", "QMenu",
+                      "text frame context menu on canvas", nullptr, nullptr,
+                      QStringLiteral("needs a text frame item on the canvas")});
+  noteEntries.append({"pinned_link_ctx", "QMenu",
+                      "pinned web bookmark link context menu", nullptr, nullptr,
+                      QStringLiteral("no pinned web bookmarks (user data)")});
+  noteEntries.append({"cloud_ctx", "BlopInWindowMenu",
+                      "MainWindow::showCloudContextMenu", nullptr, nullptr,
+                      QStringLiteral("SKIPPED (user request: intro/login) — "
+                                     "cloud notes mode requires login")});
+
+  // ------------------------------------------------------------------
+  // Ablauf: Dark → Light, gleiche Reihenfolge.
+  // ------------------------------------------------------------------
+  // Persistierte Originalwerte merken — am Ende werden sie ohne
+  // setMode() direkt zurueckgeschrieben (siehe Restore-Kommentar).
+  const QString savedModeKey =
+      QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+          .value(QStringLiteral("ui/theme_mode"),
+                 QStringLiteral("dark"))
+          .toString();
+  const bool savedFollow =
+      QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+          .value(QStringLiteral("ui/theme_follow_system"), false)
+          .toBool();
+  // radial_rings schaltet ui/note_toolbar temporaer auf radiant — Original
+  // hier sichern und am Ende mit dem Theme zurueckschreiben.
+  const QString savedToolbarStyle =
+      QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+          .value(QStringLiteral("ui/note_toolbar"), QStringLiteral("bar"))
+          .toString();
+  lg(QStringLiteral("BLOP_UI_OVERLAYS run start"));
+
+  auto runPhase = [&](const QString &ph) {
+    phase = ph;
+    counter = 0;
+    switchToApp(false);
+    if (m_libraryIconRail)
+      m_libraryIconRail->setActiveId(QStringLiteral("home"));
+    wait(600);
+    runEntries(shellEntries);
+
+    switchToApp(true);
+    if (m_libraryOrgBar)
+      m_libraryOrgBar->setSmartView(LibraryOrgBar::SmartView::All);
+    setLibraryFavoritesMode(false);
+    navigateLibraryToPath(m_rootPath);
+    onBackToOverview();
+    if (m_libraryIconRail)
+      m_libraryIconRail->setActiveId(QStringLiteral("library"));
+    wait(600);
+    runEntries(libraryEntries);
+
+    switchToApp(false);
+    wait(400);
+    runEntries(settingsEntries);
+    if (m_settingsShellActive)
+      closeSettingsShell();
+    wait(300);
+    runEntries(dialogEntries);
+
+    // Wegwerf-Notiz oeffnen (nie Nutzerdaten).
+    Note snapNote;
+    snapNote.ensurePage(1);
+    openLoadedA4Note(QDir(root).filePath(QStringLiteral("_overlay_test.note")),
+                     QStringLiteral("OverlayTest"), std::move(snapNote));
+    MultiPageNoteView *v = nullptr;
+    for (int i = 0; i < 60 && !v; ++i) {
+      wait(250);
+      v = currentNoteView();
+    }
+    wait(1000);
+    if (!v)
+      lg(QStringLiteral("%1 !! note view did not open — %2 note entries fail")
+             .arg(phase)
+             .arg(noteEntries.size()));
+    runEntries(noteEntries);
+    lg(QStringLiteral("%1 — note entries done, closing note").arg(phase));
+    onBackToOverview();
+    wait(900);
+    lg(QStringLiteral("%1 — phase end").arg(phase));
+  };
+
+  // Der Theme-Wechsel mitten im Lauf poliert alle inkl. der bewusst
+  // geleakten Overlay-Widgets neu (stale Effekte/Animationen → Crash).
+  // Deshalb: Phase per Env aufteilen — zwei saubere Prozess-Starts.
+  // BLOP_UI_OVERLAYS_PHASE=dark|light (unset = beide nacheinander).
+  const QString only = phaseOnly;
+  const bool doDark = only.isEmpty() || only == QLatin1String("dark");
+  const bool doLight = only.isEmpty() || only == QLatin1String("light");
+
+  if (doDark) {
+    BlopTheme::instance().setMode(BlopTheme::Mode::Dark);
+    wait(500);
+    lg(QStringLiteral("phase dark begin"));
+    runPhase(QStringLiteral("dark"));
+  }
+  if (doLight) {
+    lg(QStringLiteral("switching theme to light"));
+    BlopTheme::instance().setMode(BlopTheme::Mode::Light);
+    wait(900);
+    lg(QStringLiteral("phase light begin"));
+    runPhase(QStringLiteral("light"));
+  }
+
+  // Theme exakt zurueck — NUR persistent. Ein setMode() wuerde hier
+  // alle geleakten Overlay-Widgets neu polieren (stale Effekte /
+  // laufende Animationen -> Crash, siehe gdb-trace3). Die gespeicherten
+  // Originalwerte direkt schreiben; der Prozess endet ohnehin sofort.
+  {
+    QSettings s(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
+    s.setValue(QStringLiteral("ui/theme_mode"), savedModeKey);
+    s.setValue(QStringLiteral("ui/theme_follow_system"), savedFollow);
+    s.setValue(QStringLiteral("ui/note_toolbar"), savedToolbarStyle);
+    s.sync();
+  }
+  lg(QStringLiteral("BLOP_UI_OVERLAYS run done"));
+  // Kein normaler quit(): der Abriss der geleakten Widget-Baeume beim
+  // App-Exit kann in Qt-interner Reihenfolge crashen — PNGs + index.log
+  // sind eh schon synchron auf Platte, hart aber sauber beenden.
+  QTimer::singleShot(200, qApp, []() { std::_Exit(0); });
+#endif
+}
+
+// ============================================================================
+// BLOP_UI_STRUKTUR — dev hook: legt unter <dir>/fixture eine reich gefuellte
+// Demo-.struct (+ .blop-embeds/*.bnote) an, oeffnet sie direkt ueber
+// openStrukturPath und speichert struktur_<phase>.png. Phase wie bei der
+// Galerie ueber BLOP_UI_OVERLAYS_PHASE=dark|light (unset = aktuelles Theme).
+// ============================================================================
+void MainWindow::runStrukturShot(const QString &root) {
+#ifdef Q_OS_ANDROID
+  Q_UNUSED(root);
+#else
+  std::thread([] {
+    std::this_thread::sleep_for(std::chrono::seconds(90));
+    std::_Exit(0);
+  }).detach();
+
+  QDir().mkpath(root);
+  QFile lf(QDir(root).filePath(QStringLiteral("struktur.log")));
+  lf.open(QIODevice::WriteOnly | QIODevice::Text);
+  QTextStream ts(&lf);
+  ts.setEncoding(QStringConverter::Utf8);
+  auto lg = [&ts](const QString &m) { ts << m << QLatin1Char('\n'); ts.flush(); };
+  auto wait = [](int ms) {
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    loop.exec();
+  };
+
+  // Persistierte Theme-Werte sichern — am Ende direkt zurueckschreiben
+  // (kein setMode, siehe Galerie-Restore-Kommentar).
+  const QString savedModeKey =
+      QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+          .value(QStringLiteral("ui/theme_mode"), QStringLiteral("dark"))
+          .toString();
+  const bool savedFollow =
+      QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+          .value(QStringLiteral("ui/theme_follow_system"), false)
+          .toBool();
+
+  const QString phase =
+      qEnvironmentVariable("BLOP_UI_OVERLAYS_PHASE").toLower();
+  if (phase == QLatin1String("dark"))
+    BlopTheme::instance().setMode(BlopTheme::Mode::Dark);
+  else if (phase == QLatin1String("light"))
+    BlopTheme::instance().setMode(BlopTheme::Mode::Light);
+  wait(700);
+
+  // --- Fixture: Demo-.struct mit allen Blockarten + 2er-Embed-Raster. ---
+  const QString fixtureDir = QDir(root).filePath(QStringLiteral("fixture"));
+  const QString embedsDir =
+      fixtureDir + QLatin1Char('/') + QStringLiteral(".blop-embeds");
+  QDir().mkpath(embedsDir);
+  const QString structPath =
+      fixtureDir + QLatin1Char('/') + QStringLiteral("demo.struct");
+
+  auto mkPara = [](const QString &text, const QString &kind = QString()) {
+    QJsonObject o;
+    o.insert(QStringLiteral("type"), QStringLiteral("paragraph"));
+    o.insert(QStringLiteral("text"), text);
+    if (!kind.isEmpty())
+      o.insert(QStringLiteral("kind"), kind);
+    return o;
+  };
+  QJsonArray blocks;
+  blocks.append(mkPara(QStringLiteral("Übersicht"), QStringLiteral("h1")));
+  blocks.append(mkPara(QStringLiteral(
+      "Diese Struktur-Notiz bündelt die wichtigsten Arbeitsflächen der Woche. "
+      "Blöcke lassen sich per /-Menü einfügen und per Drag verschieben.")));
+  blocks.append(mkPara(QStringLiteral("Aufgaben"), QStringLiteral("h2")));
+  blocks.append(mkPara(QStringLiteral("Konzept für die Landingpage finalisieren"),
+                       QStringLiteral("todo")));
+  blocks.append(mkPara(QStringLiteral("Kickoff-Termin mit dem Team abstimmen"),
+                       QStringLiteral("todo_done")));
+  blocks.append(mkPara(QStringLiteral("Feedback-Runde vorbereiten"),
+                       QStringLiteral("todo")));
+  blocks.append(mkPara(QStringLiteral("Notizen"), QStringLiteral("h2")));
+  blocks.append(mkPara(QStringLiteral("Brainstorming-Ergebnisse sammeln"),
+                       QStringLiteral("bullet")));
+  blocks.append(mkPara(QStringLiteral("Referenzen aus dem Moodboard verlinken"),
+                       QStringLiteral("bullet")));
+  blocks.append(mkPara(QStringLiteral("Vorgehen"), QStringLiteral("h3")));
+  blocks.append(mkPara(QStringLiteral("Recherche abschließen"),
+                       QStringLiteral("num")));
+  blocks.append(mkPara(QStringLiteral("Entwurf in Figma anlegen"),
+                       QStringLiteral("num")));
+  blocks.append(mkPara(QStringLiteral("Review einholen"),
+                       QStringLiteral("num")));
+  blocks.append(mkPara(QStringLiteral(
+                           "„Am Ende zählt nicht, wie viel man plant, "
+                           "sondern was man fertigbringt.“"),
+                       QStringLiteral("quote")));
+  blocks.append(mkPara(QStringLiteral("const auto plan = brainstorm().dedup();"),
+                       QStringLiteral("code")));
+  blocks.append(mkPara(QString(), QStringLiteral("divider")));
+  blocks.append(mkPara(QStringLiteral("Detailarbeit"), QStringLiteral("h3")));
+
+  auto mkEmbed = [](const QString &name, int bgType) {
+    Note note;
+    note.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    note.title = name;
+    NotePage p;
+    p.paperColor = UIStyles::PageBackground;
+    p.backgroundType = bgType;
+    note.pages.append(p);
+    return note;
+  };
+  const QString noteA = QStringLiteral(".blop-embeds/Skizze A.bnote");
+  const QString noteB = QStringLiteral(".blop-embeds/Skizze B.bnote");
+  NoteManager::saveNote(mkEmbed(QStringLiteral("Skizze A"), 1),
+                        fixtureDir + QLatin1Char('/') + noteA);
+  NoteManager::saveNote(mkEmbed(QStringLiteral("Skizze B"), 2),
+                        fixtureDir + QLatin1Char('/') + noteB);
+  QJsonArray gridItems;
+  for (int i = 0; i < 2; ++i) {
+    QJsonObject io;
+    io.insert(QStringLiteral("notePath"), i == 0 ? noteA : noteB);
+    io.insert(QStringLiteral("pageIndex"), 0);
+    io.insert(QStringLiteral("col"), i * 2);
+    io.insert(QStringLiteral("row"), 0);
+    io.insert(QStringLiteral("colSpan"), 2);
+    io.insert(QStringLiteral("rowSpan"), 2);
+    gridItems.append(io);
+  }
+  QJsonObject gridBlock;
+  gridBlock.insert(QStringLiteral("type"), QStringLiteral("grid"));
+  gridBlock.insert(QStringLiteral("items"), gridItems);
+  blocks.append(gridBlock);
+  blocks.append(mkPara(QStringLiteral(
+      "Die eingebetteten Notizen lassen sich per Ziehen umsortieren "
+      "und in der Größe anpassen.")));
+
+  QJsonObject docRoot;
+  docRoot.insert(QStringLiteral("id"),
+                 QStringLiteral("dev-struktur-fixture"));
+  docRoot.insert(QStringLiteral("title"),
+                 QStringLiteral("Wochenplan · Projekt Aurora"));
+  docRoot.insert(QStringLiteral("version"), 3);
+  docRoot.insert(QStringLiteral("blocks"), blocks);
+  QFile sf(structPath);
+  if (sf.open(QIODevice::WriteOnly | QIODevice::Text)) {
+    sf.write(QJsonDocument(docRoot).toJson(QJsonDocument::Indented));
+    sf.close();
+  }
+  lg(QStringLiteral("fixture written: %1").arg(structPath));
+
+  openStrukturPath(structPath);
+  wait(2200); // Embed-Previews laden asynchron nach
+
+  const QString ph = phase.isEmpty() ? QStringLiteral("current") : phase;
+  auto saveShot = [&](const QString &suffix) {
+    grab().save(QDir(root).filePath(
+        QStringLiteral("struktur_%1%2.png").arg(ph, suffix)));
+  };
+  saveShot(QString());
+
+  auto *se = qobject_cast<StrukturNoteEditor *>(
+      m_editorTabs ? m_editorTabs->currentWidget() : nullptr);
+  if (se) {
+    // Bottom of the document: embed grid + trailing blocks.
+    if (auto *sa = se->findChild<QScrollArea *>()) {
+      if (QScrollBar *sb = sa->verticalScrollBar()) {
+        sb->setValue(int(sb->maximum() * 0.55));
+        wait(400);
+        saveShot(QStringLiteral("_mid"));
+        sb->setValue(sb->maximum());
+        wait(500);
+        saveShot(QStringLiteral("_bottom"));
+        sb->setValue(0);
+        wait(300);
+      }
+    }
+    // Block context menu on a paragraph row (grip button click).
+    const auto grips = se->findChildren<QPushButton *>(
+        QStringLiteral("StrukturBlockGrip"));
+    if (!grips.isEmpty()) {
+      grips.at(qMin(3, grips.size() - 1))->click();
+      wait(600);
+      saveShot(QStringLiteral("_blockmenu"));
+      for (QWidget *b : findChildren<QWidget *>(
+               QStringLiteral("BlopInWindowMenuBackdrop")))
+        b->close();
+      wait(300);
+    }
+    // Slash/insert menu via the "+" gutter button.
+    const auto pluses = se->findChildren<QPushButton *>(
+        QStringLiteral("StrukturLinePlus"));
+    if (!pluses.isEmpty()) {
+      pluses.first()->click();
+      wait(600);
+      saveShot(QStringLiteral("_insertmenu"));
+      for (QWidget *b : findChildren<QWidget *>(
+               QStringLiteral("BlopInWindowMenuBackdrop")))
+        b->close();
+      wait(300);
+    }
+    // Hover-Shade + Gutter-Buttons: Maus ueber eine Textzeile parken.
+    const auto rows = se->findChildren<QWidget *>(
+        QStringLiteral("StrukturParagraphRow"));
+    if (!rows.isEmpty()) {
+      QWidget *row = rows.at(qMin(2, rows.size() - 1));
+      QCursor::setPos(row->mapToGlobal(
+          QPoint(row->width() / 2, qMin(row->height() - 4, 20))));
+      QEvent enter(QEvent::Enter);
+      QCoreApplication::sendEvent(row, &enter);
+      wait(700);
+      saveShot(QStringLiteral("_hover"));
+      QEvent leave(QEvent::Leave);
+      QCoreApplication::sendEvent(row, &leave);
+      QCursor::setPos(QPoint(0, 0));
+      wait(300);
+    }
+  }
+  lg(QStringLiteral("shots saved, phase=%1").arg(ph));
+
+  QSettings s(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
+  s.setValue(QStringLiteral("ui/theme_mode"), savedModeKey);
+  s.setValue(QStringLiteral("ui/theme_follow_system"), savedFollow);
+  s.sync();
+  lg(QStringLiteral("done"));
+  QTimer::singleShot(150, qApp, []() { std::_Exit(0); });
+#endif
+}
+

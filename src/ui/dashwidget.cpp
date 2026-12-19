@@ -280,6 +280,7 @@ DashWidget::DashWidget(const QString &id, QWidget *parent)
   m_calViewBtn->setToolTip(tr("Ansicht wählen"));
   connect(m_calViewBtn, &QPushButton::clicked, this, [this]() {
     QMenu menu(m_calViewBtn);
+    menu.setStyleSheet(BlopOverlay::menuQss());
     const QStringList keys{QStringLiteral("monat"),
                            QStringLiteral("woche"),
                            QStringLiteral("agenda")};
@@ -1034,30 +1035,36 @@ QWidget *DashWidget::buildIntro() {
             .arg(accent(), BlopTheme::accentHover().name(QColor::HexRgb)));
     connect(edit, &QPushButton::clicked, this, [this, edit]() {
       QList<BlopInWindowMenu::Item> items;
-      items.push_back(
-          {QStringLiteral("Text ändern…"), QIcon(), [this]() {
-             QSettings st(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
-             const QString cur =
-                 st.value(QStringLiteral("dashboard/intro.customGreeting"))
-                     .toString();
-             const QString next = BlopDialogs::promptText(
-                 this, QStringLiteral("Begrüßung"),
-                 QStringLiteral("Eigener Begrüßungstext:"), cur);
-             // Cancel returns empty — keep existing custom text.
-             if (next.isEmpty())
-               return;
-             st.setValue(QStringLiteral("dashboard/intro.customGreeting"),
-                         next.trimmed());
-             emit contentChanged();
-             rebuildBody();
-           }});
-      items.push_back(
-          {QStringLiteral("Automatisch (Tageszeit)"), QIcon(), [this]() {
-             QSettings st(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
-             st.remove(QStringLiteral("dashboard/intro.customGreeting"));
-             emit contentChanged();
-             rebuildBody();
-           }});
+      BlopInWindowMenu::Item custom;
+      custom.label = QStringLiteral("Text ändern…");
+      custom.glyph = QStringLiteral("pencil");
+      custom.handler = [this]() {
+        QSettings st(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
+        const QString cur =
+            st.value(QStringLiteral("dashboard/intro.customGreeting"))
+                .toString();
+        const QString next = BlopDialogs::promptText(
+            this, QStringLiteral("Begrüßung"),
+            QStringLiteral("Eigener Begrüßungstext:"), cur);
+        // Cancel returns empty — keep existing custom text.
+        if (next.isEmpty())
+          return;
+        st.setValue(QStringLiteral("dashboard/intro.customGreeting"),
+                    next.trimmed());
+        emit contentChanged();
+        rebuildBody();
+      };
+      items.push_back(custom);
+      BlopInWindowMenu::Item auto_;
+      auto_.label = QStringLiteral("Automatisch (Tageszeit)");
+      auto_.glyph = QStringLiteral("undo");
+      auto_.handler = [this]() {
+        QSettings st(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
+        st.remove(QStringLiteral("dashboard/intro.customGreeting"));
+        emit contentChanged();
+        rebuildBody();
+      };
+      items.push_back(auto_);
       BlopInWindowMenu::show(
           this, edit->mapToGlobal(QPoint(0, edit->height())), items);
     });
@@ -1258,29 +1265,35 @@ QWidget *DashWidget::buildIntro() {
             .arg(accent(), BlopTheme::accentHover().name(QColor::HexRgb)));
     connect(edit, &QPushButton::clicked, this, [this, edit]() {
       QList<BlopInWindowMenu::Item> items;
-      items.push_back(
-          {QStringLiteral("Text ändern…"), QIcon(), [this]() {
-             QSettings st2(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
-             const QString cur =
-                 st2.value(QStringLiteral("dashboard/intro.customGreeting"))
-                     .toString();
-             const QString next = BlopDialogs::promptText(
-                 this, QStringLiteral("Begrüßung"),
-                 QStringLiteral("Eigener Begrüßungstext:"), cur);
-             if (next.isEmpty())
-               return;
-             st2.setValue(QStringLiteral("dashboard/intro.customGreeting"),
-                          next.trimmed());
-             emit contentChanged();
-             rebuildBody();
-           }});
-      items.push_back(
-          {QStringLiteral("Automatisch (Tageszeit)"), QIcon(), [this]() {
-             QSettings st2(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
-             st2.remove(QStringLiteral("dashboard/intro.customGreeting"));
-             emit contentChanged();
-             rebuildBody();
-           }});
+      BlopInWindowMenu::Item custom;
+      custom.label = QStringLiteral("Text ändern…");
+      custom.glyph = QStringLiteral("pencil");
+      custom.handler = [this]() {
+        QSettings st2(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
+        const QString cur =
+            st2.value(QStringLiteral("dashboard/intro.customGreeting"))
+                .toString();
+        const QString next = BlopDialogs::promptText(
+            this, QStringLiteral("Begrüßung"),
+            QStringLiteral("Eigener Begrüßungstext:"), cur);
+        if (next.isEmpty())
+          return;
+        st2.setValue(QStringLiteral("dashboard/intro.customGreeting"),
+                     next.trimmed());
+        emit contentChanged();
+        rebuildBody();
+      };
+      items.push_back(custom);
+      BlopInWindowMenu::Item auto_;
+      auto_.label = QStringLiteral("Automatisch (Tageszeit)");
+      auto_.glyph = QStringLiteral("undo");
+      auto_.handler = [this]() {
+        QSettings st2(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
+        st2.remove(QStringLiteral("dashboard/intro.customGreeting"));
+        emit contentChanged();
+        rebuildBody();
+      };
+      items.push_back(auto_);
       BlopInWindowMenu::show(
           this, edit->mapToGlobal(QPoint(0, edit->height())), items);
     });
@@ -1597,8 +1610,10 @@ void DashWidget::showStyleMenu() {
   QList<BlopInWindowMenu::Item> items;
 
   BlopInWindowMenu::Item bgToggle;
-  bgToggle.label = m_bgEnabled ? QStringLiteral("Hintergrund aus")
-                               : QStringLiteral("Hintergrund an");
+  bgToggle.label = QStringLiteral("Hintergrund");
+  bgToggle.glyph = QStringLiteral("palette");
+  bgToggle.checkable = true;
+  bgToggle.checked = m_bgEnabled;
   bgToggle.handler = [this]() {
     m_bgEnabled = !m_bgEnabled;
     applyChrome();
@@ -1609,6 +1624,7 @@ void DashWidget::showStyleMenu() {
 
   BlopInWindowMenu::Item bgColor;
   bgColor.label = QStringLiteral("Hintergrundfarbe…");
+  bgColor.glyph = QStringLiteral("palette");
   bgColor.handler = [this]() {
     QColor start = m_bgColor.isEmpty() ? QColor(cardBg()) : QColor(m_bgColor);
     if (!start.isValid())
@@ -1628,6 +1644,7 @@ void DashWidget::showStyleMenu() {
 
   BlopInWindowMenu::Item bgReset;
   bgReset.label = QStringLiteral("Hintergrund zurücksetzen");
+  bgReset.glyph = QStringLiteral("undo");
   bgReset.handler = [this]() {
     m_bgColor.clear();
     m_bgEnabled = true;
@@ -1642,8 +1659,10 @@ void DashWidget::showStyleMenu() {
   items.push_back(sep);
 
   BlopInWindowMenu::Item borderToggle;
-  borderToggle.label = m_borderEnabled ? QStringLiteral("Rahmen aus")
-                                       : QStringLiteral("Rahmen an");
+  borderToggle.label = QStringLiteral("Rahmen");
+  borderToggle.glyph = QStringLiteral("layout_single");
+  borderToggle.checkable = true;
+  borderToggle.checked = m_borderEnabled;
   borderToggle.handler = [this]() {
     m_borderEnabled = !m_borderEnabled;
     applyChrome();
@@ -1654,6 +1673,7 @@ void DashWidget::showStyleMenu() {
 
   BlopInWindowMenu::Item borderColor;
   borderColor.label = QStringLiteral("Rahmenfarbe…");
+  borderColor.glyph = QStringLiteral("palette");
   borderColor.handler = [this]() {
     QColor start =
         m_borderColor.isEmpty() ? QColor(cardBorder()) : QColor(m_borderColor);
@@ -1673,6 +1693,7 @@ void DashWidget::showStyleMenu() {
 
   BlopInWindowMenu::Item borderReset;
   borderReset.label = QStringLiteral("Rahmen zurücksetzen");
+  borderReset.glyph = QStringLiteral("undo");
   borderReset.handler = [this]() {
     m_borderColor.clear();
     m_borderEnabled = true;
@@ -1686,6 +1707,11 @@ void DashWidget::showStyleMenu() {
       m_btnStyle ? m_btnStyle->mapToGlobal(QPoint(0, m_btnStyle->height()))
                  : mapToGlobal(QPoint(width() - UiScale::dp(40), 0));
   BlopInWindowMenu::show(this, g, items);
+}
+
+void DashWidget::debugShowCalViewMenu() {
+  if (m_calViewBtn)
+    m_calViewBtn->click();
 }
 
 #ifdef Q_OS_ANDROID
@@ -2354,6 +2380,7 @@ QWidget *DashWidget::buildFocus() {
   connect(presetLink, &QPushButton::clicked, this, [this, presetLink]() {
     auto &svc2 = FocusTimerService::instance();
     QMenu menu(presetLink);
+    menu.setStyleSheet(BlopOverlay::menuQss());
     for (const auto &p : FocusTimerService::builtinPresets()) {
       QAction *a = menu.addAction(p.name);
       a->setCheckable(true);
@@ -2791,8 +2818,11 @@ QWidget *DashWidget::buildCalendar() {
     sa->setWidgetResizable(true);
     sa->setFrameShape(QFrame::NoFrame);
     sa->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    sa->setStyleSheet(QStringLiteral(
-        "QScrollArea { background: transparent; border: none; }"));
+    sa->setStyleSheet(
+        QStringLiteral(
+            "QScrollArea { background: transparent; border: none; }") +
+        (BlopTheme::instance().isDark() ? BlopStyle::darkScrollbarQss()
+                                       : BlopStyle::paperScrollbarQss()));
     auto *weekGrid = new WeekGrid(sa);
     weekGrid->setHeaderExternal(true);
     weekGrid->setWeek(mon);
@@ -2818,8 +2848,11 @@ QWidget *DashWidget::buildCalendar() {
   sa->setWidgetResizable(true);
   sa->setFrameShape(QFrame::NoFrame);
   sa->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-  sa->setStyleSheet(QStringLiteral(
-      "QScrollArea { background: transparent; border: none; }"));
+  sa->setStyleSheet(
+      QStringLiteral(
+          "QScrollArea { background: transparent; border: none; }") +
+      (BlopTheme::instance().isDark() ? BlopStyle::darkScrollbarQss()
+                                     : BlopStyle::paperScrollbarQss()));
   auto *agenda = new AgendaList(sa);
   agenda->setStart(m_calSelected, 7);
   connect(agenda, &AgendaList::eventPicked, this, openEvent);

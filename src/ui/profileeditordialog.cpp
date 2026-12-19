@@ -1,5 +1,6 @@
 #include "profileeditordialog.h"
 #include "blop_theme.h"
+#include "blopoverlaystyle.h"
 #include "blop_scroll.h"
 #include "blopripple.h"
 #include "blopstyle.h"
@@ -47,31 +48,38 @@ ProfileEditorDialog::ProfileEditorDialog(UiProfile profile, QWidget *parent)
         move(parentCenter.x() - width() / 2, parentCenter.y() - height() / 2);
     }
 
-    // v3.16.1: surface from BlopStyle; controls keep their existing palette
-    // but the QDialog body now matches every other overlay.
+    // Oberflaeche + Controls komplett aus den BlopOverlay-Tokens.
     setObjectName(QStringLiteral("ProfileEditorDialog"));
-    const QString acc = BlopTheme::accentPrimary().name(QColor::HexRgb);
-    // v3.18.1: themed()-Wrap für Light-Mode-Konsistenz.
-    setStyleSheet(BlopStyle::surfaceStyle(QStringLiteral("ProfileEditorDialog")) +
-                  BlopTheme::themed(
-                  "QLabel { color: #ECEEFD; font-weight: bold; border: none; background: transparent; }"
-                  "QSlider::groove:horizontal { height: 6px; background: #333; border-radius: 3px; }"
-                  "QSlider::handle:horizontal { background: %1; width: 16px; height: 16px; margin: -5px 0; border-radius: 8px; }"
-                  "QPushButton { background: #2A2C42; color: #F4F2FF; border: 1px solid rgba(120,130,160,0.32); padding: 8px 16px; border-radius: 8px; }"
-                  "QPushButton:hover { background: #353756; }"
-                  "QCheckBox { color: #DDD; background: transparent; }"
-                  "QGroupBox { border: 1px solid rgba(120,130,160,0.22); border-radius: 8px; margin-top: 10px; }"
-                  "QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 3px; color: #BFC1D8; }")
-                      .arg(acc));
+    const QString acc = BlopOverlay::css(BlopOverlay::accent());
+    setStyleSheet(
+        BlopOverlay::cardQss(QStringLiteral("#ProfileEditorDialog")) +
+        QStringLiteral(
+            "QLabel { color: %1; font-size: 13px; border: none;"
+            "  background: transparent; }"
+            "QSlider::groove:horizontal { height: 6px; background: %2;"
+            "  border-radius: 3px; }"
+            "QSlider::handle:horizontal { background: %3; width: 16px;"
+            "  height: 16px; margin: -5px 0; border-radius: 8px; }"
+            "QPushButton { background: transparent; color: %1;"
+            "  border: 1px solid %4; padding: 8px 16px; border-radius: 10px;"
+            "  font-size: 13px; font-weight: 600; }"
+            "QPushButton:hover { background: %5; }"
+            "QCheckBox { color: %1; font-size: 13px; background: transparent; }"
+            "QGroupBox { border: 1px solid %4; border-radius: 10px;"
+            "  margin-top: 10px; }"
+            "QGroupBox::title { subcontrol-origin: margin; left: 10px;"
+            "  padding: 0 3px; color: %6; font-size: 10px; font-weight: 700; }")
+            .arg(BlopOverlay::css(BlopOverlay::textPrimary()),
+                 BlopOverlay::css(BlopOverlay::trackColor()), acc,
+                 BlopOverlay::css(BlopOverlay::borderColor()),
+                 BlopOverlay::css(BlopOverlay::hoverFill()),
+                 BlopOverlay::css(BlopOverlay::textMuted())));
 
     setupUi();
 
     if (m_previewToolbar) {
         m_previewToolbar->setScale(m_profile.toolbarScale);
     }
-
-    m_simpleContainer->setVisible(m_isSimpleMode);
-    m_complexContainer->setVisible(!m_isSimpleMode);
 
     updateSimpleFromComplex();
 }
@@ -84,16 +92,25 @@ void ProfileEditorDialog::setupUi() {
     QScrollArea *scroll = new QScrollArea(this);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setStyleSheet("background: transparent;");
+    scroll->setStyleSheet(
+        QStringLiteral(
+            "QScrollArea { background: transparent; border: none; }") +
+        (BlopTheme::instance().isDark() ? BlopStyle::darkScrollbarQss()
+                                       : BlopStyle::paperScrollbarQss()));
+    // QAbstractScrollArea::sizeHint() ist ohne das winzig (Default-
+    // Viewport) — der BlopModal-Messpfad wuerde die Karte zu klein
+    // anlegen und Scrollbars zeigen. AdjustToContents meldet die
+    // volle Inhaltshoehe; scrollen bleibt als Fallback moeglich.
+    scroll->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
     BlopScroll::enableFingerScroll(scroll);
 
     QWidget *contentWidget = new QWidget(scroll);
     contentWidget->setStyleSheet("background: transparent;");
 
     // Das ursprüngliche Layout kommt jetzt in das contentWidget
-    QHBoxLayout *mainLayout = new QHBoxLayout(contentWidget);
-    mainLayout->setContentsMargins(20, 20, 20, 20);
-    mainLayout->setSpacing(20);
+    QVBoxLayout *mainLayout = new QVBoxLayout(contentWidget);
+    mainLayout->setContentsMargins(20, 18, 20, 16);
+    mainLayout->setSpacing(14);
 
     // --- LINKE SEITE ---
     QWidget *leftWidget = new QWidget(contentWidget);
@@ -105,14 +122,18 @@ void ProfileEditorDialog::setupUi() {
     // Header
     QHBoxLayout *header = new QHBoxLayout;
     QLabel *title = new QLabel("Profil bearbeiten: " + m_profile.name, this);
-    title->setStyleSheet(BlopTheme::themed(
-        QStringLiteral("font-size: 18px; color: %1;")).arg(
-            BlopTheme::accentPrimary().name(QColor::HexRgb)));
+    title->setStyleSheet(BlopOverlay::titleQss());
 
     m_btnToggleMode = new QPushButton("Experten-Modus", this);
     m_btnToggleMode->setCursor(Qt::PointingHandCursor);
-    m_btnToggleMode->setStyleSheet(BlopTheme::themed(
-        "QPushButton { font-size: 12px; padding: 4px 10px; background: #2D2D30; color: #BBB; border-radius: 12px; } QPushButton:hover { color: #F4F2FF; background: #3E3E42; }"));
+    m_btnToggleMode->setStyleSheet(QStringLiteral(
+        "QPushButton { font-size: 12px; padding: 4px 10px; background: %1;"
+        "  color: %2; border: none; border-radius: 12px; }"
+        "QPushButton:hover { color: %3; background: %4; }")
+        .arg(BlopOverlay::css(BlopOverlay::inputBg()),
+             BlopOverlay::css(BlopOverlay::textSecondary()),
+             BlopOverlay::css(BlopOverlay::textPrimary()),
+             BlopOverlay::css(BlopOverlay::hoverFill())));
     connect(m_btnToggleMode, &QPushButton::clicked, this, &ProfileEditorDialog::toggleMode);
 
     header->addWidget(title);
@@ -129,8 +150,9 @@ void ProfileEditorDialog::setupUi() {
     simpleLay->setSpacing(20);
 
     QLabel *lblInfo = new QLabel("Wähle eine Größe für die Benutzeroberfläche:", m_simpleContainer);
-    lblInfo->setStyleSheet(BlopTheme::themed(
-        "color: #BBB; font-weight: normal; font-size: 14px;"));
+    lblInfo->setStyleSheet(
+        QStringLiteral("color: %1; font-size: 13px;")
+            .arg(BlopOverlay::css(BlopOverlay::textSecondary())));
     simpleLay->addWidget(lblInfo);
 
     simpleLay->addStretch();
@@ -152,12 +174,19 @@ void ProfileEditorDialog::setupUi() {
         b->setCursor(Qt::PointingHandCursor);
         b->setFixedHeight(50);
 
-        b->setStyleSheet(BlopTheme::themed(
-            QStringLiteral(
-            "QPushButton { background: #252526; color: #AAA; border: 1px solid #444; border-radius: 8px; font-weight: bold; }"
-            "QPushButton:checked { background: %1; color: white; border: 1px solid %1; }"
-            "QPushButton:hover:!checked { background: rgba(255,255,255,0.08); border: 1px solid #555; }"))
-                .arg(BlopTheme::accentPrimary().name(QColor::HexRgb)));
+        b->setStyleSheet(QStringLiteral(
+            "QPushButton { background: %1; color: %2; border: 1px solid %3;"
+            "  border-radius: 10px; font-weight: 600; }"
+            "QPushButton:checked { background: %4; color: %5;"
+            "  border: 1px solid %4; }"
+            "QPushButton:hover:!checked { background: %6;"
+            "  border: 1px solid %3; }")
+            .arg(BlopOverlay::css(BlopOverlay::inputBg()),
+                 BlopOverlay::css(BlopOverlay::textSecondary()),
+                 BlopOverlay::css(BlopOverlay::borderColor()),
+                 BlopOverlay::css(BlopOverlay::accent()),
+                 BlopOverlay::css(BlopOverlay::accentText()),
+                 BlopOverlay::css(BlopOverlay::hoverFill())));
 
         m_btnGroupSimple->addButton(b, i);
         hSteps->addWidget(b);
@@ -165,8 +194,9 @@ void ProfileEditorDialog::setupUi() {
     simpleLay->addLayout(hSteps);
 
     QLabel *lblHint = new QLabel("Dies passt Icons, Buttons und Abstände automatisch an.", m_simpleContainer);
-    lblHint->setStyleSheet(BlopTheme::themed(
-        "color: #666; font-style: italic; font-size: 12px; margin-top: 10px;"));
+    lblHint->setStyleSheet(
+        QStringLiteral("color: %1; font-size: 12px; margin-top: 10px;")
+            .arg(BlopOverlay::css(BlopOverlay::textMuted())));
     lblHint->setAlignment(Qt::AlignCenter);
     simpleLay->addWidget(lblHint);
 
@@ -210,25 +240,18 @@ void ProfileEditorDialog::setupUi() {
 
     leftLayout->addWidget(m_simpleContainer);
     leftLayout->addWidget(m_complexContainer);
+    leftLayout->addStretch(1);
 
-    // Buttons unten
-    QHBoxLayout *btns = new QHBoxLayout;
-    QPushButton *btnCancel = new QPushButton("Abbrechen", this);
-    connect(btnCancel, &QPushButton::clicked, this, &QDialog::reject);
-    QPushButton *btnSave = new QPushButton("Speichern", this);
-    btnSave->setStyleSheet(BlopTheme::primaryButtonQss());
-    BlopRipple::attachPressFeedback(btnSave, 0.92);
-    BlopRipple::attachPressFeedback(btnCancel, 0.92);
-    connect(btnSave, &QPushButton::clicked, this, &QDialog::accept);
-    btns->addWidget(btnCancel);
-    btns->addWidget(btnSave);
-    leftLayout->addLayout(btns);
-
-    // --- RECHTE SEITE ---
+    // --- VORSCHAU (unter dem Inhalt gestapelt, damit die Karte kompakt
+    //     bleibt und nichts horizontal scrollt/clippt) ---
     m_previewBox = new QGroupBox("Vorschau (Radial)", contentWidget);
-    m_previewBox->setFixedWidth(200);
-    m_previewBox->setStyleSheet(BlopTheme::themed(
-        "QGroupBox { background: #252526; border: 1px solid #444; }"));
+    m_previewBox->setMinimumHeight(UiScale::dp(170));
+    m_previewBox->setMaximumHeight(UiScale::dp(190));
+    m_previewBox->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_previewBox->setStyleSheet(QStringLiteral(
+        "QGroupBox { background: %1; border: 1px solid %2; }")
+        .arg(BlopOverlay::css(BlopOverlay::inputBg()),
+             BlopOverlay::css(BlopOverlay::borderColor())));
 
     m_previewToolbar = new ModernToolbar(m_previewBox);
     m_previewToolbar->setPreviewMode(true);
@@ -246,9 +269,47 @@ void ProfileEditorDialog::setupUi() {
         mainLayout->addWidget(m_previewBox, 0);
     }
 
+    // Standard-Buttonzeile ganz unten (secondary links, primary rechts).
+    QHBoxLayout *btns = new QHBoxLayout;
+    QPushButton *btnCancel = new QPushButton("Abbrechen", this);
+    connect(btnCancel, &QPushButton::clicked, this, &QDialog::reject);
+    QPushButton *btnSave = new QPushButton("Speichern", this);
+    btnSave->setStyleSheet(BlopOverlay::buttonPrimaryQss());
+    BlopRipple::attachPressFeedback(btnSave, 0.92);
+    BlopRipple::attachPressFeedback(btnCancel, 0.92);
+    connect(btnSave, &QPushButton::clicked, this, &QDialog::accept);
+    btnCancel->setStyleSheet(BlopOverlay::buttonSecondaryQss());
+    btnCancel->setCursor(Qt::PointingHandCursor);
+    btnSave->setCursor(Qt::PointingHandCursor);
+    btns->addStretch(1);
+    btns->addWidget(btnCancel);
+    btns->addWidget(btnSave);
+    mainLayout->addLayout(btns);
+
+    // Sichtbaren Modus VOR dem Messen setzen — sonst zaehlt der versteckte
+    // Container noch in den sizeHint und die Karte wird zu gross.
+    m_simpleContainer->setVisible(m_isSimpleMode);
+    m_complexContainer->setVisible(!m_isSimpleMode);
+
     // ScrollArea fertigstellen
     scroll->setWidget(contentWidget);
     dialogLayout->addWidget(scroll);
+
+    // Groesse an den Inhalt anpassen — keine Scrollbars im Standardfall.
+    contentWidget->adjustSize();
+    const QSize hint = contentWidget->sizeHint();
+    // Dem ScrollArea die gemessene Inhaltshoehe als Minimum geben: der
+    // BlopModal-Messpfad nimmt den sizeHint des Dialogs, und ohne Minimum
+    // bleibt der Viewport knapp zu klein (Buttons unten abgeschnitten).
+    scroll->setMinimumHeight(hint.height());
+    if (!UiScale::isAndroidPhoneUi(this)) {
+        const int maxW = parentWidget() ? parentWidget()->width() - 40
+                                        : hint.width();
+        const int maxH = parentWidget() ? parentWidget()->height() - 60
+                                        : hint.height();
+        resize(qMin(hint.width() + UiScale::dp(2), maxW),
+               qMin(hint.height() + UiScale::dp(2), maxH));
+    }
 }
 
 void ProfileEditorDialog::toggleMode() {

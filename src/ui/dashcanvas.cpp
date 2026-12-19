@@ -340,6 +340,7 @@ void DashCanvas::playEntrance() {
                      [fade]() { fade->start(QAbstractAnimation::DeleteWhenStopped); });
 
     auto *slide = new QPropertyAnimation(w, "pos", w);
+    slide->setObjectName(QStringLiteral("dashEntrance"));
     slide->setStartValue(target + QPoint(0, UiScale::dp(10)));
     slide->setEndValue(target);
     slide->setDuration(dur);
@@ -592,6 +593,23 @@ void DashCanvas::layoutDesktopGrid() {
 }
 
 void DashCanvas::applyPositions() {
+  // Entrance slides animate "pos" towards targets captured at showEvent
+  // time; if a concurrent resize (e.g. the library sidebar collapsing)
+  // relayouts while they run, they would slam the widget back to the stale
+  // x and leave it there. A relayout always wins: cancel them.
+  for (auto it = m_widgets.begin(); it != m_widgets.end(); ++it) {
+    DashWidget *w = it.value();
+    if (!w)
+      continue;
+    const auto anims = w->findChildren<QPropertyAnimation *>(
+        QStringLiteral("dashEntrance"), Qt::FindDirectChildrenOnly);
+    for (QPropertyAnimation *a : anims) {
+      if (a->state() == QAbstractAnimation::Running)
+        a->stop(); // DeleteWhenStopped frees it
+      else
+        a->deleteLater(); // pending start() is context-guarded by `a`
+    }
+  }
   if (m_phone)
     layoutPhoneStack();
   else

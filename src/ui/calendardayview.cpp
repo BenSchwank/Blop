@@ -5,6 +5,7 @@
 #include "blop_inwindow_menu.h"
 #include "blop_theme.h"
 #include "bloplocale.h"
+#include "blopoverlaystyle.h"
 #include "blopstyle.h"
 #include "calendareventeditor.h"
 #include "uiscale.h"
@@ -55,10 +56,7 @@ QString hairline() {
              : QStringLiteral("rgba(55,53,47,0.09)");
 }
 
-QString sheetFill() {
-  return BlopTheme::instance().isDark() ? QStringLiteral("#181B22")
-                                        : QStringLiteral("#FFFFFF");
-}
+QString sheetFill() { return BlopOverlay::css(BlopOverlay::cardColor()); }
 
 QString slimScrollQss() {
   const QString handle = BlopTheme::instance().isDark()
@@ -330,24 +328,29 @@ void CalendarDayView::showModeMenu() {
   QList<BlopInWindowMenu::Item> items;
   const Mode modes[] = {Mode::Day, Mode::Week, Mode::Month};
   for (Mode m : modes) {
-    const QString mark =
-        (m == m_mode) ? QStringLiteral("✓ ") : QStringLiteral("   ");
-    items.push_back({mark + modeLabel(m), QIcon(), [this, m]() { setMode(m); }});
+    BlopInWindowMenu::Item it;
+    it.label = modeLabel(m);
+    it.handler = [this, m]() { setMode(m); };
+    it.checkable = true;
+    it.checked = (m == m_mode);
+    items.push_back(it);
   }
   BlopInWindowMenu::Item sep;
   sep.separator = true;
   items.push_back(sep);
   const bool linked = CalendarService::instance().hasGoogleAccess();
-  items.push_back(
-      {linked ? QStringLiteral("Google trennen")
-              : QStringLiteral("Google verbinden"),
-       QIcon(), [this]() {
+  BlopInWindowMenu::Item google;
+  google.label = linked ? QStringLiteral("Google trennen")
+                        : QStringLiteral("Google verbinden");
+  google.glyph = QStringLiteral("cloud");
+  google.handler = [this]() {
          if (CalendarService::instance().hasGoogleAccess())
            CalendarService::instance().disconnectGoogle();
          else
            CalendarService::instance().connectGoogle();
          refreshGoogleButton();
-       }});
+       };
+  items.push_back(google);
   BlopInWindowMenu::show(
       this, anchor->mapToGlobal(QPoint(0, anchor->height())), items);
 }
@@ -560,17 +563,14 @@ void CalendarDayView::applyOverlaySheet() {
   const QString quiet = QStringLiteral(
                             "QPushButton {"
                             "  color: %1; background: %4;"
-                            "  border: 1px solid %2; border-radius: 6px;"
+                            "  border: 1px solid %2; border-radius: 10px;"
                             "  padding: 0 10px; font-size: 12px; font-weight: 600;"
                             "}"
                             "QPushButton:hover { background: %3; }")
-                            .arg(dark ? ink() : QStringLiteral("#334155"),
-                                 dark ? QStringLiteral("rgba(255,255,255,0.15)")
-                                      : QStringLiteral("#CBD5E1"),
-                                 dark ? QStringLiteral("#262B34")
-                                      : QStringLiteral("#F8FAFC"),
-                                 dark ? QStringLiteral("transparent")
-                                      : QStringLiteral("#FFFFFF"));
+                            .arg(ink(),
+                                 BlopOverlay::css(BlopOverlay::borderColor()),
+                                 BlopOverlay::css(BlopOverlay::hoverFill()),
+                                 BlopOverlay::css(BlopOverlay::inputBg()));
   if (m_btnOverlayGoogle)
     m_btnOverlayGoogle->setStyleSheet(quiet);
   for (const char *name :
@@ -583,13 +583,17 @@ void CalendarDayView::applyOverlaySheet() {
     }
   }
   if (m_btnOverlayAdd) {
+    QColor ah = BlopOverlay::accent();
+    ah = ah.darker(112);
     m_btnOverlayAdd->setStyleSheet(QStringLiteral(
         "QPushButton {"
-        "  color: #FFFFFF; background: #2563EB; border: none;"
-        "  border-radius: 6px; padding: 0 14px;"
-        "  font-size: 12px; font-weight: 600;"
+        "  color: %1; background: %2; border: none;"
+        "  border-radius: 10px; padding: 0 14px;"
+        "  font-size: 13px; font-weight: 600;"
         "}"
-        "QPushButton:hover { background: #1D4ED8; }"));
+        "QPushButton:hover { background: %3; }")
+        .arg(BlopOverlay::css(BlopOverlay::accentText()),
+             BlopOverlay::css(BlopOverlay::accent()), BlopOverlay::css(ah)));
   }
   if (m_btnClose) {
     m_btnClose->setStyleSheet(QStringLiteral(
@@ -643,23 +647,19 @@ void CalendarDayView::applyCompactChrome() {
             .arg(m_compact ? 12 : 13));
   }
   if (m_btnAdd) {
-    const bool dark = BlopTheme::instance().isDark();
     const QString pill = QStringLiteral(
         "QPushButton {"
         "  color: %1; font-size: 12px; font-weight: 600;"
         "  background: %2; border: 1px solid %3;"
-        "  border-radius: 6px; padding: 0 12px;"
+        "  border-radius: 10px; padding: 0 12px;"
         "  min-height: %4px; max-height: %4px;"
         "}"
         "QPushButton:hover { background: %5; }")
                              .arg(ink(),
-                                  dark ? QStringLiteral("#1C2028")
-                                       : QStringLiteral("#FFFFFF"),
-                                  dark ? QStringLiteral("rgba(255,255,255,0.12)")
-                                       : QStringLiteral("#E5E7EB"),
+                                  BlopOverlay::css(BlopOverlay::inputBg()),
+                                  BlopOverlay::css(BlopOverlay::borderColor()),
                                   QString::number(UiScale::dp(30)),
-                                  dark ? QStringLiteral("#262B34")
-                                       : QStringLiteral("#F9FAFB"));
+                                  BlopOverlay::css(BlopOverlay::hoverFill()));
     if (m_compact) {
       m_btnAdd->setFlat(false);
       m_btnAdd->setFixedHeight(UiScale::dp(30));
@@ -918,6 +918,7 @@ void CalendarDayView::showEventMenu(const CalendarEvent &e,
   QList<BlopInWindowMenu::Item> items;
   BlopInWindowMenu::Item edit;
   edit.label = QStringLiteral("Bearbeiten");
+  edit.glyph = QStringLiteral("pencil");
   edit.handler = [this, e]() {
     // The hit widget only carries id/title; load the full event.
     CalendarEvent full = CalendarService::instance().eventById(e.id);
@@ -932,6 +933,7 @@ void CalendarDayView::showEventMenu(const CalendarEvent &e,
   items.push_back(edit);
   BlopInWindowMenu::Item del;
   del.label = QStringLiteral("Löschen");
+  del.glyph = QStringLiteral("trash");
   del.destructive = true;
   del.handler = [this, e]() { confirmDelete(e); };
   items.push_back(del);

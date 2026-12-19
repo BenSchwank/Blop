@@ -482,7 +482,9 @@ void NoteToolbarBase::activate(int index) {
   case NoteToolTile::Tool:
     if (tileActive(t)) {
       // Zweiter Klick aufs aktive Werkzeug: kontextabhaengige Einstellungen.
-      if (!NoteToolSettings::quickModelFor(t.mode).empty) {
+      // Formen/Lineal behalten ihre eigenen Popover (Float-Dock).
+      if (!NoteToolSettings::modelFor(t.mode).empty &&
+          t.mode != ToolMode::Shape && t.mode != ToolMode::Ruler) {
         const QPointF c = t.path.isEmpty() ? t.rect.center() : t.iconCenter;
         emit settingsPopupRequested(mapToGlobal(c.toPoint()));
         break;
@@ -570,10 +572,12 @@ void NoteToolbarBase::activate(int index) {
 }
 
 void NoteToolbarBase::openToolSettings(const QPoint &globalPos) {
-  // Werkzeuge ohne Schnell-Modell (kein Farbe/Staerke) springen direkt in
-  // den Werkzeuge-Tab des "Seite & Notiz"-Overlays.
-  if (NoteToolSettings::quickModelFor(
-          ToolManager::instance().activeToolMode()).empty)
+  // Werkzeuge ohne Einstellungs-Modell (Hand, Laser) springen direkt in
+  // den Werkzeuge-Tab des "Seite & Notiz"-Overlays. Formen/Lineal ebenfalls —
+  // ihre eigenen Popover oeffnen die Float-/Bar-Docks selbst.
+  const ToolMode mode = ToolManager::instance().activeToolMode();
+  if (NoteToolSettings::modelFor(mode).empty || mode == ToolMode::Shape ||
+      mode == ToolMode::Ruler)
     emit toolSettingsOverlayRequested();
   else
     emit settingsPopupRequested(globalPos);
@@ -1599,7 +1603,13 @@ void NoteRadiantToolbar::activate(int index) {
     return;
   }
   if (t.action == NoteToolTile::Tool && tileActive(t) && activeQuickEmpty) {
-    // Zweiter Tipp aufs aktive Werkzeug ohne Schnell-Modell: nichts extra.
+    // Werkzeuge ohne Ringe, aber mit Modell (Auswahl, Bild, ...):
+    // zweiter Tipp oeffnet das Kontext-Panel statt der Ringe.
+    if (!NoteToolSettings::modelFor(t.mode).empty &&
+        t.mode != ToolMode::Shape && t.mode != ToolMode::Ruler) {
+      const QPointF c = t.rect.center();
+      emit settingsPopupRequested(mapToGlobal(c.toPoint()));
+    }
     return;
   }
   if (t.action == NoteToolTile::Tool && hasModel && tileActive(t)) {
@@ -2253,7 +2263,7 @@ NoteToolbarHost::NoteToolbarHost(QWidget *surface)
                 return;
               auto &mgr = ToolManager::instance();
               ToolMode mode = mgr.activeToolMode();
-              if (NoteToolSettings::quickModelFor(mode).empty)
+              if (NoteToolSettings::modelFor(mode).empty)
                 mode = ToolMode::Pen;
               if (m_settingsPopup->open() && m_settingsPopup->mode() == mode) {
                 m_settingsPopup->closePopup();
@@ -2315,6 +2325,10 @@ QWidget *NoteToolbarHost::activeWidget() const {
     break;
   }
   return m_float;
+}
+
+NoteToolbarBase *NoteToolbarHost::activeToolbar() const {
+  return qobject_cast<NoteToolbarBase *>(activeWidget());
 }
 
 void NoteToolbarHost::setVisible(bool on) {

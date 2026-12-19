@@ -12,6 +12,7 @@
 #include "blop_dialogs.h"
 #include "blop_theme.h"
 #include "bloplocale.h"
+#include "blopoverlaystyle.h"
 #include "blop_scroll.h"
 #include "blopripple.h"
 #include "blopstyle.h"
@@ -156,13 +157,8 @@ public:
         hl->setContentsMargins(0, 0, 0, 0);
         hl->setSpacing(12);
 
-#ifndef Q_OS_ANDROID
-        const QString titleCol = QStringLiteral("#1C1E24");
-        const QString subCol = QStringLiteral("#6B6F76");
-#else
         const QString titleCol = settingsInk();
         const QString subCol = settingsInkMuted();
-#endif
         m_titleLbl = new QLabel(m_title, m_header);
         setThemedQss(m_titleLbl, QStringLiteral(
             "color: %1; font-size: 22px; font-weight: 700; letter-spacing: -0.3px;"
@@ -396,6 +392,37 @@ private:
 
 } // namespace
 
+// Gemeinsame An/Aus-Pille fuer alle Bool-Settings (vorher mischten sich die
+// runde AutoSave-Pille mit eckigen makeQuietAction-Buttons — zwei Looks fuer
+// dieselbe Control-Art). Text + Farben folgen dem Checked-Zustand.
+static void styleBoolToggle(QPushButton *b) {
+    if (!b)
+        return;
+    b->setObjectName(QStringLiteral("SettingsBoolToggle"));
+    b->setCheckable(true);
+    b->setCursor(Qt::PointingHandCursor);
+    b->setFixedHeight(UiScale::dp(32));
+    b->setMinimumWidth(UiScale::dp(52));
+    const bool on = b->isChecked();
+    b->setText(on ? QStringLiteral("An") : QStringLiteral("Aus"));
+    b->setStyleSheet(QStringLiteral(
+        "QPushButton#SettingsBoolToggle {"
+        "  border: none; border-radius: 16px; padding: 0 14px;"
+        "  font-size: 12px; font-weight: 600;"
+        "  color: %1; background: %2;"
+        "}")
+                         .arg(on ? BlopOverlay::css(BlopOverlay::accentText())
+                                 : BlopOverlay::css(BlopOverlay::textSecondary()),
+                              on ? BlopOverlay::css(BlopOverlay::accent())
+                                 : BlopOverlay::css(BlopOverlay::inputBg())));
+}
+
+static QPushButton *makeBoolToggle(QWidget *parent) {
+    auto *b = new QPushButton(parent);
+    styleBoolToggle(b);
+    return b;
+}
+
 // v3.18.5: Android-safe text prompt. Replaces QInputDialog::getText which
 // spawns a top-level QWindow and trips the Qt 6.10 EGL deadlock when
 // another EGL surface is contended. The prompt is built as a plain child
@@ -545,9 +572,11 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
 #ifndef Q_OS_ANDROID
     setThemedQss(hero, QStringLiteral(
         "#SettingsHero {"
-        "  background-color: #FFFFFF;"
-        "  border-bottom: 1px solid rgba(20,24,40,0.10);"
-        "}"));
+        "  background-color: %1;"
+        "  border-bottom: 1px solid %2;"
+        "}")
+        .arg(settingsContentRowBg().name(QColor::HexRgb),
+             BlopOverlay::css(BlopOverlay::borderColor())));
 #else
     if (useSettingsPaper()) {
         setLiteralQss(hero, QStringLiteral(
@@ -988,14 +1017,18 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                 QStringLiteral(
                     "QPushButton { background-color: %1;"
                     "  border-radius: %2px;"
-                    "  border: 2px solid rgba(55,53,47,0.12); }"
-                    "QPushButton:hover { border: 2px solid rgba(55,53,47,0.35); }"
+                    "  border: 2px solid %3; }"
+                    "QPushButton:hover { border: 2px solid %4; }"
                     "QPushButton:checked {"
-                    "  border: 2.5px solid #1D4ED8;"
-                    "  outline: 2px solid #BFDBFE;"
+                    "  border: 2.5px solid %5;"
+                    "  outline: 2px solid %6;"
                     "}")
                     .arg(ch.color.name(QColor::HexRgb),
-                         QString::number(swatch / 2)));
+                         QString::number(swatch / 2),
+                         BlopOverlay::css(BlopOverlay::borderColor()),
+                         BlopOverlay::css(BlopOverlay::accentBorder()),
+                         BlopOverlay::css(BlopOverlay::accent()),
+                         BlopOverlay::css(BlopOverlay::accentSoft())));
             b->setChecked(ch.accent == activeAccent);
             accentGroup->addButton(b, static_cast<int>(ch.accent));
             BlopRipple::attachPressFeedback(b, 0.88);
@@ -1218,21 +1251,19 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                 QStringLiteral("start startup bibliothek letzte notiz")));
         }
 
-        auto *btnMotion = makeQuietAction(cardTheme, QStringLiteral("Aus"));
-        btnMotion->setCheckable(true);
+        auto *btnMotion = makeBoolToggle(cardTheme);
         {
             QSettings st(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
             btnMotion->setChecked(
                 st.value(QStringLiteral("ui/reduceMotion"), false).toBool());
         }
-        btnMotion->setText(btnMotion->isChecked() ? QStringLiteral("An")
-                                                  : QStringLiteral("Aus"));
+        styleBoolToggle(btnMotion);
         btnMotion->setToolTip(
             QStringLiteral("Weniger Animationen in Einstellungen und UI"));
         connect(btnMotion, &QPushButton::toggled, this, [this, btnMotion](bool on) {
             QSettings s(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
             s.setValue(QStringLiteral("ui/reduceMotion"), on);
-            btnMotion->setText(on ? QStringLiteral("An") : QStringLiteral("Aus"));
+            styleBoolToggle(btnMotion);
             emit appPrefsChanged();
         });
         cardTheme->addBodyWidget(makePropertyRow(
@@ -1443,39 +1474,19 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
             cardLook, QStringLiteral("Standard-Vorlage"), tplSeg, false,
             QStringLiteral("vorlage kariert punktiert liniert leer paper")));
 
-        auto *autoToggle = new QPushButton(cardLook);
-        autoToggle->setObjectName(QStringLiteral("SettingsAutoSaveToggle"));
-        autoToggle->setCheckable(true);
-        autoToggle->setCursor(Qt::PointingHandCursor);
-        autoToggle->setFixedHeight(UiScale::dp(32));
-        autoToggle->setMinimumWidth(UiScale::dp(52));
+        auto *autoToggle = makeBoolToggle(cardLook);
         {
             QSettings st(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
             const int ms =
                 st.value(QStringLiteral("ui/autoSaveMs"), 1500).toInt();
             autoToggle->setChecked(ms >= 0);
         }
-        auto restyleAuto = [autoToggle]() {
-            const bool on = autoToggle->isChecked();
-            autoToggle->setText(on ? QStringLiteral("An")
-                                   : QStringLiteral("Aus"));
-            autoToggle->setStyleSheet(QStringLiteral(
-                "QPushButton#SettingsAutoSaveToggle {"
-                "  border: none; border-radius: 16px; padding: 0 14px;"
-                "  font-size: 12px; font-weight: 600;"
-                "  color: %1; background: %2;"
-                "}")
-                                          .arg(on ? QStringLiteral("#FFFFFF")
-                                                  : QStringLiteral("#475569"),
-                                               on ? QStringLiteral("#2563EB")
-                                                  : QStringLiteral("#E2E8F0")));
-        };
-        restyleAuto();
+        styleBoolToggle(autoToggle);
         connect(autoToggle, &QPushButton::toggled, this,
-                [this, restyleAuto](bool on) {
+                [this, autoToggle](bool on) {
                     QSettings s(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
                     s.setValue(QStringLiteral("ui/autoSaveMs"), on ? 1500 : -1);
-                    restyleAuto();
+                    styleBoolToggle(autoToggle);
                     emit appPrefsChanged();
                 });
         cardLook->addBodyWidget(makePropertyRow(
@@ -1524,23 +1535,20 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
             false,
             QStringLiteral("seitenfarbe paper page color hell dunkel")));
 
-        auto *btnConfirm = makeQuietAction(cardLook, QStringLiteral("An"));
-        btnConfirm->setCheckable(true);
+        auto *btnConfirm = makeBoolToggle(cardLook);
         {
             QSettings st(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
             btnConfirm->setChecked(
                 st.value(QStringLiteral("ui/confirmDelete"), true).toBool());
         }
-        btnConfirm->setText(btnConfirm->isChecked() ? QStringLiteral("An")
-                                                    : QStringLiteral("Aus"));
+        styleBoolToggle(btnConfirm);
         btnConfirm->setToolTip(
             QStringLiteral("Vor dem Löschen einer Notiz nachfragen"));
         connect(btnConfirm, &QPushButton::toggled, this,
                 [this, btnConfirm](bool on) {
                     QSettings s(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
                     s.setValue(QStringLiteral("ui/confirmDelete"), on);
-                    btnConfirm->setText(on ? QStringLiteral("An")
-                                           : QStringLiteral("Aus"));
+                    styleBoolToggle(btnConfirm);
                     emit appPrefsChanged();
                 });
         cardLook->addBodyWidget(makePropertyRow(
@@ -1741,29 +1749,35 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
             "QListWidget {"
             "  background: transparent;"
             "  border: none;"
-            "  color: #334155;"
+            "  color: %1;"
             "  padding: 0;"
             "  outline: none;"
             "}"
             "QListWidget::item {"
-            "  background: #FFFFFF;"
-            "  border: 1px solid #E2E8F0;"
+            "  background: %2;"
+            "  border: 1px solid %3;"
             "  border-radius: 8px;"
             "  margin: 0 0 8px 0;"
             "  padding: 0 14px;"
             "  min-height: 44px;"
-            "  color: #334155;"
+            "  color: %1;"
             "}"
             "QListWidget::item:selected {"
-            "  background: #EFF6FF;"
-            "  border: 1.5px solid #2563EB;"
-            "  color: #1E3A8A;"
+            "  background: %4;"
+            "  border: 1.5px solid %5;"
+            "  color: %5;"
             "  font-weight: 600;"
             "}"
             "QListWidget::item:hover:!selected {"
-            "  background: #F8FAFC;"
-            "  border: 1px solid #CBD5E1;"
-            "}"));
+            "  background: %6;"
+            "  border: 1px solid %3;"
+            "}")
+            .arg(BlopOverlay::css(BlopOverlay::textPrimary()),
+                 BlopOverlay::css(BlopOverlay::inputBg()),
+                 BlopOverlay::css(BlopOverlay::borderColor()),
+                 BlopOverlay::css(BlopOverlay::accentSoft()),
+                 BlopOverlay::css(BlopOverlay::accent()),
+                 BlopOverlay::css(BlopOverlay::hoverFill())));
         m_profileList->setMinimumHeight(UiScale::dp(100));
         m_profileList->setMaximumHeight(UiScale::dp(120));
         m_profileList->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
@@ -1979,11 +1993,15 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
             btnConnect->setMinimumWidth(UiScale::dp(110));
             setLiteralQss(btnConnect, QStringLiteral(
                 "QPushButton {"
-                "  color: #334155; background: #FFFFFF;"
-                "  border: 1px solid #CBD5E1; border-radius: 6px;"
+                "  color: %1; background: %2;"
+                "  border: 1px solid %3; border-radius: 10px;"
                 "  padding: 0 14px; font-size: 12px; font-weight: 600;"
                 "}"
-                "QPushButton:hover { border-color: #94A3B8; background: #F8FAFC; }"));
+                "QPushButton:hover { background: %4; }")
+                .arg(BlopOverlay::css(BlopOverlay::textPrimary()),
+                     BlopOverlay::css(BlopOverlay::inputBg()),
+                     BlopOverlay::css(BlopOverlay::borderColor()),
+                     BlopOverlay::css(BlopOverlay::hoverFill())));
             auto *btnPrimary =
                 makeQuietAction(actions, QStringLiteral("Als Primär"));
             auto *btnFolder =
@@ -2162,17 +2180,7 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         customUrl->setFixedHeight(UiScale::dp(32));
         customUrl->setMinimumWidth(UiScale::dp(220));
         customUrl->setMaximumWidth(UiScale::dp(280));
-#ifndef Q_OS_ANDROID
-        setLiteralQss(customUrl, QStringLiteral(
-            "QLineEdit {"
-            "  background: #FFFFFF; color: #0F172A;"
-            "  border: 1px solid #CBD5E1; border-radius: 6px;"
-            "  padding: 0 10px; font-size: 12px;"
-            "}"
-            "QLineEdit:focus { border-color: #2563EB; }"));
-#else
         setTokenQss(customUrl, "input");
-#endif
         auto *btnEmbed =
             makeQuietAction(cardStorage, QStringLiteral("Verbinden →"));
         connect(btnEmbed, &QPushButton::clicked, this,
@@ -2353,21 +2361,19 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
       {
         // Opt-in crash upload (enforced in blopInitCrashReporting; applies
         // after the next start). Default: off.
-        auto *btnCrash = makeQuietAction(cardSystem, QStringLiteral("Aus"));
-        btnCrash->setCheckable(true);
+        auto *btnCrash = makeBoolToggle(cardSystem);
         btnCrash->setChecked(
             QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
                 .value(QStringLiteral("privacy/crashUpload"), false)
                 .toBool());
-        btnCrash->setText(btnCrash->isChecked() ? QStringLiteral("An")
-                                                : QStringLiteral("Aus"));
+        styleBoolToggle(btnCrash);
         btnCrash->setToolTip(QStringLiteral(
             "Anonyme Absturzberichte an die Entwickler senden "
             "(gilt ab dem nächsten Start)"));
         connect(btnCrash, &QPushButton::toggled, this, [btnCrash](bool on) {
           QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
               .setValue(QStringLiteral("privacy/crashUpload"), on);
-          btnCrash->setText(on ? QStringLiteral("An") : QStringLiteral("Aus"));
+          styleBoolToggle(btnCrash);
         });
         cardSystem->addBodyWidget(makePropertyRow(
             cardSystem, QStringLiteral("Absturzberichte senden"), btnCrash,
@@ -2375,16 +2381,14 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
             QStringLiteral("absturz crash bericht datenschutz sentry")));
       }
 
-      auto *btnTrace = makeQuietAction(cardSystem, QStringLiteral("Aus"));
-      btnTrace->setCheckable(true);
+      auto *btnTrace = makeBoolToggle(cardSystem);
       btnTrace->setChecked(BlopDiag::sessionTraceActive());
-      btnTrace->setText(btnTrace->isChecked() ? QStringLiteral("An")
-                                              : QStringLiteral("Aus"));
+      styleBoolToggle(btnTrace);
       btnTrace->setToolTip(QStringLiteral(
           "Session-Trace nur für lokale Agent-/QA-Sessions"));
       connect(btnTrace, &QPushButton::toggled, this, [btnTrace](bool on) {
         BlopDiag::setSessionTraceEnabled(on);
-        btnTrace->setText(on ? QStringLiteral("An") : QStringLiteral("Aus"));
+        styleBoolToggle(btnTrace);
       });
       cardSystem->addBodyWidget(makePropertyRow(
           cardSystem, QStringLiteral("Session-Trace"), btnTrace,
@@ -2396,22 +2400,20 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
           QStringLiteral("trace diagnose debug entwickler")));
 
 #ifndef Q_OS_ANDROID
-      auto *btnTbDebug = makeQuietAction(cardSystem, QStringLiteral("Aus"));
-      btnTbDebug->setCheckable(true);
+      auto *btnTbDebug = makeBoolToggle(cardSystem);
       {
         QSettings s(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
         btnTbDebug->setChecked(
             s.value(QStringLiteral("diag/toolbarDebug"), false).toBool() ||
             qEnvironmentVariableIsSet("BLOP_TOOLBAR_DEBUG"));
       }
-      btnTbDebug->setText(btnTbDebug->isChecked() ? QStringLiteral("An")
-                                                  : QStringLiteral("Aus"));
+      styleBoolToggle(btnTbDebug);
       btnTbDebug->setToolTip(
           QStringLiteral("Toolbar-Debug-Palette in der Notiz"));
       connect(btnTbDebug, &QPushButton::toggled, this, [btnTbDebug](bool on) {
         QSettings s(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
         s.setValue(QStringLiteral("diag/toolbarDebug"), on);
-        btnTbDebug->setText(on ? QStringLiteral("An") : QStringLiteral("Aus"));
+        styleBoolToggle(btnTbDebug);
       });
       cardSystem->addBodyWidget(makePropertyRow(
           cardSystem, QStringLiteral("Toolbar-Debug"), btnTbDebug, true,
@@ -2639,7 +2641,7 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                 "QScrollArea > QWidget > QWidget { background: %1; }")
                 .arg(contentHex) +
             (useSettingsPaper() ? BlopStyle::paperScrollbarQss()
-                                : QString());
+                                : BlopStyle::darkScrollbarQss());
 
         for (BlopSettingsCard *c : allCards) {
             c->setNavPanelMode(true);
@@ -2911,7 +2913,8 @@ void SettingsDialog::refreshTheme() {
                 "QScrollArea > QWidget { background: %1; }"
                 "QScrollArea > QWidget > QWidget { background: %1; }")
                 .arg(contentHex) +
-            (useSettingsPaper() ? BlopStyle::paperScrollbarQss() : QString());
+            (useSettingsPaper() ? BlopStyle::paperScrollbarQss()
+                                : BlopStyle::darkScrollbarQss());
         sa->setStyleSheet(scrollQss);
         if (sa->viewport()) {
             sa->viewport()->setAutoFillBackground(true);
@@ -3029,11 +3032,13 @@ void SettingsDialog::onProfileContextMenu(const QPoint &pos) {
     QList<BlopInWindowMenu::Item> items;
     BlopInWindowMenu::Item edit;
     edit.label = QStringLiteral("Bearbeiten");
+    edit.glyph = QStringLiteral("pencil");
     edit.handler = [this, itemId]() { openEditor(itemId); };
     items.append(edit);
 
     BlopInWindowMenu::Item rename;
     rename.label = QStringLiteral("Umbenennen");
+    rename.glyph = QStringLiteral("compose");
     rename.handler = [this, itemId, itemText]() {
         bool ok = false;
         QString text = blopPromptText(
@@ -3050,6 +3055,7 @@ void SettingsDialog::onProfileContextMenu(const QPoint &pos) {
 
     BlopInWindowMenu::Item del;
     del.label = QStringLiteral("L\u00F6schen");
+    del.glyph = QStringLiteral("trash");
     del.destructive = true;
     del.handler = [this, itemId]() {
         if (blopConfirm(this, QStringLiteral("L\u00F6schen"),

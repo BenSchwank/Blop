@@ -31,6 +31,10 @@ public:
   bool editMode() const { return m_editMode; }
   void showCalendarMaximized();
 
+  /// Dev-Hook (BLOP_UI_OVERLAYS): oeffnet die Kopf-Menues direkt.
+  void debugShowOverflowMenu() { showOverflowMenu(); }
+  void debugShowBlocksMenu() { showBlocksMenu(); }
+
 signals:
   void openNotePath(const QString &path);
   void newNoteRequested();

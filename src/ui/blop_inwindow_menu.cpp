@@ -155,14 +155,39 @@ private:
   bool m_dismissing{false};
 };
 
-QString itemStyle(bool destructive) {
-  return BlopStyle::menuItemQss(destructive);
+QString itemStyle(bool destructive, BlopOverlay::Context ctx) {
+  // Items: transparent, 13px, abgerundeter 8dp-Hover — destruktiv rot.
+  const QString fg = destructive ? BlopOverlay::css(BlopOverlay::destructive())
+                                 : BlopOverlay::css(BlopOverlay::textPrimary());
+  const QColor hover =
+      destructive ? QColor(BlopOverlay::destructive().red(),
+                           BlopOverlay::destructive().green(),
+                           BlopOverlay::destructive().blue(), 30)
+                  : BlopOverlay::hoverFill();
+  const QColor press =
+      destructive ? QColor(BlopOverlay::destructive().red(),
+                           BlopOverlay::destructive().green(),
+                           BlopOverlay::destructive().blue(), 60)
+                  : BlopOverlay::pressFill();
+  Q_UNUSED(ctx);
+  return QStringLiteral(
+             "QPushButton {"
+             "  background: transparent; color: %1; border: none;"
+             "  text-align: left; padding: 0 %2px;"
+             "  font-size: 13px; font-weight: 500; border-radius: %3px;"
+             "}"
+             "QPushButton:hover { background: %4; }"
+             "QPushButton:pressed { background: %5; }"
+             "QPushButton:focus { outline: none; }")
+      .arg(fg, QString::number(UiScale::dp(12)),
+           QString::number(UiScale::dp(8)), BlopOverlay::css(hover),
+           BlopOverlay::css(press));
 }
 
 } // namespace
 
-void show(QWidget *anchor, const QPoint &anchorGlobal,
-          const QList<Item> &items) {
+void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
+          BlopOverlay::Context ctx) {
   if (!anchor || items.isEmpty()) {
     return;
   }
@@ -177,21 +202,9 @@ void show(QWidget *anchor, const QPoint &anchorGlobal,
   auto *frame = new QFrame(backdrop);
   frame->setObjectName(QStringLiteral("BlopInWindowMenuFrame"));
   frame->setAttribute(Qt::WA_StyledBackground, true);
-  // Light: paper menu. Dark: NoteChrome elevated (same as editor overlays).
-  if (!BlopTheme::instance().isDark()) {
-    frame->setStyleSheet(BlopStyle::paperMenuFrameQss());
-  } else {
-    frame->setStyleSheet(QStringLiteral(
-                             "#BlopInWindowMenuFrame {"
-                             "  background-color: %1;"
-                             "  border: 1px solid %2;"
-                             "  border-radius: %3px;"
-                             "}")
-                             .arg(NoteChrome::panelElevated().name(QColor::HexRgb),
-                                  NoteChrome::borderSoft().name(QColor::HexRgb),
-                                  QString::number(
-                                      UiScale::dp(BlopStyle::radiusLgDp()))));
-  }
+  frame->setStyleSheet(BlopOverlay::cardQss(
+      QStringLiteral("#BlopInWindowMenuFrame"),
+      BlopOverlay::kMenuRadiusDp));
   if (!qobject_cast<QGraphicsDropShadowEffect *>(frame->graphicsEffect())) {
     auto *shadow = new QGraphicsDropShadowEffect(frame);
     shadow->setBlurRadius(UiScale::dp(20));
@@ -218,8 +231,9 @@ void show(QWidget *anchor, const QPoint &anchorGlobal,
 
   int totalContentHeight = vlay->contentsMargins().top() +
                            vlay->contentsMargins().bottom();
-  const int separatorH = UiScale::dp(1) + UiScale::dp(12); // 1px line + 6px top/bottom margin (matches blopWebMenuStyleSheet)
-  const int itemH = UiScale::dp(BlopStyle::touchTargetMinDp() + 4);
+  const int separatorH = UiScale::dp(1) + UiScale::dp(12); // 1px + 6px oben/unten
+  const int itemH = UiScale::dp(34);
+  const int glyphPx = UiScale::dp(16);
   int filledRows = 0;
 
   for (const Item &it : items) {
@@ -227,26 +241,24 @@ void show(QWidget *anchor, const QPoint &anchorGlobal,
       auto *sep = new QFrame(frame);
       sep->setFrameShape(QFrame::HLine);
       sep->setStyleSheet(
-          BlopTheme::instance().isDark()
-              ? QStringLiteral(
-                    "QFrame { background: %1; border: none; max-height: 1px;"
-                    "  margin: 6px 10px; }")
-                    .arg(NoteChrome::borderSoft().name(QColor::HexRgb))
-              : BlopStyle::paperMenuSeparatorQss());
+          QStringLiteral("QFrame { background: %1; border: none;"
+                         "  max-height: 1px; margin: %2px %3px; }")
+              .arg(BlopOverlay::css(BlopOverlay::borderColor()),
+                   QString::number(UiScale::dp(6)),
+                   QString::number(UiScale::dp(10))));
       vlay->addWidget(sep);
       totalContentHeight += separatorH;
       continue;
     }
 
     if (it.header) {
-      auto *hdr = new QLabel(it.label, frame);
+      auto *hdr = new QLabel(it.label.toUpper(), frame);
       hdr->setAttribute(Qt::WA_TransparentForMouseEvents, true);
-      hdr->setStyleSheet(
-          QStringLiteral("QLabel {"
-                         "  color: #94A3B8; font-size: 10px; font-weight: 700;"
-                         "  background: transparent; border: none;"
-                         "  padding: 6px 12px 4px;"
-                         "}"));
+      hdr->setStyleSheet(BlopOverlay::sectionLabelQss() +
+                         QStringLiteral("QLabel { padding: %1px %2px %3px; }")
+                             .arg(QString::number(UiScale::dp(6)),
+                                  QString::number(UiScale::dp(12)),
+                                  QString::number(UiScale::dp(4))));
       vlay->addWidget(hdr);
       totalContentHeight += UiScale::dp(22) + vlay->spacing();
       ++filledRows;
@@ -254,13 +266,44 @@ void show(QWidget *anchor, const QPoint &anchorGlobal,
     }
 
     auto *btn = new QPushButton(it.label, frame);
-    if (!it.icon.isNull()) {
-      btn->setIcon(it.icon);
-      btn->setIconSize(QSize(UiScale::dp(18), UiScale::dp(18)));
+    // Glyph (Lucide, 16dp) vor QIcon-Field — beides funktioniert.
+    QIcon ic;
+    if (!it.glyph.isEmpty()) {
+      ic = BlopOverlay::glyphIcon(
+          it.glyph,
+          it.destructive ? BlopOverlay::destructive()
+                         : BlopOverlay::textSecondary(),
+          glyphPx);
+    }
+    if (ic.isNull() && !it.icon.isNull())
+      ic = it.icon;
+    if (!ic.isNull()) {
+      btn->setIcon(ic);
+      btn->setIconSize(QSize(glyphPx, glyphPx));
+    }
+    // Rechter Indikator: Akzent-Check bei checked, sonst muted
+    // chevron-right bei submenu-Eintraegen (oeffnet Folgemenue).
+    QIcon rightIc;
+    if (it.checkable && it.checked)
+      rightIc = BlopOverlay::glyphIcon(
+          QStringLiteral("check"), BlopOverlay::accent(ctx), glyphPx);
+    else if (it.submenu)
+      rightIc = BlopOverlay::glyphIcon(
+          QStringLiteral("chevron_right"), BlopOverlay::textMuted(), glyphPx);
+    if (!rightIc.isNull()) {
+      auto *mark = new QLabel(btn);
+      mark->setPixmap(rightIc.pixmap(QSize(glyphPx, glyphPx)));
+      mark->setFixedSize(glyphPx, glyphPx);
+      mark->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+      auto *l = new QHBoxLayout(btn);
+      l->setContentsMargins(0, 0, UiScale::dp(10), 0);
+      l->addStretch();
+      l->addWidget(mark);
     }
     btn->setCursor(Qt::PointingHandCursor);
     btn->setMinimumHeight(itemH);
-    btn->setStyleSheet(itemStyle(it.destructive));
+    btn->setMaximumHeight(itemH);
+    btn->setStyleSheet(itemStyle(it.destructive, ctx));
     btn->setFocusPolicy(Qt::NoFocus);
 
     auto handler = it.handler;

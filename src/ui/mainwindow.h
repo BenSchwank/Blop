@@ -339,6 +339,14 @@ private slots:
   void refreshToolOptionButtons();
   /// Dev harness (BLOP_UI_SNAPSHOT, Schritt 19): Werkzeuge-Tab + ⋯-Panel.
   void debugSnapshotToolOverlay(const QString &dir);
+  /// Dev-Hook BLOP_UI_OVERLAYS: oeffnet alle Overlays/Dialoge/Menues
+  /// einmal, speichert dark/light PNGs + index.log nach `rootDir`.
+  void runOverlayGallery(const QString &rootDir);
+  void runStrukturShot(const QString &rootDir);
+  /// Dev-Hook BLOP_UI_TOUR: filmt die eigene UI (H.264 mp4 via Qt
+  /// Multimedia + Keyframe-PNGs + tour.log), waehrend eine
+  /// automatisierte Klick-Tour durchs Redesign laeuft. _Exit(0).
+  void runUiTour(const QString &outDir);
   void syncPageSettingsPanelFromEditor();
   void onTogglePageManager();
   void onEditorNoteOverflowMenu();
@@ -432,6 +440,7 @@ private:
   bool editorTabIsWorkspace(QWidget *w) const;
   int findWorkspaceTabIndex(const QString &kind) const;
   void openLoadedA4Note(const QString &path, const QString &fileName, Note note);
+  void openStrukturPath(const QString &absolutePath);
   void applyTheme();
   void refreshSidebarSearchHint();
   void refreshSidebarHeaderChrome();
@@ -568,7 +577,6 @@ private:
   void showStrukturBackPill(StrukturNoteEditor *source, const QString &notePath);
   void syncStrukturBackPill();
   void styleStrukturBackPill();
-  void refreshEditorThemeToggle();
   void returnToStruktur();
   void applyNoteChromeTheme();
   /// Dark note: icon rail + sidebar header stay the title-bar color; the list well shifts.
@@ -951,6 +959,7 @@ private:
   QPushButton *m_btnUiTouch{nullptr};
 
   QButtonGroup *m_grpPageStyle{nullptr};
+  QButtonGroup *m_grpPaperColor{nullptr};
   QPushButton *m_btnStyleBlank{nullptr};
   QPushButton *m_btnStyleLined{nullptr};
   QPushButton *m_btnStyleSquared{nullptr};
@@ -971,8 +980,6 @@ private:
 
   /// A4-Notiz: ⋯-Menü in der Desktop-Titelleiste (kein Floating-Button)
   ModernButton *m_btnEditorNoteOverflow{nullptr};
-  /// Open note: Hell/Dunkel without leaving the editor (sidebar stays Obsidian).
-  ModernButton *m_btnEditorThemeToggle{nullptr};
   ModernButton *m_btnTitleBarBell{nullptr};
   /// A4-Notiz: Seitenmanager (gleiche Rolle wie Android-Topbar-Button)
   ModernButton *m_btnTitleBarPageManager{nullptr};

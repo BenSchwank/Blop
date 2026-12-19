@@ -1,6 +1,8 @@
 #include "toolpickeroverlay.h"
 
 #include "blop_theme.h"
+#include "blopstyle.h"
+#include "blopoverlaystyle.h"
 #include "moderntoolbar.h"
 #include "notechrome.h"
 #include "tools/ToolManager.h"
@@ -99,7 +101,7 @@ ToolPickerOverlay::ToolPickerOverlay(QWidget *host, const QColor &accent,
   setAttribute(Qt::WA_StyledBackground, true);
   setFocusPolicy(Qt::StrongFocus);
   setStyleSheet(QStringLiteral("background: %1;")
-                    .arg(BlopTheme::scrimColor().name(QColor::HexArgb)));
+                    .arg(BlopOverlay::css(BlopOverlay::scrim())));
 
   auto *card = new QFrame(this);
   card->setObjectName(QStringLiteral("ToolPickerCard"));
@@ -133,7 +135,7 @@ ToolPickerOverlay::ToolPickerOverlay(QWidget *host, const QColor &accent,
 
   auto *title = new QLabel(QStringLiteral("Neues Tool wählen"), card);
   title->setStyleSheet(QStringLiteral(
-      "font-size: 20px; font-weight: 800; letter-spacing: -0.3px;"));
+      "font-size: 15px; font-weight: 600;"));
   root->addWidget(title);
 
   auto *tabRow = new QHBoxLayout();
@@ -161,7 +163,10 @@ ToolPickerOverlay::ToolPickerOverlay(QWidget *host, const QColor &accent,
   auto *scroll = new QScrollArea(card);
   scroll->setWidgetResizable(true);
   scroll->setFrameShape(QFrame::NoFrame);
-  scroll->setStyleSheet(QStringLiteral("background: transparent; border: none;"));
+  scroll->setStyleSheet(
+      QStringLiteral("QScrollArea { background: transparent; border: none; }") +
+      (BlopTheme::instance().isDark() ? BlopStyle::darkScrollbarQss()
+                                     : BlopStyle::paperScrollbarQss()));
   m_gridHost = new QWidget(scroll);
   m_gridHost->setStyleSheet(QStringLiteral("background: transparent;"));
   scroll->setWidget(m_gridHost);

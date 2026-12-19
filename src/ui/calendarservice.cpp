@@ -239,7 +239,6 @@ void CalendarService::googleRequest(
             const int status =
                 reply->attribute(QNetworkRequest::HttpStatusCodeAttribute)
                     .toInt();
-            const QString err = reply->errorString();
             const bool netErr = reply->error() != QNetworkReply::NoError;
             reply->deleteLater();
             nam->deleteLater();
@@ -270,7 +269,8 @@ void CalendarService::googleRequest(
               return;
             }
             if (netErr && status == 0)
-              emit googleSyncFailed(err);
+              emit googleSyncFailed(QStringLiteral(
+                  "Google Kalender ist gerade nicht erreichbar"));
             if (done)
               done(status, raw);
           });
@@ -506,7 +506,14 @@ void CalendarService::refreshGoogle() {
       if (status == 401)
         handleGoogleUnauthorized();
       else
-        emit googleSyncFailed(reply->errorString());
+        emit googleSyncFailed(status > 0
+                                  ? QStringLiteral("Google-Kalender konnte "
+                                                   "nicht synchronisiert "
+                                                   "werden (HTTP %1)")
+                                        .arg(status)
+                                  : QStringLiteral("Google Kalender ist "
+                                                   "gerade nicht "
+                                                   "erreichbar"));
       return;
     }
     const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());

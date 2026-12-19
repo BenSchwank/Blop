@@ -463,36 +463,60 @@ void AndroidPhoneToolbar::showOverflowMenu() {
   // when a background accessibility service holds the EGL surface
   // (Qt 6.10 + Android 16). Use the in-window QFrame replacement instead.
   QList<BlopInWindowMenu::Item> items;
-  auto addToolEntry = [&](const QString &label, ToolMode mode) {
-    items.append({label, QIcon(), [safe, mode]() {
-                    if (safe) safe->selectTool(mode);
-                  }, false, false});
+  auto addToolEntry = [&](const QString &label, const QString &glyph,
+                         ToolMode mode) {
+    BlopInWindowMenu::Item it;
+    it.label = label;
+    it.glyph = glyph;
+    it.handler = [safe, mode]() {
+      if (safe)
+        safe->selectTool(mode);
+    };
+    items.append(it);
   };
-  addToolEntry(QStringLiteral("Bleistift"), ToolMode::Pencil);
-  addToolEntry(QStringLiteral("Marker"), ToolMode::Highlighter);
-  addToolEntry(QStringLiteral("Lineal"), ToolMode::Ruler);
-  addToolEntry(QStringLiteral("Form"), ToolMode::Shape);
-  addToolEntry(QStringLiteral("Notizzettel"), ToolMode::StickyNote);
-  addToolEntry(QStringLiteral("Text"), ToolMode::Text);
-  addToolEntry(QStringLiteral("Bild"), ToolMode::Image);
-  addToolEntry(QStringLiteral("Hand"), ToolMode::Hand);
-  items.append({QString(), QIcon(), {}, false, true});
-  items.append({QStringLiteral("Toolbar einklappen"), QIcon(), [safe]() {
-                  if (safe) safe->setCollapsed(true);
-                }, false, false});
-  items.append({QStringLiteral("Zur Übersicht"), QIcon(), [safe]() {
-                  if (safe) emit safe->backToOverviewRequested();
-                }, false, false});
+  addToolEntry(QStringLiteral("Bleistift"), QStringLiteral("pencil"),
+               ToolMode::Pencil);
+  addToolEntry(QStringLiteral("Marker"), QStringLiteral("highlighter"),
+               ToolMode::Highlighter);
+  addToolEntry(QStringLiteral("Lineal"), QStringLiteral("ruler"),
+               ToolMode::Ruler);
+  addToolEntry(QStringLiteral("Form"), QStringLiteral("shape"),
+               ToolMode::Shape);
+  addToolEntry(QStringLiteral("Notizzettel"), QStringLiteral("stickynote"),
+               ToolMode::StickyNote);
+  addToolEntry(QStringLiteral("Text"), QStringLiteral("text"), ToolMode::Text);
+  addToolEntry(QStringLiteral("Bild"), QStringLiteral("image"),
+               ToolMode::Image);
+  addToolEntry(QStringLiteral("Hand"), QStringLiteral("hand"), ToolMode::Hand);
+  BlopInWindowMenu::Item sep;
+  sep.separator = true;
+  items.append(sep);
+  BlopInWindowMenu::Item collapse;
+  collapse.label = QStringLiteral("Toolbar einklappen");
+  collapse.glyph = QStringLiteral("chevron_down");
+  collapse.handler = [safe]() {
+    if (safe)
+      safe->setCollapsed(true);
+  };
+  items.append(collapse);
+  BlopInWindowMenu::Item overview;
+  overview.label = QStringLiteral("Zur Übersicht");
+  overview.glyph = QStringLiteral("overview");
+  overview.handler = [safe]() {
+    if (safe)
+      emit safe->backToOverviewRequested();
+  };
+  items.append(overview);
 
   // Anchor at the top-center of the overflow pill; helper clamps to window.
   const QPoint anchor =
       btnOverflow->mapToGlobal(QPoint(btnOverflow->width() / 2, 0));
-  BlopInWindowMenu::show(this, anchor, items);
+  BlopInWindowMenu::show(this, anchor, items, BlopOverlay::Context::Editor);
   return;
 #else
   auto *menu = new QMenu(this);
   menu->setAttribute(Qt::WA_DeleteOnClose);
-  menu->setStyleSheet(phoneMenuStyleSheet());
+  menu->setStyleSheet(BlopOverlay::menuQss());
 
   auto addToolEntry = [&](const QString &label, ToolMode mode) {
     QAction *a = menu->addAction(label);

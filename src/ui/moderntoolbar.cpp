@@ -1,7 +1,9 @@
 #include "moderntoolbar.h"
 #include "lucideicons.h"
 #include "blop_theme.h"
+#include "blopstyle.h"
 #include "blop_dialogs.h"
+#include "blopoverlaystyle.h"
 #include "blopripple.h"
 #include "notechrome.h"
 #include "UIStyles.h"
@@ -1311,13 +1313,7 @@ void ToolbarBtn::contextMenuEvent(QContextMenuEvent *e) {
     return;
   }
   QMenu menu(this);
-  menu.setStyleSheet(QStringLiteral(
-      "QMenu { background: %1; color: %2; border: 1px solid %3; padding: 4px; }"
-      "QMenu::item { padding: 6px 16px; }"
-      "QMenu::item:selected { background: rgba(91,157,255,0.28); }")
-                         .arg(NoteChrome::panelElevated().name(),
-                              NoteChrome::textPrimary().name(),
-                              NoteChrome::border().name()));
+  menu.setStyleSheet(BlopOverlay::menuQss());
   QAction *up = menu.addAction(tr("Nach oben"));
   QAction *down = menu.addAction(tr("Nach unten"));
   menu.addSeparator();
@@ -4207,7 +4203,10 @@ void ModernToolbar::showMarkupLibrary() {
   auto *scroll = new QScrollArea(card);
   scroll->setWidgetResizable(true);
   scroll->setFrameShape(QFrame::NoFrame);
-  scroll->setStyleSheet(QStringLiteral("background: transparent;"));
+  scroll->setStyleSheet(
+      QStringLiteral("QScrollArea { background: transparent; border: none; }") +
+      (BlopTheme::instance().isDark() ? BlopStyle::darkScrollbarQss()
+                                     : BlopStyle::paperScrollbarQss()));
   auto *pagesHost = new QWidget(scroll);
   auto *pagesLay = new QVBoxLayout(pagesHost);
   pagesLay->setContentsMargins(0, 0, 0, 0);
@@ -4381,6 +4380,7 @@ void ModernToolbar::showMarkupLibrary() {
       connect(tile, &QWidget::customContextMenuRequested, tile,
               [tile, itemId, layer](const QPoint &pos) {
                 QMenu menu(tile);
+                menu.setStyleSheet(BlopOverlay::menuQss());
                 QAction *del =
                     menu.addAction(ModernToolbar::tr("Entfernen"));
                 if (menu.exec(tile->mapToGlobal(pos)) == del) {
@@ -5550,6 +5550,7 @@ void ModernToolbar::setRailDockEdge(RailDockEdge edge, bool persist,
 
 void ModernToolbar::showRailDockEdgeMenu(const QPoint &globalPos) {
   QMenu menu(this);
+  menu.setStyleSheet(BlopOverlay::menuQss());
   auto addEdge = [&](const QString &label, RailDockEdge edge) {
     QAction *a = menu.addAction(label);
     a->setCheckable(true);
@@ -6567,16 +6568,7 @@ void ModernToolbar::showToolFlyout(ToolMode mode) {
     return;
 
   QMenu menu(this);
-  menu.setStyleSheet(QStringLiteral(
-      "QMenu { background: %1; color: %2; border: 1px solid %3; padding: 10px; }"
-      "QMenu::item { padding: 10px 22px; border-radius: 8px; min-height: 28px; }"
-      "QMenu::item:selected { background: rgba(91,157,255,0.28); }"
-      "QMenu::item:checked { color: %4; font-weight: 700; }"
-      "QMenu::separator { height: 1px; background: %3; margin: 8px 6px; }")
-                         .arg(NoteChrome::panelElevated().name(),
-                              NoteChrome::textPrimary().name(),
-                              NoteChrome::border().name(),
-                              NoteChrome::accent().name()));
+  menu.setStyleSheet(BlopOverlay::menuQss());
 
   if (mode == ToolMode::Lasso) {
     auto *freehand = menu.addAction(tr("Freihand-Auswahl"));

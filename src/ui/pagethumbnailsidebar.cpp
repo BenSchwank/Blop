@@ -842,79 +842,97 @@ void PageThumbnailSidebar::showItemContextMenu(const QPoint &pos) {
     return;
   const int idx = item->data(Qt::UserRole).toInt();
   QList<BlopInWindowMenu::Item> items;
-  items.push_back({QStringLiteral("Öffnen"), QIcon(), [this, idx]() {
-                     emit pageSelected(idx);
-                   }});
-  items.push_back({m_view->isPageBookmarked(idx)
-                       ? QStringLiteral("Lesezeichen entfernen")
-                       : QStringLiteral("Lesezeichen setzen"),
-                   QIcon(),
-                   [this, idx]() {
-                     m_view->togglePageBookmark(idx);
-                     rebuild();
-                     emit pagesMutated();
-                   }});
-  items.push_back({QStringLiteral("Duplizieren"), QIcon(), [this, idx]() {
-                     m_view->duplicatePage(idx);
-                     rebuild();
-                     emit pagesMutated();
-                   }});
+  auto addItem = [&items](const QString &label, const QString &glyph,
+                          std::function<void()> handler,
+                          bool destructive = false) {
+    BlopInWindowMenu::Item it;
+    it.label = label;
+    it.glyph = glyph;
+    it.handler = std::move(handler);
+    it.destructive = destructive;
+    items.push_back(it);
+  };
+  addItem(QStringLiteral("Öffnen"), QStringLiteral("open"), [this, idx]() {
+    emit pageSelected(idx);
+  });
+  const bool bookmarked = m_view->isPageBookmarked(idx);
+  BlopInWindowMenu::Item bm;
+  bm.label = bookmarked ? QStringLiteral("Lesezeichen entfernen")
+                        : QStringLiteral("Lesezeichen setzen");
+  bm.glyph = QStringLiteral("bookmark");
+  bm.checkable = true;
+  bm.checked = bookmarked;
+  bm.handler = [this, idx]() {
+    m_view->togglePageBookmark(idx);
+    rebuild();
+    emit pagesMutated();
+  };
+  items.push_back(bm);
+  addItem(QStringLiteral("Duplizieren"), QStringLiteral("copy"), [this, idx]() {
+    m_view->duplicatePage(idx);
+    rebuild();
+    emit pagesMutated();
+  });
   if (idx > 0) {
-    items.push_back({QStringLiteral("Nach oben"), QIcon(), [this, idx]() {
-                       m_view->movePage(idx, idx - 1);
-                       rebuild();
-                       emit pagesMutated();
-                       emit pageSelected(idx - 1);
-                     }});
+    addItem(QStringLiteral("Nach oben"), QStringLiteral("chevron_up"),
+            [this, idx]() {
+              m_view->movePage(idx, idx - 1);
+              rebuild();
+              emit pagesMutated();
+              emit pageSelected(idx - 1);
+            });
   }
   if (m_view->pageCount() > idx + 1) {
-    items.push_back({QStringLiteral("Nach unten"), QIcon(), [this, idx]() {
-                       m_view->movePage(idx, idx + 1);
-                       rebuild();
-                       emit pagesMutated();
-                       emit pageSelected(idx + 1);
-                     }});
+    addItem(QStringLiteral("Nach unten"), QStringLiteral("chevron_down"),
+            [this, idx]() {
+              m_view->movePage(idx, idx + 1);
+              rebuild();
+              emit pagesMutated();
+              emit pageSelected(idx + 1);
+            });
   }
-  items.push_back({QStringLiteral("90° drehen"), QIcon(), [this, idx]() {
-                     m_view->rotatePage(idx, 1);
-                     rebuild();
-                     emit pagesMutated();
-                   }});
-  items.push_back({QStringLiteral("Umbenennen…"), QIcon(), [this, idx]() {
-                     const QString cur = m_view->pageTitle(idx);
-                     const QString name = BlopDialogs::promptText(
-                         this, QStringLiteral("Seite umbenennen"),
-                         QStringLiteral("Name"), cur);
-                     if (!name.isEmpty()) {
-                       m_view->renamePage(idx, name);
-                       rebuild();
-                     }
-                   }});
-  items.push_back({QStringLiteral("Alle Seiten…"), QIcon(), [this]() {
-                     emit openAllPagesRequested();
-                   }});
+  addItem(QStringLiteral("90° drehen"), QStringLiteral("history"),
+          [this, idx]() {
+            m_view->rotatePage(idx, 1);
+            rebuild();
+            emit pagesMutated();
+          });
+  addItem(QStringLiteral("Umbenennen…"), QStringLiteral("pencil"),
+          [this, idx]() {
+            const QString cur = m_view->pageTitle(idx);
+            const QString name =
+                BlopDialogs::promptText(this, QStringLiteral("Seite umbenennen"),
+                                        QStringLiteral("Name"), cur);
+            if (!name.isEmpty()) {
+              m_view->renamePage(idx, name);
+              rebuild();
+            }
+          });
+  addItem(QStringLiteral("Alle Seiten…"), QStringLiteral("grid_tiles"),
+          [this]() { emit openAllPagesRequested(); });
   BlopInWindowMenu::Item sep;
   sep.separator = true;
   items.push_back(sep);
-  items.push_back({QStringLiteral("Löschen"), QIcon(),
-                   [this, idx]() {
-                     if (m_view->pageCount() <= 1) {
-                       BlopDialogs::notify(
-                           this, QStringLiteral("Seite löschen"),
-                           QStringLiteral("Mindestens eine Seite muss bleiben."));
-                       return;
-                     }
-                     if (!BlopDialogs::confirm(
-                             this, QStringLiteral("Seite löschen"),
-                             QStringLiteral("Seite %1 wirklich löschen?")
-                                 .arg(idx + 1),
-                             QStringLiteral("Löschen"),
-                             QStringLiteral("Abbrechen")))
-                       return;
-                     m_view->deletePage(idx);
-                     rebuild();
-                     emit pagesMutated();
-                   },
-                   true});
-  BlopInWindowMenu::show(this, m_list->viewport()->mapToGlobal(pos), items);
+  addItem(
+      QStringLiteral("Löschen"), QStringLiteral("trash"),
+      [this, idx]() {
+        if (m_view->pageCount() <= 1) {
+          BlopDialogs::notify(
+              this, QStringLiteral("Seite löschen"),
+              QStringLiteral("Mindestens eine Seite muss bleiben."));
+          return;
+        }
+        if (!BlopDialogs::confirm(this, QStringLiteral("Seite löschen"),
+                                  QStringLiteral("Seite %1 wirklich löschen?")
+                                      .arg(idx + 1),
+                                  QStringLiteral("Löschen"),
+                                  QStringLiteral("Abbrechen")))
+          return;
+        m_view->deletePage(idx);
+        rebuild();
+        emit pagesMutated();
+      },
+      true);
+  BlopInWindowMenu::show(this, m_list->viewport()->mapToGlobal(pos), items,
+                         BlopOverlay::Context::Editor);
 }

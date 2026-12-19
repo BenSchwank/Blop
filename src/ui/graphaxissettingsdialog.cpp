@@ -1,14 +1,15 @@
 #include "graphaxissettingsdialog.h"
 #include "blop_dialogs.h"
+#include "blopoverlaystyle.h"
 #include "tools/GraphCanvasItem.h"
+#include "uiscale.h"
 
 #include <QComboBox>
-#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
-#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPushButton>
 #include <QSpinBox>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -17,26 +18,72 @@ namespace {
 constexpr int kTickAuto = 0;
 constexpr int kTickStep = 1;
 constexpr int kTickCount = 2;
+constexpr BlopOverlay::Context kCtx = BlopOverlay::Context::Editor;
+
+QLabel *formLabel(const QString &text, QWidget *parent) {
+  auto *l = new QLabel(text, parent);
+  l->setStyleSheet(
+      QStringLiteral("color: %1; font-size: 12px; background: transparent;")
+          .arg(BlopOverlay::css(BlopOverlay::textSecondary())));
+  return l;
+}
 } // namespace
 
 GraphAxisSettingsDialog::GraphAxisSettingsDialog(GraphCanvasItem *graph, QWidget *parent)
     : QDialog(parent), m_graph(graph) {
     setWindowTitle(tr("Koordinatensystem"));
     setModal(true);
-    resize(380, 420);
+    setMinimumWidth(UiScale::dp(380));
+    // Weiche Karte wie die anderen Editor-Dialoge (BlopModal nutzt ownedSheetFill).
+    setProperty("blopOwnsBackground", true);
+    setProperty("blopSoftCardShadow", true);
+    setStyleSheet(QStringLiteral("QDialog { background: transparent; }"));
 
     auto *v = new QVBoxLayout(this);
-    v->addWidget(new QLabel(tr("Achsenbereich (Datenkoordinaten):"), this));
+    v->setContentsMargins(UiScale::dp(20), UiScale::dp(18), UiScale::dp(20),
+                          UiScale::dp(18));
+    v->setSpacing(UiScale::dp(12));
+
+    auto *titleRow = new QHBoxLayout();
+    titleRow->setSpacing(UiScale::dp(8));
+    auto *title = new QLabel(tr("Koordinatensystem"), this);
+    title->setStyleSheet(BlopOverlay::titleQss());
+    titleRow->addWidget(title, 1);
+    auto *btnClose = new QPushButton(this);
+    btnClose->setCursor(Qt::PointingHandCursor);
+    btnClose->setFocusPolicy(Qt::NoFocus);
+    btnClose->setFixedSize(UiScale::dp(28), UiScale::dp(28));
+    btnClose->setIcon(BlopOverlay::glyphIcon(QStringLiteral("close"),
+                                             BlopOverlay::textSecondary(),
+                                             UiScale::dp(13)));
+    btnClose->setStyleSheet(QStringLiteral(
+        "QPushButton { background: transparent; border: none;"
+        "  border-radius: %1px; }"
+        "QPushButton:hover { background: %2; }")
+                                .arg(QString::number(UiScale::dp(8)),
+                                     BlopOverlay::css(BlopOverlay::hoverFill())));
+    connect(btnClose, &QPushButton::clicked, this, &QDialog::reject);
+    titleRow->addWidget(btnClose);
+    v->addLayout(titleRow);
+
+    auto *head = new QLabel(tr("Achsenbereich (Datenkoordinaten):"), this);
+    head->setStyleSheet(BlopOverlay::sectionLabelQss());
+    v->addWidget(head);
 
     auto *form = new QFormLayout();
+    form->setLabelAlignment(Qt::AlignLeft);
+    form->setHorizontalSpacing(UiScale::dp(10));
+    form->setVerticalSpacing(UiScale::dp(6));
     m_xMin = new QDoubleSpinBox(this);
     m_xMax = new QDoubleSpinBox(this);
     m_yMin = new QDoubleSpinBox(this);
     m_yMax = new QDoubleSpinBox(this);
+    const QString inQss = BlopOverlay::inputQss(kCtx);
     for (auto *s : {m_xMin, m_xMax, m_yMin, m_yMax}) {
         s->setDecimals(4);
         s->setRange(-1e6, 1e6);
         s->setSingleStep(0.5);
+        s->setStyleSheet(inQss);
     }
 
     if (m_graph) {
@@ -47,14 +94,21 @@ GraphAxisSettingsDialog::GraphAxisSettingsDialog(GraphCanvasItem *graph, QWidget
         m_yMax->setValue(d.yMax);
     }
 
-    form->addRow(tr("x min"), m_xMin);
-    form->addRow(tr("x max"), m_xMax);
-    form->addRow(tr("y min"), m_yMin);
-    form->addRow(tr("y max"), m_yMax);
+    form->addRow(formLabel(tr("x min"), this), m_xMin);
+    form->addRow(formLabel(tr("x max"), this), m_xMax);
+    form->addRow(formLabel(tr("y min"), this), m_yMin);
+    form->addRow(formLabel(tr("y max"), this), m_yMax);
     v->addLayout(form);
 
-    auto *tickGrp = new QGroupBox(tr("Teilstriche / Skala"), this);
+    auto *tickHead = new QLabel(tr("TEILSTRICHE / SKALA"), this);
+    tickHead->setStyleSheet(BlopOverlay::sectionLabelQss());
+    v->addWidget(tickHead);
+    auto *tickGrp = new QWidget(this);
     auto *tickLay = new QFormLayout(tickGrp);
+    tickLay->setLabelAlignment(Qt::AlignLeft);
+    tickLay->setContentsMargins(0, 0, 0, 0);
+    tickLay->setHorizontalSpacing(UiScale::dp(10));
+    tickLay->setVerticalSpacing(UiScale::dp(6));
 
     auto addModeCombo = [](QComboBox *cb) {
         cb->addItem(tr("Automatisch"), kTickAuto);
@@ -81,34 +135,39 @@ GraphAxisSettingsDialog::GraphAxisSettingsDialog(GraphCanvasItem *graph, QWidget
     m_yTickCount = new QSpinBox(this);
     m_yTickCount->setRange(2, 32);
 
+    for (QWidget *w : std::initializer_list<QWidget *>{
+             m_xTickMode, m_yTickMode, m_xTickStep, m_yTickStep, m_xTickCount,
+             m_yTickCount})
+        w->setStyleSheet(inQss);
+
     m_xStepRow = new QWidget(this);
     auto *xStepL = new QHBoxLayout(m_xStepRow);
     xStepL->setContentsMargins(0, 0, 0, 0);
-    xStepL->addWidget(new QLabel(tr("Abstand x:"), this));
+    xStepL->addWidget(formLabel(tr("Abstand x:"), this));
     xStepL->addWidget(m_xTickStep, 1);
 
     m_xCountRow = new QWidget(this);
     auto *xCountL = new QHBoxLayout(m_xCountRow);
     xCountL->setContentsMargins(0, 0, 0, 0);
-    xCountL->addWidget(new QLabel(tr("Intervalle x:"), this));
+    xCountL->addWidget(formLabel(tr("Intervalle x:"), this));
     xCountL->addWidget(m_xTickCount, 1);
 
     m_yStepRow = new QWidget(this);
     auto *yStepL = new QHBoxLayout(m_yStepRow);
     yStepL->setContentsMargins(0, 0, 0, 0);
-    yStepL->addWidget(new QLabel(tr("Abstand y:"), this));
+    yStepL->addWidget(formLabel(tr("Abstand y:"), this));
     yStepL->addWidget(m_yTickStep, 1);
 
     m_yCountRow = new QWidget(this);
     auto *yCountL = new QHBoxLayout(m_yCountRow);
     yCountL->setContentsMargins(0, 0, 0, 0);
-    yCountL->addWidget(new QLabel(tr("Intervalle y:"), this));
+    yCountL->addWidget(formLabel(tr("Intervalle y:"), this));
     yCountL->addWidget(m_yTickCount, 1);
 
-    tickLay->addRow(tr("x-Achse"), m_xTickMode);
+    tickLay->addRow(formLabel(tr("x-Achse"), this), m_xTickMode);
     tickLay->addRow(QString(), m_xStepRow);
     tickLay->addRow(QString(), m_xCountRow);
-    tickLay->addRow(tr("y-Achse"), m_yTickMode);
+    tickLay->addRow(formLabel(tr("y-Achse"), this), m_yTickMode);
     tickLay->addRow(QString(), m_yStepRow);
     tickLay->addRow(QString(), m_yCountRow);
     v->addWidget(tickGrp);
@@ -132,10 +191,24 @@ GraphAxisSettingsDialog::GraphAxisSettingsDialog(GraphCanvasItem *graph, QWidget
     onXTickModeChanged(m_xTickMode->currentIndex());
     onYTickModeChanged(m_yTickMode->currentIndex());
 
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    v->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, this, &GraphAxisSettingsDialog::apply);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    auto *btnRow = new QHBoxLayout();
+    const auto m = BlopOverlay::buttonRowMetrics();
+    btnRow->setSpacing(m.spacing);
+    btnRow->setContentsMargins(0, m.marginTop, 0, 0);
+    btnRow->addStretch(1);
+    auto *cancel = new QPushButton(tr("Abbrechen"), this);
+    cancel->setStyleSheet(BlopOverlay::buttonSecondaryQss());
+    cancel->setCursor(Qt::PointingHandCursor);
+    auto *applyBtn = new QPushButton(tr("Übernehmen"), this);
+    applyBtn->setStyleSheet(BlopOverlay::buttonPrimaryQss(kCtx));
+    applyBtn->setDefault(true);
+    applyBtn->setCursor(Qt::PointingHandCursor);
+    btnRow->addWidget(cancel);
+    btnRow->addWidget(applyBtn);
+    v->addLayout(btnRow);
+    connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+    connect(applyBtn, &QPushButton::clicked, this,
+            &GraphAxisSettingsDialog::apply);
 }
 
 void GraphAxisSettingsDialog::onXTickModeChanged(int index) {

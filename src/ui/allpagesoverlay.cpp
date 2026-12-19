@@ -3,6 +3,7 @@
 #include "blop_dialogs.h"
 #include "blop_modal.h"
 #include "blop_theme.h"
+#include "blopoverlaystyle.h"
 #include "multipagenoteview.h"
 #include "notechrome.h"
 #include "uiscale.h"
@@ -156,13 +157,16 @@ void AllPagesOverlay::present() {
     }
     if (m_card->parentWidget() != this)
       m_card->setParent(this);
+    // Breite/Hoehe gehoeren in den present()-Aufruf: nachtraegliche Setter
+    // verlieren gegen die laufende Oeffnen-Animation (die Endgeometrie wurde
+    // vorher eingefroren) — die Karte blieb sonst bei ~420dp stehen und die
+    // Kopfzeile quetschte Titel + Buttons zusammen.
+    const int targetW = qBound(UiScale::dp(720), int(host->width() * 0.58),
+                               qMax(UiScale::dp(360),
+                                    host->width() - 2 * UiScale::dp(24)));
     m_modal = BlopModal::present(host, m_card, BlopModal::Mode::Card,
-                                 QStringLiteral("Alle Seiten"));
+                                 QStringLiteral("Alle Seiten"), targetW, 0.80);
     if (m_modal) {
-      m_modal->setPreferredCardWidth(
-          qBound(UiScale::dp(520), host->width() - UiScale::dp(56),
-                 UiScale::dp(760)));
-      m_modal->setPreferredCardHeightFrac(0.72);
       connect(m_modal, &BlopModal::dismissed, this, [this]() {
         if (m_card && m_card->parentWidget() != this)
           m_card->setParent(this);
@@ -264,44 +268,44 @@ void AllPagesOverlay::refreshChrome() {
   m_card->setProperty("blopAllPagesSheet", true);
   m_card->setProperty("blopSoftCardShadow", true);
   m_card->setProperty("blopNoteChrome", false);
-  const bool dark = BlopTheme::instance().isDark();
-  const QString ink = dark ? QStringLiteral("#F8FAFC") : QStringLiteral("#111827");
-  const QString quietBg =
-      dark ? QStringLiteral("rgba(255,255,255,0.08)") : QStringLiteral("#FFFFFF");
-  const QString quietHover =
-      dark ? QStringLiteral("rgba(255,255,255,0.14)") : QStringLiteral("#F9FAFB");
-  const QString quietBorder =
-      dark ? QStringLiteral("rgba(255,255,255,0.10)") : QStringLiteral("#E5E7EB");
+  constexpr BlopOverlay::Context kCtx = BlopOverlay::Context::Editor;
+  const QString ink = BlopOverlay::css(BlopOverlay::textPrimary());
+  const QString quietBg = BlopOverlay::css(BlopOverlay::inputBg());
+  const QString quietHover = BlopOverlay::css(BlopOverlay::hoverFill());
+  const QString quietBorder = BlopOverlay::css(BlopOverlay::borderColor());
   const QString pill = QStringLiteral(
       "QPushButton {"
       "  background: %1; color: %2; border: 1px solid %3;"
-      "  border-radius: 6px; padding: 0 12px;"
-      "  font-size: 12px; font-weight: 600;"
+      "  border-radius: 10px; padding: 0 14px;"
+      "  font-size: 13px; font-weight: 600;"
       "}"
       "QPushButton:hover { background: %4; }");
   if (m_btnAdd) {
-    m_btnAdd->setStyleSheet(pill.arg(QStringLiteral("#5B9DFF"),
-                                     QStringLiteral("#FFFFFF"),
-                                     QStringLiteral("#5B9DFF"),
-                                     QStringLiteral("#7EB2FF")));
+    const QString acc = BlopOverlay::css(BlopOverlay::accent(kCtx));
+    QColor hov = BlopOverlay::accent(kCtx);
+    hov = hov.darker(112);
+    m_btnAdd->setStyleSheet(
+        pill.arg(acc, BlopOverlay::css(BlopOverlay::accentText()), acc,
+                 BlopOverlay::css(hov)));
   }
   if (m_btnDup)
     m_btnDup->setStyleSheet(pill.arg(quietBg, ink, quietBorder, quietHover));
   if (m_btnDel) {
     m_btnDel->setStyleSheet(pill.arg(
-        quietBg, QStringLiteral("#EF4444"), quietBorder,
+        quietBg, BlopOverlay::css(BlopOverlay::destructive()), quietBorder,
         QStringLiteral("rgba(239,68,68,0.15)")));
   }
   if (m_btnClose) {
+    m_btnClose->setText(QString());
+    m_btnClose->setIcon(BlopOverlay::glyphIcon(
+        QStringLiteral("close"), BlopOverlay::textSecondary(),
+        UiScale::dp(14)));
     m_btnClose->setStyleSheet(pill.arg(QStringLiteral("transparent"), ink,
                                        QStringLiteral("transparent"),
                                        quietHover));
   }
-  if (m_title) {
-    m_title->setStyleSheet(QStringLiteral(
-        "color: %1; font-size: 16px; font-weight: 600; background: transparent;")
-                               .arg(ink));
-  }
+  if (m_title)
+    m_title->setStyleSheet(BlopOverlay::titleQss());
   m_card->setStyleSheet(QStringLiteral(
       "QWidget#AllPagesCard { background: transparent; border: none; }"
       "QListWidget { background: transparent; border: none; outline: 0; color: %1; }"
@@ -310,9 +314,10 @@ void AllPagesOverlay::refreshChrome() {
       "  border-radius: 8px; padding: 4px;"
       "}"
       "QListWidget::item:selected {"
-      "  border: 2px solid #3B82F6; border-radius: 8px;"
+      "  border: 2px solid %2; border-radius: 8px;"
       "}")
-                             .arg(ink));
+                            .arg(ink,
+                                 BlopOverlay::css(BlopOverlay::accent(kCtx))));
 }
 
 void AllPagesOverlay::paintEvent(QPaintEvent *event) {

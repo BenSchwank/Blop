@@ -6,6 +6,8 @@
 #include <QString>
 #include <functional>
 
+#include "blopoverlaystyle.h"
+
 class QWidget;
 
 /// In-window menu replacement for QMenu. Used on Android where QMenu's
@@ -26,12 +28,21 @@ struct Item {
   bool separator = false;
   /// Non-clickable section title (e.g. ANSICHTSDICHTE).
   bool header = false;
+  /// Lucide glyph name (e.g. "pencil", "trash") drawn left of the label
+  /// at 16dp — preferred over `icon`, which still works.
+  QString glyph;
+  /// Checkable state: shows an accent "check" glyph on the right when set.
+  bool checkable = false;
+  bool checked = false;
+  /// Submenu/navigation entry: muted chevron-right on the right.
+  bool submenu = false;
 };
 
 /// Show a menu containing `items` anchored at `anchorGlobal`. The menu is
 /// clamped to fit within `anchor->window()`'s rect. A semi-transparent
 /// backdrop intercepts touches outside the menu rect and closes it.
-void show(QWidget *anchor, const QPoint &anchorGlobal,
-          const QList<Item> &items);
+/// `ctx` selects the accent (Shell = theme accent, Editor = #5B9DFF).
+void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
+          BlopOverlay::Context ctx = BlopOverlay::Context::Shell);
 
 } // namespace BlopInWindowMenu

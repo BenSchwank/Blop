@@ -35,6 +35,10 @@ public:
   /// Short accent border flash (new tile added in edit mode).
   void pulseHighlight();
 
+  /// Dev-Hook (BLOP_UI_OVERLAYS): Menues der Karte direkt oeffnen.
+  void debugShowStyleMenu() { showStyleMenu(); }
+  void debugShowCalViewMenu();
+
   QSize sizeHint() const override;
   QSize minimumSizeHint() const override;
 

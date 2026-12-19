@@ -2198,11 +2198,18 @@ MultiPageNoteView::MultiPageNoteView(QWidget *parent) : QGraphicsView(parent) {
     const QPoint globalPos =
         btnImport->mapToGlobal(QPoint(btnImport->width() / 2, btnImport->height()));
     QList<BlopInWindowMenu::Item> items;
-    items.append({QStringLiteral("PDF …"), QIcon(),
-                  [this]() { pickAndImportPdf(); }});
-    items.append({QStringLiteral("Bild …"), QIcon(),
-                  [this]() { pickAndAddImagePage(); }});
-    BlopInWindowMenu::show(this, globalPos, items);
+    BlopInWindowMenu::Item pdf;
+    pdf.label = QStringLiteral("PDF …");
+    pdf.glyph = QStringLiteral("file_input");
+    pdf.handler = [this]() { pickAndImportPdf(); };
+    items.append(pdf);
+    BlopInWindowMenu::Item img;
+    img.label = QStringLiteral("Bild …");
+    img.glyph = QStringLiteral("image");
+    img.handler = [this]() { pickAndAddImagePage(); };
+    items.append(img);
+    BlopInWindowMenu::show(this, globalPos, items,
+                           BlopOverlay::Context::Editor);
   });
   auto *btnMore = new QPushButton(QStringLiteral("Mehr"), m_pagesBarCard);
   btnMore->setToolTip(QStringLiteral("Mehr"));
@@ -2695,6 +2702,40 @@ void MultiPageNoteView::accumulateBottomPull(float delta) {
     if (note_)
       scrollToPage(note_->pages.size() - 1);
   }
+}
+
+GraphCanvasItem *MultiPageNoteView::debugAddGraphForOverlays() {
+  if (pageItems_.isEmpty())
+    return nullptr;
+  const QPointF origin = pageItems_[0]->scenePos();
+  const QRectF bb(origin + QPointF(120, 140), QSizeF(460, 340));
+  auto *gi = new GraphCanvasItem(bb);
+  GraphObject d;
+  d.rect = bb;
+  d.xMin = -6.0;
+  d.xMax = 6.0;
+  d.yMin = -4.0;
+  d.yMax = 10.0;
+  GraphFunction fn;
+  fn.expression = QStringLiteral("x^2 - 2");
+  fn.color = QColor(91, 157, 255);
+  fn.visible = true;
+  d.functions.push_back(fn);
+  d.selectedFunction = 0;
+  gi->fromData(d);
+  gi->setZValue(4.0);
+  scene_.addItem(gi);
+  bindGraphItemSignals(gi);
+  scene_.clearSelection();
+  m_selectedGraphItem = gi;
+  gi->setSelected(true);
+  m_graphPanelExplicitOpen = true;
+  m_graphPanelTargetGraph = gi;
+  m_graphQuickAnchorScene = bb.topLeft() + QPointF(40, 40);
+  m_graphQuickPopupWanted = true;
+  bindGraphChrome(gi);
+  refreshGraphPanelForSelection();
+  return gi;
 }
 
 void MultiPageNoteView::debugSnapshotPagesBar(const QString &dir) {
@@ -3765,10 +3806,11 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
       savedCfg.insert(int(vm), mgr.configFor(vm));
     int vpass = 0, vfail = 0;
     for (ToolMode vm : vtools) {
+      // Popup zeigt das VOLL-Modell; die Ringe weiterhin nur quickModelFor.
       const NoteToolSettings::Model model =
-          NoteToolSettings::quickModelFor(vm);
+          NoteToolSettings::modelFor(vm);
       if (model.empty) {
-        log(QStringLiteral("18 mode=%1: skipped (empty quick model)")
+        log(QStringLiteral("18 mode=%1: skipped (empty model)")
                 .arg(int(vm)));
         continue;
       }
@@ -3828,22 +3870,60 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
       }
       int clicks = 0;
       if (pp) {
+        const QRegularExpression rx(
+            QStringLiteral(
+                "g=(\\d+)\\((\\w+)\\) kind=(\\w+) opt=(\\d+)\\((.*)\\) "
+                "sel=(\\d+) val=(.*)"));
         for (int c = 0; c < pp->debugChipCount(); ++c) {
           const QString inf = pp->debugChipInfo(c);
           if (inf == QLatin1String("close") || inf == QLatin1String("editor"))
             continue;
+          const QRegularExpressionMatch mch = rx.match(inf);
+          if (!mch.hasMatch())
+            continue;
+          const int g = mch.captured(1).toInt();
+          const QString kind = mch.captured(3);
+          const int o = mch.captured(4).toInt();
+          const int preSel = mch.captured(6).toInt();
           pp->debugClickChip(c);
           wait(120);
           ++clicks;
-          // Erwartung: die Gruppe des Chips zeigt danach auf dessen Option.
-          const QRegularExpression rx(
-              QStringLiteral("g=(\\d+)\\((\\w+)\\) opt=(\\d+)"));
-          const QRegularExpressionMatch mch = rx.match(inf);
-          if (mch.hasMatch()) {
-            const int g = mch.captured(1).toInt();
-            const int o = mch.captured(3).toInt();
+          const ToolConfig cfgAfter = mgr.configFor(vm);
+          if (kind == QLatin1String("toggle")) {
+            // Schalter: Zustand muss umgekippt sein.
+            const int post = NoteToolSettings::optState(model.groups[g], o,
+                                                      cfgAfter);
+            if (post != preSel)
+              ++vpass;
+            else {
+              ++vfail;
+              log(QStringLiteral("18 %1 FAIL toggle %2 blieb bei %3")
+                      .arg(model.title, inf)
+                      .arg(post));
+            }
+          } else if (kind == QLatin1String("slider")) {
+            // Slider: Klick bei 70% der Spur -> erwarteter Wert.
+            const NoteToolSettings::Group &gr = model.groups[g];
+            const double expected =
+                qRound(((gr.minV + (gr.maxV - gr.minV) * 0.7) - gr.minV) /
+                       gr.step) *
+                    gr.step +
+                gr.minV;
+            const double got =
+                NoteToolSettings::valueOf(gr, cfgAfter);
+            if (qAbs(got - expected) <= gr.step)
+              ++vpass;
+            else {
+              ++vfail;
+              log(QStringLiteral("18 %1 FAIL slider %2 -> %3 statt %4")
+                      .arg(model.title, inf)
+                      .arg(got)
+                      .arg(expected));
+            }
+          } else {
+            // Erwartung: die Gruppe des Chips zeigt danach auf dessen Option.
             const int sel = NoteToolSettings::selectedIndex(
-                model.groups[g], mgr.configFor(vm));
+                model.groups[g], cfgAfter);
             if (sel == o)
               ++vpass;
             else {
@@ -3859,22 +3939,27 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
         // Radiant: Einstellungs-Ring-Tiles (ring 1..3) der Reihe nach
         // klicken. Erwartung: die Gruppe des Tiles (grp) zeigt danach auf
         // dessen Option (value) — egal ob sie vorher schon gewaehlt war.
+        // Ringe indexieren in das SCHNELL-Modell ihres tile.mode (Werkzeuge
+        // ohne Schnell-Modell zeigen die Stift-Tinte als Fallback).
         for (int i = 0; i < tb->debugTileCount(); ++i) {
           const QString inf = tb->debugTileInfo(i);
           const QRegularExpression rxr(
-              QStringLiteral("ring=(\\d+) grp=(-?\\d+) value=(\\d+)"));
+              QStringLiteral("mode=(\\d+) ring=(\\d+) grp=(-?\\d+) value=(\\d+)"));
           const QRegularExpressionMatch mr = rxr.match(inf);
-          if (!mr.hasMatch() || mr.captured(1).toInt() == 0)
+          if (!mr.hasMatch() || mr.captured(2).toInt() == 0)
             continue;
-          const int grp = mr.captured(2).toInt();
-          const int opt = mr.captured(3).toInt();
+          const ToolMode tmode = static_cast<ToolMode>(mr.captured(1).toInt());
+          const int grp = mr.captured(3).toInt();
+          const int opt = mr.captured(4).toInt();
+          const NoteToolSettings::Model ringModel =
+              NoteToolSettings::quickModelFor(tmode);
           tb->debugClickTile(i);
           wait(140);
           ++clicks;
           bool ok = false;
-          if (grp >= 0 && grp < model.groups.size()) {
+          if (grp >= 0 && grp < ringModel.groups.size()) {
             const int sel = NoteToolSettings::selectedIndex(
-                model.groups[grp], mgr.configFor(vm));
+                ringModel.groups[grp], mgr.configFor(tmode));
             ok = (sel == opt);
           }
           if (ok)
@@ -4481,13 +4566,16 @@ void MultiPageNoteView::showBottomMoreMenu() {
              : QCursor::pos();
   QList<BlopInWindowMenu::Item> items;
   if (note_ && !note_->pages.isEmpty()) {
-    items.append({QStringLiteral("Letzte Seite duplizieren"), QIcon(), [this]() {
-                    duplicatePage(note_->pages.size() - 1);
-                  }});
+    BlopInWindowMenu::Item dup;
+    dup.label = QStringLiteral("Letzte Seite duplizieren");
+    dup.glyph = QStringLiteral("copy");
+    dup.handler = [this]() { duplicatePage(note_->pages.size() - 1); };
+    items.append(dup);
   }
   if (items.isEmpty())
     return;
-  BlopInWindowMenu::show(this, globalPos, items);
+  BlopInWindowMenu::show(this, globalPos, items,
+                         BlopOverlay::Context::Editor);
 }
 
 void MultiPageNoteView::ensureSceneRectCoversViewport() {

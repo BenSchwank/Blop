@@ -290,17 +290,19 @@ void LibraryOrgBar::showSortMenu() {
   QList<BlopInWindowMenu::Item> items;
   {
     BlopInWindowMenu::Item recent;
-    recent.label = (m_sort == SortMode::Modified ? QStringLiteral("✓  ")
-                                                 : QStringLiteral("    ")) +
-                   QStringLiteral("Zuletzt geändert");
+    recent.label = QStringLiteral("Zuletzt geändert");
+    recent.glyph = QStringLiteral("clock");
+    recent.checkable = true;
+    recent.checked = (m_sort == SortMode::Modified);
     recent.handler = [this]() { setSortMode(SortMode::Modified); };
     items.push_back(recent);
   }
   {
     BlopInWindowMenu::Item byName;
-    byName.label = (m_sort == SortMode::Name ? QStringLiteral("✓  ")
-                                             : QStringLiteral("    ")) +
-                   QStringLiteral("Name A–Z");
+    byName.label = QStringLiteral("Name A–Z");
+    byName.glyph = QStringLiteral("sort");
+    byName.checkable = true;
+    byName.checked = (m_sort == SortMode::Name);
     byName.handler = [this]() { setSortMode(SortMode::Name); };
     items.push_back(byName);
   }

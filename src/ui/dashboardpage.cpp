@@ -569,14 +569,22 @@ void DashboardPage::showOverflowMenu() {
   if (!anchor)
     return;
   QList<BlopInWindowMenu::Item> items;
-  items.push_back(
-      {QStringLiteral("Blöcke…"), QIcon(), [this]() { showBlocksMenu(); }});
+  BlopInWindowMenu::Item blocks;
+  blocks.label = QStringLiteral("Blöcke…");
+  blocks.glyph = QStringLiteral("grid_tiles");
+  blocks.submenu = true;
+  blocks.handler = [this]() { showBlocksMenu(); };
+  items.push_back(blocks);
   if (m_editMode) {
     BlopInWindowMenu::Item sep;
     sep.separator = true;
     items.push_back(sep);
-    items.push_back({QStringLiteral("Zurücksetzen"), QIcon(),
-                     [this]() { resetLayout(); }, true});
+    BlopInWindowMenu::Item reset;
+    reset.label = QStringLiteral("Zurücksetzen");
+    reset.glyph = QStringLiteral("undo");
+    reset.destructive = true;
+    reset.handler = [this]() { resetLayout(); };
+    items.push_back(reset);
   }
   BlopInWindowMenu::show(
       this, anchor->mapToGlobal(QPoint(0, anchor->height())), items);
@@ -596,20 +604,22 @@ void DashboardPage::showBlocksMenu() {
         break;
       }
     }
-    const QString label =
-        QStringLiteral("%1 %2")
-            .arg(visible ? QStringLiteral("✓") : QStringLiteral("＋"))
-            .arg(DashboardLayoutStore::displayName(id));
-    items.push_back({label, QIcon(), [this, id, visible]() {
-                       if (m_canvas)
-                         m_canvas->setBlockVisible(id, !visible);
-                     }});
+    BlopInWindowMenu::Item it;
+    it.label = DashboardLayoutStore::displayName(id);
+    it.handler = [this, id, visible]() {
+      if (m_canvas)
+        m_canvas->setBlockVisible(id, !visible);
+    };
+    it.checkable = true;
+    it.checked = visible;
+    items.push_back(it);
   }
   BlopInWindowMenu::Item sep;
   sep.separator = true;
   items.push_back(sep);
   BlopInWindowMenu::Item addBanner;
-  addBanner.label = QStringLiteral("＋ Banner hinzufügen");
+  addBanner.label = QStringLiteral("Banner hinzufügen");
+  addBanner.glyph = QStringLiteral("plus");
   addBanner.handler = [this]() {
     if (m_canvas)
       m_canvas->addBanner();

@@ -718,26 +718,23 @@ void PageBookmarkRail::showTabMenu(int page, const QPoint &globalPos) {
                      view->setPageBookmarked(page, true);
                      rebuild();
                      emit pagesMutated();
-                   }});
-  if (m_view->isPageBookmarked(page)) {
-    items.push_back({QStringLiteral("Lesezeichen entfernen"), QIcon(),
-                     [this, view, page]() {
-                       if (!view)
-                         return;
-                       view->setPageBookmarked(page, false);
-                       rebuild();
-                       emit pagesMutated();
-                     }});
-  } else {
-    items.push_back({QStringLiteral("Als Lesezeichen markieren"), QIcon(),
-                     [this, view, page]() {
-                       if (!view)
-                         return;
-                       view->setPageBookmarked(page, true);
-                       rebuild();
-                       emit pagesMutated();
-                     }});
-  }
+                   },
+                   false, false, false, QStringLiteral("pencil")});
+  const bool marked = m_view->isPageBookmarked(page);
+  BlopInWindowMenu::Item bm;
+  bm.label = marked ? QStringLiteral("Lesezeichen entfernen")
+                    : QStringLiteral("Als Lesezeichen markieren");
+  bm.glyph = QStringLiteral("bookmark");
+  bm.checkable = true;
+  bm.checked = marked;
+  bm.handler = [this, view, page, marked]() {
+    if (!view)
+      return;
+    view->setPageBookmarked(page, !marked);
+    rebuild();
+    emit pagesMutated();
+  };
+  items.push_back(bm);
   items.push_back({QStringLiteral("Seite duplizieren"), QIcon(),
                    [this, view, page]() {
                      if (!view)
@@ -746,7 +743,8 @@ void PageBookmarkRail::showTabMenu(int page, const QPoint &globalPos) {
                      rebuild();
                      activate(page + 1);
                      emit pagesMutated();
-                   }});
+                   },
+                   false, false, false, QStringLiteral("copy")});
   BlopInWindowMenu::Item sep;
   sep.separator = true;
   items.push_back(sep);
@@ -771,6 +769,7 @@ void PageBookmarkRail::showTabMenu(int page, const QPoint &globalPos) {
                      rebuild();
                      emit pagesMutated();
                    },
-                   true});
-  BlopInWindowMenu::show(this, globalPos, items);
+                   true, false, false, QStringLiteral("trash")});
+  BlopInWindowMenu::show(this, globalPos, items,
+                         BlopOverlay::Context::Editor);
 }

@@ -18,6 +18,7 @@
 #include <QFont>
 #include <QFontMetrics>
 #include <QFrame>
+#include <QGraphicsDropShadowEffect>
 #include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -27,6 +28,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPlainTextEdit>
+#include <QStyle>
 #include <QPointer>
 #include <QPropertyAnimation>
 #include <QPushButton>
@@ -44,7 +46,23 @@ namespace sp {
 static bool dark() { return BlopTheme::instance().isDark(); }
 static QString hex(const QColor &c) { return c.name(QColor::HexRgb); }
 static QColor page() {
-  return dark() ? QColor(0x1E, 0x1F, 0x24) : BlopStyle::paperBg();
+  return dark() ? QColor(0x1E, 0x1F, 0x24) : QColor(0xFF, 0xFF, 0xFF);
+}
+/// Word/Notion canvas behind the paper sheet — a touch darker than the page
+/// so the sheet reads as a document.
+static QColor canvas() {
+  return dark() ? QColor(0x13, 0x14, 0x17) : QColor(0xED, 0xEF, 0xF3);
+}
+static QString sheetBorder() {
+  return dark() ? QStringLiteral("rgba(255,255,255,0.08)")
+                : QStringLiteral("rgba(15,23,42,0.10)");
+}
+static QColor sheetShadow() {
+  return dark() ? QColor(0, 0, 0, 150) : QColor(15, 23, 42, 26);
+}
+static QString dividerLine() {
+  return dark() ? QStringLiteral("rgba(255,255,255,0.14)")
+                : QStringLiteral("rgba(15,23,42,0.14)");
 }
 static QColor ink() {
   return dark() ? QColor(0xE8, 0xEA, 0xEF) : BlopStyle::paperInk();
@@ -78,7 +96,7 @@ static QColor checkBorder() {
 static QColor selection() {
   if (!dark())
     return BlopStyle::paperPrimaryLight();
-  QColor c = BlopTheme::accentPrimary();
+  QColor c = NoteChrome::accent();
   c.setAlpha(90);
   return c;
 }
@@ -127,8 +145,11 @@ public:
     const int lineCount = qMax(1, text.count(QLatin1Char('\n')) + 1);
     const int byLines = lineCount * fm.lineSpacing() + UiScale::dp(20) +
                         int(document()->documentMargin() * 2);
-    const int byDoc = int(document()->size().height()) + UiScale::dp(16);
-    setFixedHeight(qMax(UiScale::dp(40), qMax(byLines, byDoc)));
+    // QPlainTextDocumentLayout reports size() in *lines*, not pixels.
+    const int byDoc = int(document()->size().height()) * fm.lineSpacing() +
+                      UiScale::dp(16);
+    const int h = qMax(UiScale::dp(40), qMax(byLines, byDoc));
+    setFixedHeight(h);
   }
 
   QString blockKind() const { return m_kind; }
@@ -144,32 +165,40 @@ public:
     const QString sel = sp::selection().name(QColor::HexArgb);
     QString color = ink;
     QString background = QStringLiteral("transparent");
-    QString padding = QStringLiteral("6px 2px");
+    QString padding = QStringLiteral("5px 2px");
     QString radius = QStringLiteral("0");
+    QString border = QStringLiteral("none");
     int px = 16;
     if (kind == QLatin1String("code")) {
       f.setFamily(QStringLiteral("Consolas"));
       px = 14;
       background = sp::hex(sp::codeBg());
-      padding = QStringLiteral("8px 10px");
-      radius = QStringLiteral("8px");
+      border = QStringLiteral("1px solid %1").arg(sp::cardBorder());
+      padding = QStringLiteral("12px 14px");
+      radius = QStringLiteral("10px");
       setPlaceholderText(
           QStringLiteral("Code  ·  Strg+Enter: Code-Block verlassen"));
     } else if (kind == QLatin1String("h1")) {
-      px = 26;
+      px = 30;
       f.setWeight(QFont::Bold);
-      padding = QStringLiteral("10px 2px 4px 2px");
+      padding = QStringLiteral("18px 2px 6px 2px");
       setPlaceholderText(QStringLiteral("Überschrift 1"));
     } else if (kind == QLatin1String("h2")) {
-      px = 20;
+      px = 24;
       f.setWeight(QFont::DemiBold);
-      padding = QStringLiteral("8px 2px 4px 2px");
+      padding = QStringLiteral("14px 2px 5px 2px");
       setPlaceholderText(QStringLiteral("Überschrift 2"));
+    } else if (kind == QLatin1String("h3")) {
+      px = 19;
+      f.setWeight(QFont::DemiBold);
+      padding = QStringLiteral("10px 2px 4px 2px");
+      setPlaceholderText(QStringLiteral("Überschrift 3"));
     } else if (kind == QLatin1String("quote")) {
       color = muted;
       f.setItalic(true);
       setPlaceholderText(QStringLiteral("Zitat"));
-    } else if (kind == QLatin1String("bullet")) {
+    } else if (kind == QLatin1String("bullet") ||
+               kind == QLatin1String("num")) {
       setPlaceholderText(
           QStringLiteral("Listenpunkt  ·  leere Zeile + Enter beendet die Liste"));
     } else if (kind == QLatin1String("todo") ||
@@ -189,11 +218,11 @@ public:
     hint.setAlphaF(0.75);
     setStyleSheet(QStringLiteral(
         "QPlainTextEdit#StrukturParagraph {"
-        "  background: %1; color: %2; border: none; border-radius: %3;"
-        "  padding: %4; selection-background-color: %5;"
-        "  placeholder-text-color: %6;"
+        "  background: %1; color: %2; border: %3; border-radius: %4;"
+        "  padding: %5; selection-background-color: %6;"
+        "  placeholder-text-color: %7;"
         "}")
-                      .arg(background, color, radius, padding, sel,
+                      .arg(background, color, border, radius, padding, sel,
                            hint.name(QColor::HexArgb)));
     QPalette pal = palette();
     pal.setColor(QPalette::PlaceholderText, hint);
@@ -249,6 +278,7 @@ protected:
     if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
       const bool ctrl = e->modifiers() & Qt::ControlModifier;
       const bool listKind = m_kind == QLatin1String("bullet") ||
+                            m_kind == QLatin1String("num") ||
                             m_kind == QLatin1String("todo") ||
                             m_kind == QLatin1String("todo_done");
       // Ctrl+Enter always starts a new block (also leaves code).
@@ -294,8 +324,12 @@ private:
       return QStringLiteral("h1");
     if (text == QLatin1String("##"))
       return QStringLiteral("h2");
+    if (text == QLatin1String("###"))
+      return QStringLiteral("h3");
     if (text == QLatin1String("-") || text == QLatin1String("*"))
       return QStringLiteral("bullet");
+    if (text == QLatin1String("1.") || text == QLatin1String("1)"))
+      return QStringLiteral("num");
     if (text == QLatin1String("[]") || text == QLatin1String("[ ]"))
       return QStringLiteral("todo");
     if (text == QLatin1String(">"))
@@ -371,8 +405,11 @@ void fadeOverlay(QWidget *w, bool show) {
 
 class RowHoverWatch : public QObject {
 public:
-  RowHoverWatch(QWidget *row, QPushButton *btn, QObject *parent)
-      : QObject(parent), m_row(row), m_btn(btn) {}
+  RowHoverWatch(QWidget *row, const QList<QWidget *> &btns, QObject *parent)
+      : QObject(parent), m_row(row) {
+    for (QWidget *b : btns)
+      m_btns.append(QPointer<QWidget>(b));
+  }
 
   void watch(QWidget *w) {
     if (w)
@@ -388,19 +425,120 @@ protected:
 
 private:
   void sync() {
-    if (!m_row || !m_btn)
+    if (!m_row)
       return;
     const bool inside =
         m_row->rect().contains(m_row->mapFromGlobal(QCursor::pos()));
-    if (m_btn->property("rowHover").toBool() == inside)
-      return;
-    m_btn->setProperty("rowHover", inside);
-    const bool on = inside || m_btn->property("editFocus").toBool();
-    fadeGutterButton(m_btn, on);
+    if (m_row->property("hover").toBool() != inside) {
+      m_row->setProperty("hover", inside);
+      m_row->style()->unpolish(m_row);
+      m_row->style()->polish(m_row);
+    }
+    for (QWidget *b : m_btns) {
+      if (!b || b->property("rowHover").toBool() == inside)
+        continue;
+      b->setProperty("rowHover", inside);
+      const bool on = inside || b->property("editFocus").toBool();
+      fadeGutterButton(b, on);
+    }
   }
 
   QPointer<QWidget> m_row;
-  QPointer<QPushButton> m_btn;
+  QList<QPointer<QWidget>> m_btns;
+};
+
+/// Notion-style ⋮⋮ block handle: click opens the block menu, dragging beyond
+/// the threshold reorders the block (emits drag* signals like GridGrip).
+class BlockGrip : public QPushButton {
+  Q_OBJECT
+public:
+  explicit BlockGrip(QWidget *parent) : QPushButton(parent) {
+    setObjectName(QStringLiteral("StrukturBlockGrip"));
+    setFixedSize(UiScale::dp(20), UiScale::dp(26));
+    setCursor(Qt::OpenHandCursor);
+    setFocusPolicy(Qt::NoFocus);
+    setToolTip(QStringLiteral("Ziehen zum Verschieben · Klick für Block-Aktionen"));
+    setProperty("editFocus", false);
+    setProperty("rowHover", false);
+  }
+
+signals:
+  void dragStarted();
+  void dragMoved(const QPoint &globalPos);
+  void dragFinished(const QPoint &globalPos);
+
+protected:
+  void paintEvent(QPaintEvent *) override {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    if (underMouse() || m_dragging) {
+      p.setPen(Qt::NoPen);
+      p.setBrush(sp::hover());
+      p.drawRoundedRect(rect(), UiScale::dp(5), UiScale::dp(5));
+    }
+    p.setPen(Qt::NoPen);
+    p.setBrush(underMouse() || m_dragging ? sp::ink() : sp::muted());
+    const qreal cx = width() / 2.0;
+    const qreal cy = height() / 2.0;
+    const qreal r = qMax(1.3, UiScale::dp(1) * 1.0);
+    const qreal dx = UiScale::dp(4);
+    const qreal dy = UiScale::dp(5);
+    for (int c = -1; c <= 1; c += 2)
+      for (int row = -1; row <= 1; ++row)
+        p.drawEllipse(QPointF(cx + c * dx, cy + row * dy), r, r);
+  }
+
+  void mousePressEvent(QMouseEvent *e) override {
+    if (e->button() == Qt::LeftButton) {
+      m_down = true;
+      m_dragging = false;
+      m_pressPos = e->globalPosition().toPoint();
+      e->accept();
+      return;
+    }
+    QPushButton::mousePressEvent(e);
+  }
+
+  void mouseMoveEvent(QMouseEvent *e) override {
+    if (m_down) {
+      const QPoint g = e->globalPosition().toPoint();
+      if (!m_dragging &&
+          (g - m_pressPos).manhattanLength() > UiScale::dp(7)) {
+        m_dragging = true;
+        setCursor(Qt::ClosedHandCursor);
+        update();
+        emit dragStarted();
+      }
+      if (m_dragging)
+        emit dragMoved(g);
+      e->accept();
+      return;
+    }
+    QPushButton::mouseMoveEvent(e);
+  }
+
+  void mouseReleaseEvent(QMouseEvent *e) override {
+    if (e->button() == Qt::LeftButton && m_down) {
+      m_down = false;
+      const QPoint g = e->globalPosition().toPoint();
+      if (m_dragging) {
+        m_dragging = false;
+        setCursor(Qt::OpenHandCursor);
+        update();
+        emit dragFinished(g);
+      } else if (rect().contains(e->pos())) {
+        emit clicked();
+      }
+      e->accept();
+      return;
+    }
+    QPushButton::mouseReleaseEvent(e);
+  }
+
+private:
+  bool m_down{false};
+  bool m_dragging{false};
+  QPoint m_pressPos;
 };
 
 class EmbedCropOverlay : public QWidget {
@@ -434,7 +572,7 @@ public:
     btnOk->setStyleSheet(QStringLiteral(
         "QPushButton { background: %1; color: white; border: none;"
         "  border-radius: 8px; padding: 8px 14px; font-weight: 700; }")
-                             .arg(BlopTheme::accentPrimary().name(QColor::HexRgb)));
+                             .arg(NoteChrome::accent().name(QColor::HexRgb)));
     connect(btnCancel, &QPushButton::clicked, this, &EmbedCropOverlay::cancelled);
     connect(btnOk, &QPushButton::clicked, this, [this]() {
       const QRectF n = normalizedCrop();
@@ -501,7 +639,7 @@ protected:
       p.setBrush(QColor(15, 23, 42, 120));
       p.drawPath(outer.subtracted(hole));
     }
-    p.setPen(QPen(BlopTheme::accentPrimary(), 2));
+    p.setPen(QPen(NoteChrome::accent(), 2));
     p.setBrush(Qt::NoBrush);
     p.drawRect(sel);
   }
@@ -692,7 +830,7 @@ public:
           "QPushButton:hover { background: %2; }"
           "QPushButton:checked { background: %3; color: #FFFFFF; }")
                            .arg(sp::hex(sp::ink()), sp::hex(sp::hover()),
-                                sp::hex(BlopTheme::accentPrimary())));
+                                sp::hex(NoteChrome::accent())));
       connect(b, &QPushButton::clicked, this,
               [this, span = s.span]() { emit spanRequested(span); });
       sizesLay->addWidget(b);
@@ -833,11 +971,19 @@ protected:
     if (ev->type() == QEvent::ContextMenu) {
       auto *ce = static_cast<QContextMenuEvent *>(ev);
       QList<BlopInWindowMenu::Item> items;
-      items.push_back({QStringLiteral("Öffnen"), QIcon(),
-                       [this]() { emit openRequested(); }});
-      items.push_back({QStringLiteral("Entfernen"), QIcon(),
-                       [this]() { emit removeRequested(); }, true});
-      BlopInWindowMenu::show(this, ce->globalPos(), items);
+      BlopInWindowMenu::Item open;
+      open.label = QStringLiteral("Öffnen");
+      open.glyph = QStringLiteral("open");
+      open.handler = [this]() { emit openRequested(); };
+      items.push_back(open);
+      BlopInWindowMenu::Item rem;
+      rem.label = QStringLiteral("Entfernen");
+      rem.glyph = QStringLiteral("trash");
+      rem.destructive = true;
+      rem.handler = [this]() { emit removeRequested(); };
+      items.push_back(rem);
+      BlopInWindowMenu::show(this, ce->globalPos(), items,
+                             BlopOverlay::Context::Editor);
       return true;
     }
     return QWidget::eventFilter(obj, ev);
@@ -860,7 +1006,7 @@ private:
           "  background: %1; border: 2px solid %2; border-radius: %3px;"
           "}")
                                 .arg(sp::hex(sp::card()),
-                                     sp::hex(BlopTheme::accentPrimary()),
+                                     sp::hex(NoteChrome::accent()),
                                      QString::number(rad)));
     } else {
       m_card->setStyleSheet(QStringLiteral(
@@ -1604,6 +1750,7 @@ private:
 
 } // namespace struktur_detail
 
+using struktur_detail::BlockGrip;
 using struktur_detail::NotionTextEdit;
 using struktur_detail::RowHoverWatch;
 using struktur_detail::StrukturEmbedGrid;
@@ -1619,13 +1766,14 @@ static NotionTextEdit *paragraphEdit(QWidget *row) {
                                           Qt::FindDirectChildrenOnly);
 }
 
-static void focusEdit(NotionTextEdit *edit, bool cursorAtEnd) {
-  if (!edit)
-    return;
+static bool focusEdit(NotionTextEdit *edit, bool cursorAtEnd) {
+  if (!edit || edit->isHidden())
+    return false;
   edit->setFocus(Qt::OtherFocusReason);
   QTextCursor c = edit->textCursor();
   c.movePosition(cursorAtEnd ? QTextCursor::End : QTextCursor::Start);
   edit->setTextCursor(c);
+  return true;
 }
 
 StrukturNoteEditor::StrukturNoteEditor(QWidget *parent) : QWidget(parent) {
@@ -1642,27 +1790,40 @@ StrukturNoteEditor::StrukturNoteEditor(QWidget *parent) : QWidget(parent) {
   pageWrap->setObjectName(QStringLiteral("StrukturPageWrap"));
   pageWrap->setAttribute(Qt::WA_StyledBackground, true);
   auto *wrapLay = new QHBoxLayout(pageWrap);
-  // Full-width page: generous side margins instead of a narrow center column.
-  wrapLay->setContentsMargins(UiScale::dp(64), UiScale::dp(40), UiScale::dp(64),
-                              UiScale::dp(120));
+  // Word/Notion look: the document floats as a centered paper sheet on a
+  // slightly darker canvas instead of filling the window edge to edge.
+  wrapLay->setContentsMargins(UiScale::dp(28), UiScale::dp(36), UiScale::dp(28),
+                              UiScale::dp(140));
+  wrapLay->addStretch(1);
 
-  m_host = new QWidget(pageWrap);
+  m_sheet = new QFrame(pageWrap);
+  m_sheet->setObjectName(QStringLiteral("StrukturSheet"));
+  m_sheet->setAttribute(Qt::WA_StyledBackground, true);
+  m_sheet->setMaximumWidth(UiScale::dp(960));
+  m_sheet->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+  auto *sheetLay = new QVBoxLayout(m_sheet);
+  sheetLay->setContentsMargins(UiScale::dp(76), UiScale::dp(56),
+                               UiScale::dp(76), UiScale::dp(110));
+  sheetLay->setSpacing(0);
+
+  m_host = new QWidget(m_sheet);
   m_host->setObjectName(QStringLiteral("StrukturHost"));
   m_host->setAttribute(Qt::WA_StyledBackground, true);
   auto *column = new QVBoxLayout(m_host);
   column->setContentsMargins(0, 0, 0, UiScale::dp(24));
   column->setSpacing(UiScale::dp(2));
 
-  const int titlePadLeft = UiScale::dp(28) + UiScale::dp(4) + UiScale::dp(2);
+  const int titlePadLeft =
+      UiScale::dp(48) + UiScale::dp(4) + UiScale::dp(2);
   m_titleEdit = new QLineEdit(m_host);
   m_titleEdit->setObjectName(QStringLiteral("StrukturDocTitle"));
   m_titleEdit->setFrame(false);
   m_titleEdit->setPlaceholderText(QStringLiteral("Ohne Titel"));
   QFont titleFont = m_titleEdit->font();
-  titleFont.setPixelSize(UiScale::dp(30));
+  titleFont.setPixelSize(UiScale::dp(38));
   titleFont.setWeight(QFont::Bold);
   m_titleEdit->setFont(titleFont);
-  m_titleEdit->setMinimumHeight(UiScale::dp(48));
+  m_titleEdit->setMinimumHeight(UiScale::dp(58));
   m_titleEdit->setProperty("titlePadLeft", titlePadLeft);
   column->addWidget(m_titleEdit);
   connect(m_titleEdit, &QLineEdit::textChanged, this,
@@ -1678,10 +1839,17 @@ StrukturNoteEditor::StrukturNoteEditor(QWidget *parent) : QWidget(parent) {
   m_blocksLay->setSpacing(UiScale::dp(2));
   m_blocksLay->addStretch(1);
   column->addWidget(blocksHost);
-  wrapLay->addWidget(m_host, 1);
+  sheetLay->addWidget(m_host);
+  // Stretch factor ≫ side spacers: the sheet fills free space up to its
+  // maximum width, the spacers only split what is left (keeps it centered).
+  wrapLay->addWidget(m_sheet, 20);
+  wrapLay->addStretch(1);
 
   m_scroll->setWidget(pageWrap);
   root->addWidget(m_scroll, 1);
+
+  // When the sheet width changes, wrapped paragraphs need fresh heights.
+  m_sheet->installEventFilter(this);
 
   m_saveTimer = new QTimer(this);
   m_saveTimer->setSingleShot(true);
@@ -1704,26 +1872,65 @@ StrukturNoteEditor::StrukturNoteEditor(QWidget *parent) : QWidget(parent) {
 
 void StrukturNoteEditor::applyThemeStyles() {
   const QString page = sp::hex(sp::page());
-  setStyleSheet(QStringLiteral("QWidget#StrukturNoteEditor { background: %1; }")
-                    .arg(page));
+  const QString canvas = sp::hex(sp::canvas());
+  setStyleSheet(
+      QStringLiteral("QWidget#StrukturNoteEditor { background: %1; }")
+          .arg(canvas));
   if (m_scroll) {
+    QColor thumb = sp::muted();
+    thumb.setAlpha(70);
+    QColor thumbHover = sp::muted();
+    thumbHover.setAlpha(140);
     m_scroll->setStyleSheet(QStringLiteral(
         "QScrollArea { background: %1; border: none; }"
-        "QScrollArea > QWidget > QWidget { background: %1; }")
-                                .arg(page));
+        "QScrollArea > QWidget > QWidget { background: %1; }"
+        "QScrollBar:vertical {"
+        "  background: transparent; width: 10px; margin: 4px 2px 4px 2px;"
+        "}"
+        "QScrollBar::handle:vertical {"
+        "  background: %2; border-radius: 4px; min-height: 40px;"
+        "}"
+        "QScrollBar::handle:vertical:hover { background: %3; }"
+        "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {"
+        "  height: 0; border: none; background: none;"
+        "}"
+        "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {"
+        "  background: none;"
+        "}")
+                                .arg(canvas, thumb.name(QColor::HexArgb),
+                                     thumbHover.name(QColor::HexArgb)));
   }
   if (auto *wrap = findChild<QWidget *>(QStringLiteral("StrukturPageWrap")))
     wrap->setStyleSheet(
-        QStringLiteral("QWidget#StrukturPageWrap { background: %1; }").arg(page));
+        QStringLiteral("QWidget#StrukturPageWrap { background: %1; }")
+            .arg(canvas));
+  if (m_sheet) {
+    m_sheet->setStyleSheet(QStringLiteral(
+        "QFrame#StrukturSheet {"
+        "  background: %1; border: 1px solid %2; border-radius: 16px;"
+        "}")
+                               .arg(page, sp::sheetBorder()));
+    auto *shadow = new QGraphicsDropShadowEffect(m_sheet);
+    shadow->setBlurRadius(UiScale::dp(34));
+    shadow->setOffset(0, UiScale::dp(5));
+    shadow->setColor(sp::sheetShadow());
+    m_sheet->setGraphicsEffect(shadow);
+  }
   if (m_host)
     m_host->setStyleSheet(QStringLiteral(
-        "QWidget#StrukturHost { background: %1; border: none; }").arg(page));
+        "QWidget#StrukturHost { background: transparent; border: none; }"));
   if (auto *blocks = findChild<QWidget *>(QStringLiteral("StrukturBlocks")))
     blocks->setStyleSheet(QStringLiteral(
         "QWidget#StrukturBlocks, QWidget#StrukturParagraphRow,"
-        "QWidget#StrukturKindGutter, QWidget#StrukturEmbed,"
-        "QWidget#StrukturEmbedGrid { background: %1; }")
-                              .arg(page));
+        "QWidget#StrukturKindGutter, QWidget#StrukturGutterBtns,"
+        "QWidget#StrukturDivider,"
+        "QWidget#StrukturEmbed,"
+        "QWidget#StrukturEmbedGrid { background: transparent; }"
+        "QWidget#StrukturParagraphRow[hover=\"true\"] {"
+        "  background: %1; border-radius: %2px;"
+        "}")
+                              .arg(sp::hover().name(QColor::HexArgb))
+                              .arg(UiScale::dp(6)));
   if (m_titleEdit) {
     m_titleEdit->setStyleSheet(
         QStringLiteral("QLineEdit#StrukturDocTitle {"
@@ -1755,6 +1962,9 @@ void StrukturNoteEditor::loadDocument(const QString &path) {
     m_titleEdit->setText(m_doc.title.isEmpty()
                              ? QFileInfo(path).completeBaseName()
                              : m_doc.title);
+    // QLineEdit scrolls horizontally to the end on overflow — pin it back to
+    // the start so the document title reads from the left.
+    m_titleEdit->setCursorPosition(0);
     m_titleEdit->blockSignals(false);
   }
   rebuildUiFromDoc();
@@ -1764,6 +1974,16 @@ void StrukturNoteEditor::loadDocument(const QString &path) {
 void StrukturNoteEditor::showEvent(QShowEvent *event) {
   QWidget::showEvent(event);
   refreshAllEmbeds();
+}
+
+bool StrukturNoteEditor::eventFilter(QObject *watched, QEvent *event) {
+  if (watched == m_sheet && event->type() == QEvent::Resize && m_blocksLay) {
+    // Width change → wrapped paragraphs need fresh heights.
+    for (int i = 0; i < m_blocksLay->count(); ++i)
+      if (auto *edit = paragraphEdit(blockWidgetAt(i)))
+        edit->updateHeight();
+  }
+  return QWidget::eventFilter(watched, event);
 }
 
 void StrukturNoteEditor::revealBlock(int blockIndex) {
@@ -1902,6 +2122,7 @@ void StrukturNoteEditor::wireParagraphRow(QWidget *row, QPlainTextEdit *plain) {
             const QString full = edit->toPlainText();
             const QString kind = edit->blockKind();
             const bool listKind = kind == QLatin1String("bullet") ||
+                                  kind == QLatin1String("num") ||
                                   kind == QLatin1String("todo") ||
                                   kind == QLatin1String("todo_done");
             // Enter on an empty list item ends the list (Notion).
@@ -1916,7 +2137,8 @@ void StrukturNoteEditor::wireParagraphRow(QWidget *row, QPlainTextEdit *plain) {
             edit->updateHeight();
             const int idx = blockIndexOfWidget(row);
             QString nextKind;
-            if (kind == QLatin1String("bullet"))
+            if (kind == QLatin1String("bullet") ||
+                kind == QLatin1String("num"))
               nextKind = kind;
             else if (listKind)
               nextKind = QStringLiteral("todo");
@@ -1948,6 +2170,22 @@ void StrukturNoteEditor::wireParagraphRow(QWidget *row, QPlainTextEdit *plain) {
       fadeGutterButton(btn, on || btn->property("rowHover").toBool());
     });
   }
+  if (auto *grip =
+          row->findChild<BlockGrip *>(QStringLiteral("StrukturBlockGrip"))) {
+    connect(grip, &BlockGrip::clicked, this, [this, row, grip]() {
+      showBlockMenu(row, grip->mapToGlobal(QPoint(0, grip->height() + 4)));
+    });
+    connect(grip, &BlockGrip::dragStarted, this,
+            [this, row]() { beginBlockDrag(row); });
+    connect(grip, &BlockGrip::dragMoved, this,
+            [this](const QPoint &g) { updateBlockDrag(g); });
+    connect(grip, &BlockGrip::dragFinished, this,
+            [this](const QPoint &) { finishBlockDrag(); });
+    connect(edit, &NotionTextEdit::focusedChanged, grip, [grip](bool on) {
+      grip->setProperty("editFocus", on);
+      fadeGutterButton(grip, on || grip->property("rowHover").toBool());
+    });
+  }
   if (auto *btnEmbed = row->findChild<QPushButton *>(
           QStringLiteral("StrukturEmbedNote"))) {
     connect(btnEmbed, &QPushButton::clicked, this, [this, row]() {
@@ -1969,40 +2207,55 @@ QWidget *StrukturNoteEditor::makeParagraphRow(const QString &text,
                                                  : m_host;
   auto *row = new QWidget(parent);
   row->setObjectName(QStringLiteral("StrukturParagraphRow"));
+  row->setAttribute(Qt::WA_StyledBackground, true);
   row->setProperty("blockKind", kind);
+  row->setProperty("hover", false);
   auto *lay = new QGridLayout(row);
   lay->setContentsMargins(0, 0, 0, 0);
   lay->setHorizontalSpacing(UiScale::dp(4));
   lay->setVerticalSpacing(UiScale::dp(2));
 
-  auto *btnPlus = new QPushButton(QStringLiteral("+"), row);
+  // Gutter: Notion-style ⋮⋮ grip (drag to reorder / click for block menu)
+  // + the insert "+" — both revealed on row hover or edit focus.
+  auto *gutterBtns = new QWidget(row);
+  gutterBtns->setObjectName(QStringLiteral("StrukturGutterBtns"));
+  auto *btnsLay = new QHBoxLayout(gutterBtns);
+  btnsLay->setContentsMargins(0, UiScale::dp(1), 0, 0);
+  btnsLay->setSpacing(UiScale::dp(2));
+
+  auto *grip = new BlockGrip(gutterBtns);
+  auto *btnPlus = new QPushButton(QStringLiteral("+"), gutterBtns);
   btnPlus->setObjectName(QStringLiteral("StrukturLinePlus"));
-  btnPlus->setFixedSize(UiScale::dp(28), UiScale::dp(28));
+  btnPlus->setFixedSize(UiScale::dp(26), UiScale::dp(26));
   btnPlus->setCursor(Qt::PointingHandCursor);
   btnPlus->setFocusPolicy(Qt::NoFocus);
-  btnPlus->setToolTip(QStringLiteral("Einfügen"));
+  btnPlus->setToolTip(QStringLiteral("Block darunter einfügen"));
   btnPlus->setProperty("editFocus", false);
   btnPlus->setProperty("rowHover", false);
   btnPlus->setStyleSheet(QStringLiteral(
       "QPushButton#StrukturLinePlus {"
       "  background: transparent; border: none; border-radius: 6px;"
-      "  color: %1; font-size: 18px; font-weight: 600;"
+      "  color: %1; font-size: 17px; font-weight: 600; padding-bottom: 2px;"
       "}"
       "QPushButton#StrukturLinePlus:hover { background: %2; color: %3; }")
                              .arg(sp::hex(sp::muted()), sp::hex(sp::hover()),
                                   sp::hex(sp::ink())));
-  auto *eff = new QGraphicsOpacityEffect(btnPlus);
-  eff->setOpacity(0);
-  btnPlus->setGraphicsEffect(eff);
-  btnPlus->setAttribute(Qt::WA_TransparentForMouseEvents, true);
-  lay->addWidget(btnPlus, 0, 0, Qt::AlignTop);
+  btnsLay->addWidget(grip);
+  btnsLay->addWidget(btnPlus);
+  for (QWidget *b : {static_cast<QWidget *>(grip), static_cast<QWidget *>(btnPlus)}) {
+    auto *eff = new QGraphicsOpacityEffect(b);
+    eff->setOpacity(0);
+    b->setGraphicsEffect(eff);
+    b->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+  }
+  lay->addWidget(gutterBtns, 0, 0, Qt::AlignTop);
 
   // Kind gutter (bullet, checkbox, quote bar); rebuilt by applyRowKind.
   auto *gutter = new QWidget(row);
   gutter->setObjectName(QStringLiteral("StrukturKindGutter"));
   gutter->setFixedWidth(0);
   gutter->hide();
-  lay->addWidget(gutter, 0, 1, Qt::AlignTop);
+  lay->addWidget(gutter, 0, 1);
 
   auto *edit = new NotionTextEdit(row);
   QString initial = text;
@@ -2018,7 +2271,7 @@ QWidget *StrukturNoteEditor::makeParagraphRow(const QString &text,
   auto *chips = new QWidget(row);
   chips->setObjectName(QStringLiteral("StrukturEmptyActions"));
   auto *chipLay = new QHBoxLayout(chips);
-  chipLay->setContentsMargins(UiScale::dp(32), 0, 0, UiScale::dp(6));
+  chipLay->setContentsMargins(UiScale::dp(54), 0, 0, UiScale::dp(6));
   chipLay->setSpacing(UiScale::dp(8));
   auto styleChip = [](QPushButton *b) {
     b->setCursor(Qt::PointingHandCursor);
@@ -2045,8 +2298,10 @@ QWidget *StrukturNoteEditor::makeParagraphRow(const QString &text,
   chipLay->addStretch(1);
   lay->addWidget(chips, 1, 0, 1, 3);
 
-  auto *hover = new RowHoverWatch(row, btnPlus, row);
+  auto *hover = new RowHoverWatch(row, {grip, btnPlus}, row);
   hover->watch(row);
+  hover->watch(gutterBtns);
+  hover->watch(grip);
   hover->watch(btnPlus);
   hover->watch(edit);
 
@@ -2066,6 +2321,31 @@ void StrukturNoteEditor::applyRowKind(QWidget *row, const QString &kind) {
     return;
   row->setProperty("blockKind", kind);
   edit->setBlockKind(kind);
+
+  // Divider rows show a centered hairline instead of the text surface.
+  if (auto *oldDiv = row->findChild<QWidget *>(
+          QStringLiteral("StrukturDivider"), Qt::FindDirectChildrenOnly))
+    oldDiv->deleteLater();
+  edit->setVisible(kind != QLatin1String("divider"));
+  if (kind == QLatin1String("divider")) {
+    auto *box = new QWidget(row);
+    box->setObjectName(QStringLiteral("StrukturDivider"));
+    box->setAttribute(Qt::WA_StyledBackground, true);
+    box->setStyleSheet(
+        QStringLiteral("QWidget#StrukturDivider { background: transparent; }"));
+    box->setFixedHeight(UiScale::dp(24));
+    auto *bl = new QVBoxLayout(box);
+    bl->setContentsMargins(UiScale::dp(2), 0, 0, 0);
+    auto *line = new QFrame(box);
+    line->setFixedHeight(1);
+    line->setStyleSheet(
+        QStringLiteral("background: %1; border: none;").arg(sp::dividerLine()));
+    bl->addStretch(1);
+    bl->addWidget(line);
+    bl->addStretch(1);
+    if (auto *lay = qobject_cast<QGridLayout *>(row->layout()))
+      lay->addWidget(box, 0, 1, 1, 2);
+  }
 
   const auto old = gutter->findChildren<QWidget *>(QString(),
                                                    Qt::FindDirectChildrenOnly);
@@ -2088,6 +2368,19 @@ void StrukturNoteEditor::applyRowKind(QWidget *row, const QString &kind) {
     glay->addWidget(dot, 0, Qt::AlignTop);
     gutter->setFixedWidth(UiScale::dp(22));
     gutter->show();
+  } else if (kind == QLatin1String("num")) {
+    // Nummer steht rechtsbuendig, Zahl kommt per renumberLists().
+    auto *nl = new QLabel(gutter);
+    nl->setObjectName(QStringLiteral("StrukturNumLabel"));
+    nl->setAlignment(Qt::AlignRight | Qt::AlignTop);
+    nl->setFixedWidth(UiScale::dp(26));
+    nl->setStyleSheet(QStringLiteral(
+        "color: %1; font-size: 15px; font-weight: 500;"
+        "background: transparent; padding-top: 7px; padding-right: 6px;")
+                          .arg(ink));
+    glay->addWidget(nl, 0, Qt::AlignTop);
+    gutter->setFixedWidth(UiScale::dp(30));
+    gutter->show();
   } else if (kind == QLatin1String("todo") ||
              kind == QLatin1String("todo_done")) {
     const bool done = kind == QLatin1String("todo_done");
@@ -2101,11 +2394,11 @@ void StrukturNoteEditor::applyRowKind(QWidget *row, const QString &kind) {
             "QPushButton { background: %1; color: white; border: 1.5px solid %2;"
             "  border-radius: 4px; font-size: 12px; font-weight: 700; padding: 0; }"
             "QPushButton:hover { border-color: %3; }")
-            .arg(done ? BlopTheme::accentPrimary().name(QColor::HexRgb)
+            .arg(done ? NoteChrome::accent().name(QColor::HexRgb)
                       : QStringLiteral("transparent"),
-                 done ? BlopTheme::accentPrimary().name(QColor::HexRgb)
+                 done ? NoteChrome::accent().name(QColor::HexRgb)
                       : sp::hex(sp::checkBorder()),
-                 BlopTheme::accentPrimary().name(QColor::HexRgb)));
+                 NoteChrome::accent().name(QColor::HexRgb)));
     connect(box, &QPushButton::clicked, this, [this, row, done]() {
       applyRowKind(row, done ? QStringLiteral("todo")
                              : QStringLiteral("todo_done"));
@@ -2135,6 +2428,28 @@ void StrukturNoteEditor::applyRowKind(QWidget *row, const QString &kind) {
   if (auto *chips =
           row->findChild<QWidget *>(QStringLiteral("StrukturEmptyActions")))
     chips->setVisible(edit->toPlainText().trimmed().isEmpty() && kind.isEmpty());
+  renumberLists();
+}
+
+void StrukturNoteEditor::renumberLists() {
+  if (!m_blocksLay)
+    return;
+  // Nummerierte Listen zaehlen nur aufeinanderfolgende num-Bloecke —
+  // jeder andere Blocktyp startet den Zaehler neu (Notion-Verhalten).
+  int n = 0;
+  for (int i = 0; i < m_blocksLay->count(); ++i) {
+    QWidget *row = blockWidgetAt(i);
+    if (!row)
+      continue;
+    if (row->property("blockKind").toString() != QLatin1String("num")) {
+      n = 0;
+      continue;
+    }
+    ++n;
+    if (auto *lbl =
+            row->findChild<QLabel *>(QStringLiteral("StrukturNumLabel")))
+      lbl->setText(QString::number(n) + QStringLiteral("."));
+  }
 }
 
 StrukturEmbedWidget *
@@ -2208,6 +2523,15 @@ void StrukturNoteEditor::rebuildUiFromDoc() {
       m_blocksLay->addWidget(makeParagraphRow(b.paragraph.text, b.paragraph.kind));
   }
   m_blocksLay->addStretch(1);
+  // Row heights were measured before the sheet reached its final width —
+  // re-measure once the layout has settled (otherwise wrapped lines clip).
+  QTimer::singleShot(350, this, [this]() {
+    if (!m_blocksLay)
+      return;
+    for (int i = 0; i < m_blocksLay->count(); ++i)
+      if (auto *edit = paragraphEdit(blockWidgetAt(i)))
+        edit->updateHeight();
+  });
 }
 
 void StrukturNoteEditor::insertParagraphAfter(int blockIndex,
@@ -2306,17 +2630,15 @@ void StrukturNoteEditor::focusSiblingParagraph(QWidget *row, int direction) {
     return;
   if (direction < 0) {
     for (int i = idx - 1; i >= 0; --i) {
-      if (auto *edit = paragraphEdit(blockWidgetAt(i))) {
-        focusEdit(edit, true);
-        return;
-      }
+      if (auto *edit = paragraphEdit(blockWidgetAt(i)))
+        if (focusEdit(edit, true))
+          return;
     }
   } else {
     for (int i = idx + 1; i < m_blocksLay->count(); ++i) {
-      if (auto *edit = paragraphEdit(blockWidgetAt(i))) {
-        focusEdit(edit, false);
-        return;
-      }
+      if (auto *edit = paragraphEdit(blockWidgetAt(i)))
+        if (focusEdit(edit, false))
+          return;
     }
   }
 }
@@ -2330,6 +2652,236 @@ void StrukturNoteEditor::focusFirstParagraph() {
       return;
     }
   }
+}
+
+void StrukturNoteEditor::showBlockMenu(QWidget *row,
+                                        const QPoint &globalPos) {
+  if (!row || !m_blocksLay)
+    return;
+  const QString kind = row->property("blockKind").toString();
+  const bool isGrid =
+      qobject_cast<StrukturEmbedGrid *>(row) != nullptr;
+
+  QList<BlopInWindowMenu::Item> items;
+  if (!isGrid) {
+    BlopInWindowMenu::Item head;
+    head.header = true;
+    head.label = QStringLiteral("Umwandeln in");
+    items.push_back(head);
+    auto mkKind = [this, row, kind](const QString &label, const QString &glyph,
+                                    const QString &k) {
+      BlopInWindowMenu::Item it;
+      it.label = label;
+      it.glyph = glyph;
+      it.checkable = true;
+      it.checked = kind == k;
+      it.handler = [this, row, k]() {
+        applyRowKind(row, k);
+        scheduleSave();
+      };
+      return it;
+    };
+    items.push_back(mkKind(QStringLiteral("Text"), QStringLiteral("text"),
+                           QString()));
+    items.push_back(mkKind(QStringLiteral("Überschrift 1"),
+                           QStringLiteral("heading_1"), QStringLiteral("h1")));
+    items.push_back(mkKind(QStringLiteral("Überschrift 2"),
+                           QStringLiteral("heading_2"), QStringLiteral("h2")));
+    items.push_back(mkKind(QStringLiteral("Überschrift 3"),
+                           QStringLiteral("heading_3"), QStringLiteral("h3")));
+    items.push_back(mkKind(QStringLiteral("Aufzählung"),
+                           QStringLiteral("list_lines"),
+                           QStringLiteral("bullet")));
+    items.push_back(mkKind(QStringLiteral("Nummerierte Liste"),
+                           QStringLiteral("num_list"),
+                           QStringLiteral("num")));
+    items.push_back(mkKind(QStringLiteral("To-Do"), QStringLiteral("todo"),
+                           QStringLiteral("todo")));
+    items.push_back(mkKind(QStringLiteral("Zitat"), QStringLiteral("quote"),
+                           QStringLiteral("quote")));
+    items.push_back(mkKind(QStringLiteral("Code"), QStringLiteral("code"),
+                           QStringLiteral("code")));
+    items.push_back(mkKind(QStringLiteral("Trennlinie"),
+                           QStringLiteral("divider"),
+                           QStringLiteral("divider")));
+    BlopInWindowMenu::Item sep;
+    sep.separator = true;
+    items.push_back(sep);
+  }
+
+  if (!isGrid) {
+    BlopInWindowMenu::Item dup;
+    dup.label = QStringLiteral("Duplizieren");
+    dup.glyph = QStringLiteral("copy");
+    dup.handler = [this, row]() { duplicateBlock(row); };
+    items.push_back(dup);
+  }
+  BlopInWindowMenu::Item up;
+  up.label = QStringLiteral("Nach oben");
+  up.glyph = QStringLiteral("arrow_up");
+  up.handler = [this, row]() { moveBlock(row, -1); };
+  items.push_back(up);
+  BlopInWindowMenu::Item down;
+  down.label = QStringLiteral("Nach unten");
+  down.glyph = QStringLiteral("arrow_down");
+  down.handler = [this, row]() { moveBlock(row, +1); };
+  items.push_back(down);
+  BlopInWindowMenu::Item sep2;
+  sep2.separator = true;
+  items.push_back(sep2);
+  BlopInWindowMenu::Item del;
+  del.label = QStringLiteral("Löschen");
+  del.glyph = QStringLiteral("trash");
+  del.destructive = true;
+  del.handler = [this, row]() { deleteBlock(row); };
+  items.push_back(del);
+
+  BlopInWindowMenu::show(row, globalPos, items,
+                         BlopOverlay::Context::Editor);
+}
+
+void StrukturNoteEditor::moveBlock(QWidget *row, int direction) {
+  if (!row || !m_blocksLay)
+    return;
+  const int idx = blockIndexOfWidget(row);
+  if (idx < 0)
+    return;
+  // insertIndex(-1) means "before the stretch" — a negative delta must not be
+  // routed through it (block 0 would jump to the end).
+  const int target = qBound(0, idx + direction, insertIndex(-1));
+  if (target == idx)
+    return;
+  m_blocksLay->insertWidget(target, row);
+  renumberLists();
+  scheduleSave();
+}
+
+void StrukturNoteEditor::duplicateBlock(QWidget *row) {
+  if (!row || !m_blocksLay)
+    return;
+  NotionTextEdit *edit = paragraphEdit(row);
+  if (!edit)
+    return;
+  insertParagraphAfter(blockIndexOfWidget(row), edit->toPlainText(),
+                       row->property("blockKind").toString());
+}
+
+void StrukturNoteEditor::deleteBlock(QWidget *row) {
+  if (!row || !m_blocksLay)
+    return;
+  const int idx = blockIndexOfWidget(row);
+  QWidget *focusNext = nullptr;
+  for (int i = idx + 1; i < m_blocksLay->count(); ++i)
+    if (paragraphEdit(blockWidgetAt(i))) {
+      focusNext = blockWidgetAt(i);
+      break;
+    }
+  if (!focusNext)
+    for (int i = idx - 1; i >= 0; --i)
+      if (paragraphEdit(blockWidgetAt(i))) {
+        focusNext = blockWidgetAt(i);
+        break;
+      }
+  m_blocksLay->removeWidget(row);
+  row->deleteLater();
+  // Never leave the document without an editable paragraph.
+  bool anyPara = false;
+  for (int i = 0; i < m_blocksLay->count(); ++i)
+    if (paragraphEdit(blockWidgetAt(i))) {
+      anyPara = true;
+      break;
+    }
+  if (!anyPara) {
+    auto *fresh = makeParagraphRow(QString());
+    m_blocksLay->insertWidget(insertIndex(-1), fresh);
+    focusNext = fresh;
+  }
+  if (focusNext)
+    focusEdit(paragraphEdit(focusNext), true);
+  renumberLists();
+  scheduleSave();
+}
+
+void StrukturNoteEditor::beginBlockDrag(QWidget *row) {
+  if (!row || !m_blocksLay)
+    return;
+  m_dragRow = row;
+  m_dropIndex = -1;
+  if (!m_dropLine) {
+    QWidget *host = m_blocksLay->parentWidget();
+    m_dropLine = new QWidget(host ? host : this);
+    m_dropLine->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    m_dropLine->setFixedHeight(UiScale::dp(3));
+    m_dropLine->setStyleSheet(QStringLiteral(
+        "background: %1; border-radius: 1px;")
+        .arg(NoteChrome::accent().name(QColor::HexArgb)));
+  }
+  m_dropLine->show();
+  m_dropLine->raise();
+}
+
+void StrukturNoteEditor::updateBlockDrag(const QPoint &globalPos) {
+  if (!m_dragRow || !m_blocksLay || !m_dropLine)
+    return;
+  QWidget *host = m_blocksLay->parentWidget();
+  if (!host)
+    return;
+  const int y = host->mapFromGlobal(globalPos).y();
+  // Insertion index in dragRow-free coordinates: first block whose center is
+  // below the pointer, else after the last block (before the stretch).
+  int target = -1;
+  QWidget *lineBefore = nullptr;
+  int filtered = 0;
+  int lineY = -1;
+  for (int i = 0; i < m_blocksLay->count(); ++i) {
+    QLayoutItem *it = m_blocksLay->itemAt(i);
+    QWidget *w = it ? it->widget() : nullptr;
+    if (!w)
+      continue;
+    if (w == m_dragRow)
+      continue;
+    if (target < 0 && y < w->geometry().center().y()) {
+      target = filtered;
+      lineBefore = w;
+    }
+    if (target < 0)
+      lineY = w->geometry().bottom() + 1;
+    ++filtered;
+  }
+  if (target < 0)
+    target = filtered;
+  const int stretchAt = insertIndex(-1);
+  m_dropIndex = qMin(target, stretchAt);
+  if (lineBefore)
+    lineY = lineBefore->geometry().top() - 1;
+  const int margin = UiScale::dp(56);
+  m_dropLine->setGeometry(margin, qMax(0, lineY - 1),
+                          qMax(40, host->width() - 2 * margin),
+                          UiScale::dp(3));
+  m_dropLine->raise();
+}
+
+void StrukturNoteEditor::finishBlockDrag() {
+  if (m_dropLine)
+    m_dropLine->hide();
+  if (!m_dragRow || !m_blocksLay) {
+    m_dragRow = nullptr;
+    m_dropIndex = -1;
+    return;
+  }
+  QWidget *row = m_dragRow;
+  const int from = blockIndexOfWidget(row);
+  // m_dropIndex is already in dragRow-free coordinates: it is the insertion
+  // index once the row is removed — no shift adjustment needed.
+  const int to = m_dropIndex;
+  m_dragRow = nullptr;
+  m_dropIndex = -1;
+  if (from >= 0 && to >= 0 && to != from) {
+    m_blocksLay->removeWidget(row);
+    m_blocksLay->insertWidget(qBound(0, to, insertIndex(-1)), row);
+    scheduleSave();
+  }
+  renumberLists();
 }
 
 void StrukturNoteEditor::showInsertMenu() {
@@ -2354,30 +2906,74 @@ void StrukturNoteEditor::showInsertMenuAt(int afterBlockIndex,
     }
     insertParagraphAfter(after, QString(), kind);
   };
-  BlopInWindowMenu::show(
-      this, globalPos,
-      {{QStringLiteral("Text"), QIcon(), [place]() { place(QString()); }},
-       {QStringLiteral("Überschrift 1"), QIcon(),
-        [place]() { place(QStringLiteral("h1")); }},
-       {QStringLiteral("Überschrift 2"), QIcon(),
-        [place]() { place(QStringLiteral("h2")); }},
-       {QStringLiteral("Aufzählung"), QIcon(),
-        [place]() { place(QStringLiteral("bullet")); }},
-       {QStringLiteral("To-Do"), QIcon(),
-        [place]() { place(QStringLiteral("todo")); }},
-       {QStringLiteral("Zitat"), QIcon(),
-        [place]() { place(QStringLiteral("quote")); }},
-       {QStringLiteral("Code"), QIcon(),
-        [place]() { place(QStringLiteral("code")); }},
-       sep,
-       {QStringLiteral("Notiz einbetten"), QIcon(),
-        [this, after]() { promptLinkedNoteTitle(after, false); }},
-       {QStringLiteral("Neues Raster"), QIcon(),
-        [this, after]() { promptLinkedNoteTitle(after, true); }},
-       {QStringLiteral("Bestehende Notiz wählen…"), QIcon(),
-        [this, after]() { pickExistingNote(after, false); }},
-       {QStringLiteral("Neue Seite in bestehender Notiz…"), QIcon(),
-        [this, after]() { pickExistingNote(after, true); }}});
+  auto mk = [&place](const QString &label, const QString &glyph,
+                     const QString &kind) {
+    BlopInWindowMenu::Item it;
+    it.label = label;
+    it.glyph = glyph;
+    it.handler = [place, kind]() { place(kind); };
+    return it;
+  };
+  QList<BlopInWindowMenu::Item> items;
+  items.push_back(mk(QStringLiteral("Text"), QStringLiteral("text"),
+                     QString()));
+  items.push_back(mk(QStringLiteral("Überschrift 1"),
+                     QStringLiteral("heading_1"), QStringLiteral("h1")));
+  items.push_back(mk(QStringLiteral("Überschrift 2"),
+                     QStringLiteral("heading_2"), QStringLiteral("h2")));
+  items.push_back(mk(QStringLiteral("Überschrift 3"),
+                     QStringLiteral("heading_3"), QStringLiteral("h3")));
+  items.push_back(mk(QStringLiteral("Aufzählung"),
+                     QStringLiteral("list_lines"), QStringLiteral("bullet")));
+  items.push_back(mk(QStringLiteral("Nummerierte Liste"),
+                     QStringLiteral("num_list"), QStringLiteral("num")));
+  items.push_back(mk(QStringLiteral("To-Do"), QStringLiteral("todo"),
+                     QStringLiteral("todo")));
+  items.push_back(mk(QStringLiteral("Zitat"), QStringLiteral("quote"),
+                     QStringLiteral("quote")));
+  items.push_back(mk(QStringLiteral("Code"), QStringLiteral("code"),
+                     QStringLiteral("code")));
+  BlopInWindowMenu::Item div;
+  div.label = QStringLiteral("Trennlinie");
+  div.glyph = QStringLiteral("divider");
+  div.handler = [this, after]() {
+    // Divider in place of the empty line, then a fresh paragraph below.
+    QWidget *row = blockWidgetAt(after);
+    int divIdx = after;
+    NotionTextEdit *edit = paragraphEdit(row);
+    if (edit && edit->toPlainText().trimmed().isEmpty()) {
+      applyRowKind(row, QStringLiteral("divider"));
+    } else {
+      insertParagraphAfter(after, QString(), QStringLiteral("divider"));
+      divIdx = after + 1;
+    }
+    insertParagraphAfter(divIdx, QString());
+    scheduleSave();
+  };
+  items.push_back(div);
+  items.push_back(sep);
+  BlopInWindowMenu::Item embed;
+  embed.label = QStringLiteral("Notiz einbetten");
+  embed.glyph = QStringLiteral("edit_note");
+  embed.handler = [this, after]() { promptLinkedNoteTitle(after, false); };
+  items.push_back(embed);
+  BlopInWindowMenu::Item grid;
+  grid.label = QStringLiteral("Neues Raster");
+  grid.glyph = QStringLiteral("grid_tiles");
+  grid.handler = [this, after]() { promptLinkedNoteTitle(after, true); };
+  items.push_back(grid);
+  BlopInWindowMenu::Item pick;
+  pick.label = QStringLiteral("Bestehende Notiz wählen…");
+  pick.glyph = QStringLiteral("pages");
+  pick.handler = [this, after]() { pickExistingNote(after, false); };
+  items.push_back(pick);
+  BlopInWindowMenu::Item page;
+  page.label = QStringLiteral("Neue Seite in bestehender Notiz…");
+  page.glyph = QStringLiteral("file_output");
+  page.handler = [this, after]() { pickExistingNote(after, true); };
+  items.push_back(page);
+  BlopInWindowMenu::show(this, globalPos, items,
+                         BlopOverlay::Context::Editor);
 }
 
 void StrukturNoteEditor::promptLinkedNoteTitle(int afterBlockIndex,

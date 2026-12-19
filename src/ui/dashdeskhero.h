@@ -18,6 +18,10 @@ public:
   void setEditMode(bool on);
   void reloadCover();
 
+  /// Dev-Hook (BLOP_UI_OVERLAYS): Cover-Menues direkt oeffnen.
+  void debugShowLibraryMenu() { showLibraryMenu(); }
+  void debugShowSecondaryMenu() { showSecondaryMenu(); }
+
 signals:
   void removeRequested();
 
