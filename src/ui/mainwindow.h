@@ -342,6 +342,7 @@ private slots:
   /// Dev-Hook BLOP_UI_OVERLAYS: oeffnet alle Overlays/Dialoge/Menues
   /// einmal, speichert dark/light PNGs + index.log nach `rootDir`.
   void runOverlayGallery(const QString &rootDir);
+  void runStrukturShot(const QString &rootDir);
   /// Dev-Hook BLOP_UI_TOUR: filmt die eigene UI (H.264 mp4 via Qt
   /// Multimedia + Keyframe-PNGs + tour.log), waehrend eine
   /// automatisierte Klick-Tour durchs Redesign laeuft. _Exit(0).
@@ -439,6 +440,7 @@ private:
   bool editorTabIsWorkspace(QWidget *w) const;
   int findWorkspaceTabIndex(const QString &kind) const;
   void openLoadedA4Note(const QString &path, const QString &fileName, Note note);
+  void openStrukturPath(const QString &absolutePath);
   void applyTheme();
   void refreshSidebarSearchHint();
   void refreshSidebarHeaderChrome();

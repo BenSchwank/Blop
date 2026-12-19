@@ -2730,6 +2730,7 @@ MainWindow::MainWindow(QWidget *parent)
   // Snapshot/smoke must see the canvas — never park on Willkommen.
   if (qEnvironmentVariableIsSet("BLOP_UI_SNAPSHOT") ||
       qEnvironmentVariableIsSet("BLOP_UI_OVERLAYS") ||
+      qEnvironmentVariableIsSet("BLOP_UI_STRUKTUR") ||
       qEnvironmentVariableIsSet("BLOP_UI_TOUR")) {
     m_onboardingOpen = false;
   } else {
@@ -2866,6 +2867,14 @@ MainWindow::MainWindow(QWidget *parent)
     const QString dir = qEnvironmentVariable("BLOP_UI_OVERLAYS");
     QTimer::singleShot(2500, this,
                        [this, dir]() { runOverlayGallery(dir); });
+  }
+
+  // Dev-Hook BLOP_UI_STRUKTUR=<dir>: Demo-.struct anlegen, direkt oeffnen,
+  // PNG sichern, beenden. Phase via BLOP_UI_OVERLAYS_PHASE.
+  if (qEnvironmentVariableIsSet("BLOP_UI_STRUKTUR")) {
+    const QString dir = qEnvironmentVariable("BLOP_UI_STRUKTUR");
+    QTimer::singleShot(2500, this,
+                       [this, dir]() { runStrukturShot(dir); });
   }
 
   // Dev-Hook BLOP_UI_TOUR=<dir>: filmt die eigene UI (Qt Multimedia,
@@ -18847,6 +18856,13 @@ void MainWindow::openNotePath(const QString &absolutePath) {
         });
     return;
   }
+  // Struktur notes are plain JSON — open them directly too (e.g. a .struct
+  // outside the library root, or one the file model has not indexed yet).
+  if (QFileInfo(abs).suffix().compare(QLatin1String("struct"),
+                                      Qt::CaseInsensitive) == 0) {
+    openStrukturPath(abs);
+    return;
+  }
   qWarning() << "openNotePath: cannot resolve model index for" << absolutePath;
 }
 
@@ -19600,80 +19616,7 @@ void MainWindow::onFileDoubleClicked(const QModelIndex &index) {
     } else {
       QFileInfo fi(path);
       if (fi.suffix().toLower() == "struct") {
-        // Reuse an already-open Struktur tab instead of duplicating.
-        for (int i = 0; i < m_editorTabs->count(); ++i) {
-          QWidget *w = m_editorTabs->widget(i);
-          if (w && w->property("filePath").toString() ==
-                       QFileInfo(path).absoluteFilePath()) {
-            m_editorTabs->setCurrentIndex(i);
-            if (m_documentTabBar)
-              m_documentTabBar->setCurrentIndex(i);
-            if (auto *se = qobject_cast<StrukturNoteEditor *>(w))
-              se->refreshAllEmbeds();
-            switchToStrukturChrome();
-            return;
-          }
-        }
-        auto *editor = new StrukturNoteEditor(this);
-        editor->setProperty("filePath", QFileInfo(path).absoluteFilePath());
-        editor->loadDocument(QFileInfo(path).absoluteFilePath());
-        editor->onOpenEmbed = [this, source = QPointer<StrukturNoteEditor>(editor)](
-                                  const QString &notePath, int pageIndex) {
-          m_pendingOpenPageIndex = pageIndex;
-          // A4 notes load async: remember the source first, resolve the tab
-          // in syncStrukturBackPill() once the note is current.
-          if (source)
-            showStrukturBackPill(source, notePath);
-          openNotePath(notePath);
-        };
-        editor->onCreateLinkedNote = [this, path](const QString &title) -> QString {
-          QString safe = title;
-          safe.replace(QLatin1Char('/'), QLatin1Char('_'))
-              .replace(QLatin1Char('\\'), QLatin1Char('_'));
-          if (safe.isEmpty())
-            safe = QStringLiteral("Eingebettete Notiz");
-          // Hide from the library: store under .blop-embeds next to the .struct.
-          const QString parentDir = QFileInfo(path).absolutePath();
-          const QString dir =
-              parentDir + QLatin1Char('/') + QStringLiteral(".blop-embeds");
-          QDir().mkpath(dir);
-          QString outPath = dir + QLatin1Char('/') + safe + QStringLiteral(".bnote");
-          int n = 1;
-          while (QFileInfo::exists(outPath)) {
-            outPath = dir + QLatin1Char('/') + safe + QStringLiteral(" (") +
-                      QString::number(n++) + QStringLiteral(").bnote");
-          }
-          Note note;
-          note.id = QUuid::createUuid().toString();
-          note.title = title;
-          NotePage p;
-          p.paperColor = UIStyles::PageBackground;
-          p.backgroundType = 1; // lined
-          note.pages.append(p);
-          if (!NoteManager::saveNote(note, outPath))
-            return QString();
-          mirrorNoteIfNeeded(outPath);
-          return QFileInfo(outPath).absoluteFilePath();
-        };
-        editor->onAppendPage = [this](const QString &notePath) -> int {
-          Note note;
-          if (!NoteManager::loadNote(notePath, note))
-            return -1;
-          NotePage p;
-          p.paperColor = UIStyles::PageBackground;
-          p.backgroundType = note.pages.isEmpty() ? 1 : note.pages.last().backgroundType;
-          if (!note.pages.isEmpty() && note.pages.last().paperColor.isValid())
-            p.paperColor = note.pages.last().paperColor;
-          note.pages.append(p);
-          if (!NoteManager::saveNote(note, notePath))
-            return -1;
-          mirrorNoteIfNeeded(notePath);
-          return note.pages.size() - 1;
-        };
-        m_editorTabs->addTab(editor, fileName);
-        m_editorTabs->setCurrentWidget(editor);
-        addNoteTab(QFileInfo(fileName).baseName());
-        switchToStrukturChrome();
+        openStrukturPath(path);
         return;
       } else if (fi.suffix().toLower() == "md" || fi.suffix().toLower() == "txt") {
         MarkdownEditor *mdEditor = new MarkdownEditor(this);
@@ -19720,6 +19663,83 @@ void MainWindow::onFileDoubleClicked(const QModelIndex &index) {
     }
     switchToEditorChrome();
   }
+}
+
+void MainWindow::openStrukturPath(const QString &absolutePath) {
+  const QString abs = QFileInfo(absolutePath).absoluteFilePath();
+  // Reuse an already-open Struktur tab instead of duplicating.
+  for (int i = 0; i < m_editorTabs->count(); ++i) {
+    QWidget *w = m_editorTabs->widget(i);
+    if (w && w->property("filePath").toString() == abs) {
+      m_editorTabs->setCurrentIndex(i);
+      if (m_documentTabBar)
+        m_documentTabBar->setCurrentIndex(i);
+      if (auto *se = qobject_cast<StrukturNoteEditor *>(w))
+        se->refreshAllEmbeds();
+      switchToStrukturChrome();
+      return;
+    }
+  }
+  auto *editor = new StrukturNoteEditor(this);
+  editor->setProperty("filePath", abs);
+  editor->loadDocument(abs);
+  editor->onOpenEmbed = [this, source = QPointer<StrukturNoteEditor>(editor)](
+                            const QString &notePath, int pageIndex) {
+    m_pendingOpenPageIndex = pageIndex;
+    // A4 notes load async: remember the source first, resolve the tab
+    // in syncStrukturBackPill() once the note is current.
+    if (source)
+      showStrukturBackPill(source, notePath);
+    openNotePath(notePath);
+  };
+  editor->onCreateLinkedNote = [this, abs](const QString &title) -> QString {
+    QString safe = title;
+    safe.replace(QLatin1Char('/'), QLatin1Char('_'))
+        .replace(QLatin1Char('\\'), QLatin1Char('_'));
+    if (safe.isEmpty())
+      safe = QStringLiteral("Eingebettete Notiz");
+    // Hide from the library: store under .blop-embeds next to the .struct.
+    const QString parentDir = QFileInfo(abs).absolutePath();
+    const QString dir =
+        parentDir + QLatin1Char('/') + QStringLiteral(".blop-embeds");
+    QDir().mkpath(dir);
+    QString outPath = dir + QLatin1Char('/') + safe + QStringLiteral(".bnote");
+    int n = 1;
+    while (QFileInfo::exists(outPath)) {
+      outPath = dir + QLatin1Char('/') + safe + QStringLiteral(" (") +
+                QString::number(n++) + QStringLiteral(").bnote");
+    }
+    Note note;
+    note.id = QUuid::createUuid().toString();
+    note.title = title;
+    NotePage p;
+    p.paperColor = UIStyles::PageBackground;
+    p.backgroundType = 1; // lined
+    note.pages.append(p);
+    if (!NoteManager::saveNote(note, outPath))
+      return QString();
+    mirrorNoteIfNeeded(outPath);
+    return QFileInfo(outPath).absoluteFilePath();
+  };
+  editor->onAppendPage = [this](const QString &notePath) -> int {
+    Note note;
+    if (!NoteManager::loadNote(notePath, note))
+      return -1;
+    NotePage p;
+    p.paperColor = UIStyles::PageBackground;
+    p.backgroundType = note.pages.isEmpty() ? 1 : note.pages.last().backgroundType;
+    if (!note.pages.isEmpty() && note.pages.last().paperColor.isValid())
+      p.paperColor = note.pages.last().paperColor;
+    note.pages.append(p);
+    if (!NoteManager::saveNote(note, notePath))
+      return -1;
+    mirrorNoteIfNeeded(notePath);
+    return note.pages.size() - 1;
+  };
+  m_editorTabs->addTab(editor, QFileInfo(abs).fileName());
+  m_editorTabs->setCurrentWidget(editor);
+  addNoteTab(QFileInfo(abs).completeBaseName());
+  switchToStrukturChrome();
 }
 
 void MainWindow::flushPendingA4Save() {
@@ -25705,6 +25725,205 @@ void MainWindow::runOverlayGallery(const QString &root) {
   // App-Exit kann in Qt-interner Reihenfolge crashen — PNGs + index.log
   // sind eh schon synchron auf Platte, hart aber sauber beenden.
   QTimer::singleShot(200, qApp, []() { std::_Exit(0); });
+#endif
+}
+
+// ============================================================================
+// BLOP_UI_STRUKTUR — dev hook: legt unter <dir>/fixture eine reich gefuellte
+// Demo-.struct (+ .blop-embeds/*.bnote) an, oeffnet sie direkt ueber
+// openStrukturPath und speichert struktur_<phase>.png. Phase wie bei der
+// Galerie ueber BLOP_UI_OVERLAYS_PHASE=dark|light (unset = aktuelles Theme).
+// ============================================================================
+void MainWindow::runStrukturShot(const QString &root) {
+#ifdef Q_OS_ANDROID
+  Q_UNUSED(root);
+#else
+  std::thread([] {
+    std::this_thread::sleep_for(std::chrono::seconds(90));
+    std::_Exit(0);
+  }).detach();
+
+  QDir().mkpath(root);
+  QFile lf(QDir(root).filePath(QStringLiteral("struktur.log")));
+  lf.open(QIODevice::WriteOnly | QIODevice::Text);
+  QTextStream ts(&lf);
+  ts.setEncoding(QStringConverter::Utf8);
+  auto lg = [&ts](const QString &m) { ts << m << QLatin1Char('\n'); ts.flush(); };
+  auto wait = [](int ms) {
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    loop.exec();
+  };
+
+  // Persistierte Theme-Werte sichern — am Ende direkt zurueckschreiben
+  // (kein setMode, siehe Galerie-Restore-Kommentar).
+  const QString savedModeKey =
+      QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+          .value(QStringLiteral("ui/theme_mode"), QStringLiteral("dark"))
+          .toString();
+  const bool savedFollow =
+      QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+          .value(QStringLiteral("ui/theme_follow_system"), false)
+          .toBool();
+
+  const QString phase =
+      qEnvironmentVariable("BLOP_UI_OVERLAYS_PHASE").toLower();
+  if (phase == QLatin1String("dark"))
+    BlopTheme::instance().setMode(BlopTheme::Mode::Dark);
+  else if (phase == QLatin1String("light"))
+    BlopTheme::instance().setMode(BlopTheme::Mode::Light);
+  wait(700);
+
+  // --- Fixture: Demo-.struct mit allen Blockarten + 2er-Embed-Raster. ---
+  const QString fixtureDir = QDir(root).filePath(QStringLiteral("fixture"));
+  const QString embedsDir =
+      fixtureDir + QLatin1Char('/') + QStringLiteral(".blop-embeds");
+  QDir().mkpath(embedsDir);
+  const QString structPath =
+      fixtureDir + QLatin1Char('/') + QStringLiteral("demo.struct");
+
+  auto mkPara = [](const QString &text, const QString &kind = QString()) {
+    QJsonObject o;
+    o.insert(QStringLiteral("type"), QStringLiteral("paragraph"));
+    o.insert(QStringLiteral("text"), text);
+    if (!kind.isEmpty())
+      o.insert(QStringLiteral("kind"), kind);
+    return o;
+  };
+  QJsonArray blocks;
+  blocks.append(mkPara(QStringLiteral("Übersicht"), QStringLiteral("h1")));
+  blocks.append(mkPara(QStringLiteral(
+      "Diese Struktur-Notiz bündelt die wichtigsten Arbeitsflächen der Woche. "
+      "Blöcke lassen sich per /-Menü einfügen und per Drag verschieben.")));
+  blocks.append(mkPara(QStringLiteral("Aufgaben"), QStringLiteral("h2")));
+  blocks.append(mkPara(QStringLiteral("Konzept für die Landingpage finalisieren"),
+                       QStringLiteral("todo")));
+  blocks.append(mkPara(QStringLiteral("Kickoff-Termin mit dem Team abstimmen"),
+                       QStringLiteral("todo_done")));
+  blocks.append(mkPara(QStringLiteral("Feedback-Runde vorbereiten"),
+                       QStringLiteral("todo")));
+  blocks.append(mkPara(QStringLiteral("Notizen"), QStringLiteral("h2")));
+  blocks.append(mkPara(QStringLiteral("Brainstorming-Ergebnisse sammeln"),
+                       QStringLiteral("bullet")));
+  blocks.append(mkPara(QStringLiteral("Referenzen aus dem Moodboard verlinken"),
+                       QStringLiteral("bullet")));
+  blocks.append(mkPara(QStringLiteral(
+                           "„Am Ende zählt nicht, wie viel man plant, "
+                           "sondern was man fertigbringt.“"),
+                       QStringLiteral("quote")));
+  blocks.append(mkPara(QStringLiteral("const auto plan = brainstorm().dedup();"),
+                       QStringLiteral("code")));
+  blocks.append(mkPara(QString(), QStringLiteral("divider")));
+  blocks.append(mkPara(QStringLiteral("Detailarbeit"), QStringLiteral("h3")));
+
+  auto mkEmbed = [](const QString &name, int bgType) {
+    Note note;
+    note.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    note.title = name;
+    NotePage p;
+    p.paperColor = UIStyles::PageBackground;
+    p.backgroundType = bgType;
+    note.pages.append(p);
+    return note;
+  };
+  const QString noteA = QStringLiteral(".blop-embeds/Skizze A.bnote");
+  const QString noteB = QStringLiteral(".blop-embeds/Skizze B.bnote");
+  NoteManager::saveNote(mkEmbed(QStringLiteral("Skizze A"), 1),
+                        fixtureDir + QLatin1Char('/') + noteA);
+  NoteManager::saveNote(mkEmbed(QStringLiteral("Skizze B"), 2),
+                        fixtureDir + QLatin1Char('/') + noteB);
+  QJsonArray gridItems;
+  for (int i = 0; i < 2; ++i) {
+    QJsonObject io;
+    io.insert(QStringLiteral("notePath"), i == 0 ? noteA : noteB);
+    io.insert(QStringLiteral("pageIndex"), 0);
+    io.insert(QStringLiteral("col"), i * 2);
+    io.insert(QStringLiteral("row"), 0);
+    io.insert(QStringLiteral("colSpan"), 2);
+    io.insert(QStringLiteral("rowSpan"), 2);
+    gridItems.append(io);
+  }
+  QJsonObject gridBlock;
+  gridBlock.insert(QStringLiteral("type"), QStringLiteral("grid"));
+  gridBlock.insert(QStringLiteral("items"), gridItems);
+  blocks.append(gridBlock);
+  blocks.append(mkPara(QStringLiteral(
+      "Die eingebetteten Notizen lassen sich per Ziehen umsortieren "
+      "und in der Größe anpassen.")));
+
+  QJsonObject docRoot;
+  docRoot.insert(QStringLiteral("id"),
+                 QStringLiteral("dev-struktur-fixture"));
+  docRoot.insert(QStringLiteral("title"),
+                 QStringLiteral("Wochenplan · Projekt Aurora"));
+  docRoot.insert(QStringLiteral("version"), 3);
+  docRoot.insert(QStringLiteral("blocks"), blocks);
+  QFile sf(structPath);
+  if (sf.open(QIODevice::WriteOnly | QIODevice::Text)) {
+    sf.write(QJsonDocument(docRoot).toJson(QJsonDocument::Indented));
+    sf.close();
+  }
+  lg(QStringLiteral("fixture written: %1").arg(structPath));
+
+  openStrukturPath(structPath);
+  wait(2200); // Embed-Previews laden asynchron nach
+
+  const QString ph = phase.isEmpty() ? QStringLiteral("current") : phase;
+  auto saveShot = [&](const QString &suffix) {
+    grab().save(QDir(root).filePath(
+        QStringLiteral("struktur_%1%2.png").arg(ph, suffix)));
+  };
+  saveShot(QString());
+
+  auto *se = qobject_cast<StrukturNoteEditor *>(
+      m_editorTabs ? m_editorTabs->currentWidget() : nullptr);
+  if (se) {
+    // Bottom of the document: embed grid + trailing blocks.
+    if (auto *sa = se->findChild<QScrollArea *>()) {
+      if (QScrollBar *sb = sa->verticalScrollBar()) {
+        sb->setValue(int(sb->maximum() * 0.55));
+        wait(400);
+        saveShot(QStringLiteral("_mid"));
+        sb->setValue(sb->maximum());
+        wait(500);
+        saveShot(QStringLiteral("_bottom"));
+        sb->setValue(0);
+        wait(300);
+      }
+    }
+    // Block context menu on a paragraph row (grip button click).
+    const auto grips = se->findChildren<QPushButton *>(
+        QStringLiteral("StrukturBlockGrip"));
+    if (!grips.isEmpty()) {
+      grips.at(qMin(3, grips.size() - 1))->click();
+      wait(600);
+      saveShot(QStringLiteral("_blockmenu"));
+      for (QWidget *b : findChildren<QWidget *>(
+               QStringLiteral("BlopInWindowMenuBackdrop")))
+        b->close();
+      wait(300);
+    }
+    // Slash/insert menu via the "+" gutter button.
+    const auto pluses = se->findChildren<QPushButton *>(
+        QStringLiteral("StrukturLinePlus"));
+    if (!pluses.isEmpty()) {
+      pluses.first()->click();
+      wait(600);
+      saveShot(QStringLiteral("_insertmenu"));
+      for (QWidget *b : findChildren<QWidget *>(
+               QStringLiteral("BlopInWindowMenuBackdrop")))
+        b->close();
+      wait(300);
+    }
+  }
+  lg(QStringLiteral("shots saved, phase=%1").arg(ph));
+
+  QSettings s(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
+  s.setValue(QStringLiteral("ui/theme_mode"), savedModeKey);
+  s.setValue(QStringLiteral("ui/theme_follow_system"), savedFollow);
+  s.sync();
+  lg(QStringLiteral("done"));
+  QTimer::singleShot(150, qApp, []() { std::_Exit(0); });
 #endif
 }
 

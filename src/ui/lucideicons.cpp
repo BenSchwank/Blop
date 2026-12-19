@@ -200,6 +200,16 @@ const char *const kHeading2[] = {
     "<path d=\"M4 12h8\" />", "<path d=\"M4 18V6\" />",
     "<path d=\"M12 18V6\" />",
     "<path d=\"M21 18h-4c0-4 4-3 4-6 0-1.5-2-2.5-4-1\" />", nullptr};
+const char *const kHeading3[] = {
+    "<path d=\"M4 12h8\" />", "<path d=\"M4 18V6\" />",
+    "<path d=\"M12 18V6\" />",
+    "<path d=\"M17.5 10.5c1.7-1 3.5 0 3.5 1.5a2 2 0 0 1-2 2\" />",
+    "<path d=\"M17 17.5c2 1.5 4 .3 4-1.5a2 2 0 0 0-2-2\" />", nullptr};
+const char *const kMinus[] = {"<path d=\"M5 12h14\" />", nullptr};
+const char *const kArrowUp[] = {
+    "<path d=\"m5 12 7-7 7 7\" />", "<path d=\"M12 19V5\" />", nullptr};
+const char *const kArrowDown[] = {
+    "<path d=\"M12 5v14\" />", "<path d=\"m19 12-7 7-7-7\" />", nullptr};
 const char *const kHouse[] = {
     "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\" />",
     "<path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\" />",
@@ -415,6 +425,10 @@ const LucideIcon kIcons[] = {
     {"hand", kHand},
     {"heading-1", kHeading1},
     {"heading-2", kHeading2},
+    {"heading-3", kHeading3},
+    {"minus", kMinus},
+    {"arrow-up", kArrowUp},
+    {"arrow-down", kArrowDown},
     {"highlighter", kHighlighter},
     {"house", kHouse},
     {"image", kImage},
@@ -933,6 +947,10 @@ const QHash<QString, QString> &lucideMap() {
       {QStringLiteral("check"), QStringLiteral("check")},
       {QStringLiteral("heading_1"), QStringLiteral("heading-1")},
       {QStringLiteral("heading_2"), QStringLiteral("heading-2")},
+      {QStringLiteral("heading_3"), QStringLiteral("heading-3")},
+      {QStringLiteral("divider"), QStringLiteral("minus")},
+      {QStringLiteral("arrow_up"), QStringLiteral("arrow-up")},
+      {QStringLiteral("arrow_down"), QStringLiteral("arrow-down")},
       {QStringLiteral("todo"), QStringLiteral("list-todo")},
       {QStringLiteral("quote"), QStringLiteral("quote")},
       {QStringLiteral("code"), QStringLiteral("code")},

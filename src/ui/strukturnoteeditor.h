@@ -5,6 +5,7 @@
 #include <QWidget>
 #include <functional>
 
+class QFrame;
 class QLineEdit;
 class QScrollArea;
 class QShowEvent;
@@ -48,6 +49,7 @@ public slots:
 
 protected:
   void showEvent(QShowEvent *event) override;
+  bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
   void applyThemeStyles();
@@ -73,6 +75,13 @@ private:
   void focusFirstParagraph();
   void promptLinkedNoteTitle(int afterBlockIndex, bool forceNewGrid = false);
   void pickExistingNote(int afterBlockIndex, bool appendPage);
+  void showBlockMenu(QWidget *row, const QPoint &globalPos);
+  void moveBlock(QWidget *row, int direction);
+  void duplicateBlock(QWidget *row);
+  void deleteBlock(QWidget *row);
+  void beginBlockDrag(QWidget *row);
+  void updateBlockDrag(const QPoint &globalPos);
+  void finishBlockDrag();
   int insertIndex(int desired) const;
   QWidget *blockWidgetAt(int index) const;
 
@@ -80,8 +89,12 @@ private:
   StrukturDocument m_doc;
   QScrollArea *m_scroll{nullptr};
   QWidget *m_host{nullptr};
+  QFrame *m_sheet{nullptr};
   QVBoxLayout *m_blocksLay{nullptr};
   QLineEdit *m_titleEdit{nullptr};
+  QWidget *m_dropLine{nullptr};
+  QWidget *m_dragRow{nullptr};
+  int m_dropIndex{-1};
   QTimer *m_saveTimer{nullptr};
   bool m_loading{false};
   int m_lastOpenedEmbed{-1};
