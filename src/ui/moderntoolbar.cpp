@@ -1,6 +1,7 @@
 #include "moderntoolbar.h"
 #include "lucideicons.h"
 #include "blop_theme.h"
+#include "blopstyle.h"
 #include "blop_dialogs.h"
 #include "blopoverlaystyle.h"
 #include "blopripple.h"
@@ -4202,7 +4203,10 @@ void ModernToolbar::showMarkupLibrary() {
   auto *scroll = new QScrollArea(card);
   scroll->setWidgetResizable(true);
   scroll->setFrameShape(QFrame::NoFrame);
-  scroll->setStyleSheet(QStringLiteral("background: transparent;"));
+  scroll->setStyleSheet(
+      QStringLiteral("QScrollArea { background: transparent; border: none; }") +
+      (BlopTheme::instance().isDark() ? BlopStyle::darkScrollbarQss()
+                                     : BlopStyle::paperScrollbarQss()));
   auto *pagesHost = new QWidget(scroll);
   auto *pagesLay = new QVBoxLayout(pagesHost);
   pagesLay->setContentsMargins(0, 0, 0, 0);

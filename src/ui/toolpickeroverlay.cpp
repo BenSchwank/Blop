@@ -1,6 +1,7 @@
 #include "toolpickeroverlay.h"
 
 #include "blop_theme.h"
+#include "blopstyle.h"
 #include "blopoverlaystyle.h"
 #include "moderntoolbar.h"
 #include "notechrome.h"
@@ -162,7 +163,10 @@ ToolPickerOverlay::ToolPickerOverlay(QWidget *host, const QColor &accent,
   auto *scroll = new QScrollArea(card);
   scroll->setWidgetResizable(true);
   scroll->setFrameShape(QFrame::NoFrame);
-  scroll->setStyleSheet(QStringLiteral("background: transparent; border: none;"));
+  scroll->setStyleSheet(
+      QStringLiteral("QScrollArea { background: transparent; border: none; }") +
+      (BlopTheme::instance().isDark() ? BlopStyle::darkScrollbarQss()
+                                     : BlopStyle::paperScrollbarQss()));
   m_gridHost = new QWidget(scroll);
   m_gridHost->setStyleSheet(QStringLiteral("background: transparent;"));
   scroll->setWidget(m_gridHost);

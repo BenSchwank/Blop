@@ -92,7 +92,11 @@ void ProfileEditorDialog::setupUi() {
     QScrollArea *scroll = new QScrollArea(this);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setStyleSheet("background: transparent;");
+    scroll->setStyleSheet(
+        QStringLiteral(
+            "QScrollArea { background: transparent; border: none; }") +
+        (BlopTheme::instance().isDark() ? BlopStyle::darkScrollbarQss()
+                                       : BlopStyle::paperScrollbarQss()));
     // QAbstractScrollArea::sizeHint() ist ohne das winzig (Default-
     // Viewport) — der BlopModal-Messpfad wuerde die Karte zu klein
     // anlegen und Scrollbars zeigen. AdjustToContents meldet die

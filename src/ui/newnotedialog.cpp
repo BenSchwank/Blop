@@ -520,6 +520,14 @@ void NewNoteDialog::applyChrome()
             "QFrame#NewNoteComposer { background: %1; border: none; }")
                                       .arg(surface));
     }
+    if (auto *scroll =
+            findChild<QScrollArea *>(QStringLiteral("NewNoteScroll"))) {
+        scroll->setStyleSheet(
+            QStringLiteral(
+                "QScrollArea { background: transparent; border: none; }") +
+            (BlopTheme::instance().isDark() ? BlopStyle::darkScrollbarQss()
+                                           : BlopStyle::paperScrollbarQss()));
+    }
     if (auto *titleBar =
             findChild<QWidget *>(QStringLiteral("NewNoteTitleBar"))) {
         titleBar->setStyleSheet(QStringLiteral(

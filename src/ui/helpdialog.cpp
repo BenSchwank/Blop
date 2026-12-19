@@ -79,7 +79,10 @@ HelpDialog::HelpDialog(const QString &versionText, QWidget *parent)
   scroll->setFrameShape(QFrame::NoFrame);
   scroll->setWidgetResizable(true);
   scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-  scroll->setStyleSheet(QStringLiteral("QScrollArea{background:transparent;}"));
+  scroll->setStyleSheet(
+      QStringLiteral("QScrollArea{background:transparent;}") +
+      (BlopTheme::instance().isDark() ? BlopStyle::darkScrollbarQss()
+                                     : BlopStyle::paperScrollbarQss()));
   scroll->setMinimumHeight(UiScale::dp(300));
   auto *content = new QWidget(scroll);
   content->setStyleSheet(QStringLiteral("background: transparent;"));

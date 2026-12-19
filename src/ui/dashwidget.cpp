@@ -2818,8 +2818,11 @@ QWidget *DashWidget::buildCalendar() {
     sa->setWidgetResizable(true);
     sa->setFrameShape(QFrame::NoFrame);
     sa->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    sa->setStyleSheet(QStringLiteral(
-        "QScrollArea { background: transparent; border: none; }"));
+    sa->setStyleSheet(
+        QStringLiteral(
+            "QScrollArea { background: transparent; border: none; }") +
+        (BlopTheme::instance().isDark() ? BlopStyle::darkScrollbarQss()
+                                       : BlopStyle::paperScrollbarQss()));
     auto *weekGrid = new WeekGrid(sa);
     weekGrid->setHeaderExternal(true);
     weekGrid->setWeek(mon);
@@ -2845,8 +2848,11 @@ QWidget *DashWidget::buildCalendar() {
   sa->setWidgetResizable(true);
   sa->setFrameShape(QFrame::NoFrame);
   sa->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-  sa->setStyleSheet(QStringLiteral(
-      "QScrollArea { background: transparent; border: none; }"));
+  sa->setStyleSheet(
+      QStringLiteral(
+          "QScrollArea { background: transparent; border: none; }") +
+      (BlopTheme::instance().isDark() ? BlopStyle::darkScrollbarQss()
+                                     : BlopStyle::paperScrollbarQss()));
   auto *agenda = new AgendaList(sa);
   agenda->setStart(m_calSelected, 7);
   connect(agenda, &AgendaList::eventPicked, this, openEvent);
