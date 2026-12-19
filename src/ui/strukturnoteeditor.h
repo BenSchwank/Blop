@@ -70,6 +70,7 @@ private:
   void wireEmbed(struktur_detail::StrukturEmbedWidget *emb);
   void wireParagraphRow(QWidget *row, QPlainTextEdit *edit);
   void applyRowKind(QWidget *row, const QString &kind);
+  void renumberLists();
   void removeEmptyParagraph(QWidget *row);
   void focusSiblingParagraph(QWidget *row, int direction);
   void focusFirstParagraph();

@@ -25807,6 +25807,13 @@ void MainWindow::runStrukturShot(const QString &root) {
                        QStringLiteral("bullet")));
   blocks.append(mkPara(QStringLiteral("Referenzen aus dem Moodboard verlinken"),
                        QStringLiteral("bullet")));
+  blocks.append(mkPara(QStringLiteral("Vorgehen"), QStringLiteral("h3")));
+  blocks.append(mkPara(QStringLiteral("Recherche abschließen"),
+                       QStringLiteral("num")));
+  blocks.append(mkPara(QStringLiteral("Entwurf in Figma anlegen"),
+                       QStringLiteral("num")));
+  blocks.append(mkPara(QStringLiteral("Review einholen"),
+                       QStringLiteral("num")));
   blocks.append(mkPara(QStringLiteral(
                            "„Am Ende zählt nicht, wie viel man plant, "
                            "sondern was man fertigbringt.“"),
@@ -25913,6 +25920,22 @@ void MainWindow::runStrukturShot(const QString &root) {
       for (QWidget *b : findChildren<QWidget *>(
                QStringLiteral("BlopInWindowMenuBackdrop")))
         b->close();
+      wait(300);
+    }
+    // Hover-Shade + Gutter-Buttons: Maus ueber eine Textzeile parken.
+    const auto rows = se->findChildren<QWidget *>(
+        QStringLiteral("StrukturParagraphRow"));
+    if (!rows.isEmpty()) {
+      QWidget *row = rows.at(qMin(2, rows.size() - 1));
+      QCursor::setPos(row->mapToGlobal(
+          QPoint(row->width() / 2, qMin(row->height() - 4, 20))));
+      QEvent enter(QEvent::Enter);
+      QCoreApplication::sendEvent(row, &enter);
+      wait(700);
+      saveShot(QStringLiteral("_hover"));
+      QEvent leave(QEvent::Leave);
+      QCoreApplication::sendEvent(row, &leave);
+      QCursor::setPos(QPoint(0, 0));
       wait(300);
     }
   }

@@ -210,6 +210,12 @@ const char *const kInfinity[] = {
     "<path d=\"M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 "
     "0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z\" />",
     nullptr};
+const char *const kListOrdered[] = {
+    "<line x1=\"10\" x2=\"21\" y1=\"6\" y2=\"6\" />",
+    "<line x1=\"10\" x2=\"21\" y1=\"12\" y2=\"12\" />",
+    "<line x1=\"10\" x2=\"21\" y1=\"18\" y2=\"18\" />",
+    "<path d=\"M4 6h1v4\" />", "<path d=\"M4 10h2\" />",
+    "<path d=\"M6 18H4c0-1 2-2 2-3s-1-1.5-2-1\" />", nullptr};
 const char *const kArrowUp[] = {
     "<path d=\"m5 12 7-7 7 7\" />", "<path d=\"M12 19V5\" />", nullptr};
 const char *const kArrowDown[] = {
@@ -432,6 +438,7 @@ const LucideIcon kIcons[] = {
     {"heading-3", kHeading3},
     {"minus", kMinus},
 {"infinity", kInfinity},
+{"list-ordered", kListOrdered},
     {"arrow-up", kArrowUp},
     {"arrow-down", kArrowDown},
     {"highlighter", kHighlighter},
@@ -966,6 +973,8 @@ const QHash<QString, QString> &lucideMap() {
       {QStringLiteral("file"), QStringLiteral("file")},
       {QStringLiteral("rows-3"), QStringLiteral("rows-3")},
       {QStringLiteral("infinity"), QStringLiteral("infinity")},
+      {QStringLiteral("num_list"), QStringLiteral("list-ordered")},
+      {QStringLiteral("list-ordered"), QStringLiteral("list-ordered")},
       // custom
       {QStringLiteral("line"), QStringLiteral("line")},
       {QStringLiteral("axes"), QStringLiteral("axes")},

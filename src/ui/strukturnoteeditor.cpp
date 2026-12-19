@@ -28,6 +28,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPlainTextEdit>
+#include <QStyle>
 #include <QPointer>
 #include <QPropertyAnimation>
 #include <QPushButton>
@@ -196,7 +197,8 @@ public:
       color = muted;
       f.setItalic(true);
       setPlaceholderText(QStringLiteral("Zitat"));
-    } else if (kind == QLatin1String("bullet")) {
+    } else if (kind == QLatin1String("bullet") ||
+               kind == QLatin1String("num")) {
       setPlaceholderText(
           QStringLiteral("Listenpunkt  ·  leere Zeile + Enter beendet die Liste"));
     } else if (kind == QLatin1String("todo") ||
@@ -276,6 +278,7 @@ protected:
     if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
       const bool ctrl = e->modifiers() & Qt::ControlModifier;
       const bool listKind = m_kind == QLatin1String("bullet") ||
+                            m_kind == QLatin1String("num") ||
                             m_kind == QLatin1String("todo") ||
                             m_kind == QLatin1String("todo_done");
       // Ctrl+Enter always starts a new block (also leaves code).
@@ -325,6 +328,8 @@ private:
       return QStringLiteral("h3");
     if (text == QLatin1String("-") || text == QLatin1String("*"))
       return QStringLiteral("bullet");
+    if (text == QLatin1String("1.") || text == QLatin1String("1)"))
+      return QStringLiteral("num");
     if (text == QLatin1String("[]") || text == QLatin1String("[ ]"))
       return QStringLiteral("todo");
     if (text == QLatin1String(">"))
@@ -424,6 +429,11 @@ private:
       return;
     const bool inside =
         m_row->rect().contains(m_row->mapFromGlobal(QCursor::pos()));
+    if (m_row->property("hover").toBool() != inside) {
+      m_row->setProperty("hover", inside);
+      m_row->style()->unpolish(m_row);
+      m_row->style()->polish(m_row);
+    }
     for (QWidget *b : m_btns) {
       if (!b || b->property("rowHover").toBool() == inside)
         continue;
@@ -1915,7 +1925,12 @@ void StrukturNoteEditor::applyThemeStyles() {
         "QWidget#StrukturKindGutter, QWidget#StrukturGutterBtns,"
         "QWidget#StrukturDivider,"
         "QWidget#StrukturEmbed,"
-        "QWidget#StrukturEmbedGrid { background: transparent; }"));
+        "QWidget#StrukturEmbedGrid { background: transparent; }"
+        "QWidget#StrukturParagraphRow[hover=\"true\"] {"
+        "  background: %1; border-radius: %2px;"
+        "}")
+                              .arg(sp::hover().name(QColor::HexArgb))
+                              .arg(UiScale::dp(6)));
   if (m_titleEdit) {
     m_titleEdit->setStyleSheet(
         QStringLiteral("QLineEdit#StrukturDocTitle {"
@@ -2107,6 +2122,7 @@ void StrukturNoteEditor::wireParagraphRow(QWidget *row, QPlainTextEdit *plain) {
             const QString full = edit->toPlainText();
             const QString kind = edit->blockKind();
             const bool listKind = kind == QLatin1String("bullet") ||
+                                  kind == QLatin1String("num") ||
                                   kind == QLatin1String("todo") ||
                                   kind == QLatin1String("todo_done");
             // Enter on an empty list item ends the list (Notion).
@@ -2121,7 +2137,8 @@ void StrukturNoteEditor::wireParagraphRow(QWidget *row, QPlainTextEdit *plain) {
             edit->updateHeight();
             const int idx = blockIndexOfWidget(row);
             QString nextKind;
-            if (kind == QLatin1String("bullet"))
+            if (kind == QLatin1String("bullet") ||
+                kind == QLatin1String("num"))
               nextKind = kind;
             else if (listKind)
               nextKind = QStringLiteral("todo");
@@ -2190,7 +2207,9 @@ QWidget *StrukturNoteEditor::makeParagraphRow(const QString &text,
                                                  : m_host;
   auto *row = new QWidget(parent);
   row->setObjectName(QStringLiteral("StrukturParagraphRow"));
+  row->setAttribute(Qt::WA_StyledBackground, true);
   row->setProperty("blockKind", kind);
+  row->setProperty("hover", false);
   auto *lay = new QGridLayout(row);
   lay->setContentsMargins(0, 0, 0, 0);
   lay->setHorizontalSpacing(UiScale::dp(4));
@@ -2349,6 +2368,19 @@ void StrukturNoteEditor::applyRowKind(QWidget *row, const QString &kind) {
     glay->addWidget(dot, 0, Qt::AlignTop);
     gutter->setFixedWidth(UiScale::dp(22));
     gutter->show();
+  } else if (kind == QLatin1String("num")) {
+    // Nummer steht rechtsbuendig, Zahl kommt per renumberLists().
+    auto *nl = new QLabel(gutter);
+    nl->setObjectName(QStringLiteral("StrukturNumLabel"));
+    nl->setAlignment(Qt::AlignRight | Qt::AlignTop);
+    nl->setFixedWidth(UiScale::dp(26));
+    nl->setStyleSheet(QStringLiteral(
+        "color: %1; font-size: 15px; font-weight: 500;"
+        "background: transparent; padding-top: 7px; padding-right: 6px;")
+                          .arg(ink));
+    glay->addWidget(nl, 0, Qt::AlignTop);
+    gutter->setFixedWidth(UiScale::dp(30));
+    gutter->show();
   } else if (kind == QLatin1String("todo") ||
              kind == QLatin1String("todo_done")) {
     const bool done = kind == QLatin1String("todo_done");
@@ -2396,6 +2428,28 @@ void StrukturNoteEditor::applyRowKind(QWidget *row, const QString &kind) {
   if (auto *chips =
           row->findChild<QWidget *>(QStringLiteral("StrukturEmptyActions")))
     chips->setVisible(edit->toPlainText().trimmed().isEmpty() && kind.isEmpty());
+  renumberLists();
+}
+
+void StrukturNoteEditor::renumberLists() {
+  if (!m_blocksLay)
+    return;
+  // Nummerierte Listen zaehlen nur aufeinanderfolgende num-Bloecke —
+  // jeder andere Blocktyp startet den Zaehler neu (Notion-Verhalten).
+  int n = 0;
+  for (int i = 0; i < m_blocksLay->count(); ++i) {
+    QWidget *row = blockWidgetAt(i);
+    if (!row)
+      continue;
+    if (row->property("blockKind").toString() != QLatin1String("num")) {
+      n = 0;
+      continue;
+    }
+    ++n;
+    if (auto *lbl =
+            row->findChild<QLabel *>(QStringLiteral("StrukturNumLabel")))
+      lbl->setText(QString::number(n) + QStringLiteral("."));
+  }
 }
 
 StrukturEmbedWidget *
@@ -2638,6 +2692,9 @@ void StrukturNoteEditor::showBlockMenu(QWidget *row,
     items.push_back(mkKind(QStringLiteral("Aufzählung"),
                            QStringLiteral("list_lines"),
                            QStringLiteral("bullet")));
+    items.push_back(mkKind(QStringLiteral("Nummerierte Liste"),
+                           QStringLiteral("num_list"),
+                           QStringLiteral("num")));
     items.push_back(mkKind(QStringLiteral("To-Do"), QStringLiteral("todo"),
                            QStringLiteral("todo")));
     items.push_back(mkKind(QStringLiteral("Zitat"), QStringLiteral("quote"),
@@ -2695,6 +2752,7 @@ void StrukturNoteEditor::moveBlock(QWidget *row, int direction) {
   if (target == idx)
     return;
   m_blocksLay->insertWidget(target, row);
+  renumberLists();
   scheduleSave();
 }
 
@@ -2740,6 +2798,7 @@ void StrukturNoteEditor::deleteBlock(QWidget *row) {
   }
   if (focusNext)
     focusEdit(paragraphEdit(focusNext), true);
+  renumberLists();
   scheduleSave();
 }
 
@@ -2822,6 +2881,7 @@ void StrukturNoteEditor::finishBlockDrag() {
     m_blocksLay->insertWidget(qBound(0, to, insertIndex(-1)), row);
     scheduleSave();
   }
+  renumberLists();
 }
 
 void StrukturNoteEditor::showInsertMenu() {
@@ -2865,6 +2925,8 @@ void StrukturNoteEditor::showInsertMenuAt(int afterBlockIndex,
                      QStringLiteral("heading_3"), QStringLiteral("h3")));
   items.push_back(mk(QStringLiteral("Aufzählung"),
                      QStringLiteral("list_lines"), QStringLiteral("bullet")));
+  items.push_back(mk(QStringLiteral("Nummerierte Liste"),
+                     QStringLiteral("num_list"), QStringLiteral("num")));
   items.push_back(mk(QStringLiteral("To-Do"), QStringLiteral("todo"),
                      QStringLiteral("todo")));
   items.push_back(mk(QStringLiteral("Zitat"), QStringLiteral("quote"),
