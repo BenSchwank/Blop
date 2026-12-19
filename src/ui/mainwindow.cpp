@@ -18038,16 +18038,21 @@ void MainWindow::setPageSettingsOverlayVisible(bool show) {
     refreshPageSettingsTheme();
     m_pageSettingsCard->show();
 #ifndef Q_OS_ANDROID
-    // Desktop: roomy centered card (720 preferred, min 660, ~82% height).
-    m_pageSettingsModal = BlopModal::present(this, m_pageSettingsCard,
-                                             BlopModal::Mode::Card);
+    // Desktop: Breite als Fenster-Fraktion in px (nicht dp) — Mode::Card
+    // schaltet erst ab 700px auf "sized card", dp-Werte rutschen je nach
+    // UiScale sonst in den Compact-Pfad und die Karte bleibt winzig.
+    // WICHTIG: preferredCardWidth muss an present() uebergeben werden —
+    // ein setPreferredCardWidth() danach verliert gegen die laufende
+    // Start-Animation, die die alte 420dp-Geometrie als Endwert haelt.
+    const int targetW = qBound(UiScale::dp(520),
+                               int(width() * 0.64),
+                               qMax(1, width() - 2 * UiScale::dp(24)));
+    m_pageSettingsCard->setMinimumWidth(qMin(UiScale::dp(560), targetW));
+    m_pageSettingsCard->setMinimumHeight(0);
+    m_pageSettingsModal = BlopModal::present(
+        this, m_pageSettingsCard, BlopModal::Mode::Card,
+        QStringLiteral("Seite & Notiz"), targetW);
     if (m_pageSettingsModal) {
-      const int targetW = qMin(UiScale::dp(840),
-                               qMax(UiScale::dp(660), int(width() * 0.82)));
-      m_pageSettingsCard->setMinimumWidth(UiScale::dp(660));
-      m_pageSettingsCard->setMinimumHeight(0);
-      m_pageSettingsModal->setPreferredCardWidth(targetW);
-      m_pageSettingsModal->setPreferredCardHeightFrac(0.88);
 #else
     m_pageSettingsModal = BlopModal::present(this, m_pageSettingsCard,
                                              BlopModal::Mode::Auto);
