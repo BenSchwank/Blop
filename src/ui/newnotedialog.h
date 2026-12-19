@@ -62,6 +62,7 @@ private:
     void refreshTemplateIcons();
     void refreshPaperSwatch();
     void refreshLivePreview();
+    void refreshFormatCardGlyphs();
     void setFormat(int formatId);
     void applyHostModalSize(bool animate);
     void updateFormatChips();
@@ -73,7 +74,8 @@ private:
     QWidget *m_formatChipBar{nullptr};
     QHBoxLayout *m_formatChipLay{nullptr};
     QLabel *m_composerTitle{nullptr};
-    QLabel *m_livePreview{nullptr};
+    QWidget *m_livePreview{nullptr};
+    QLabel *m_previewMeta{nullptr};
 
     QLineEdit *m_nameInput{nullptr};
     QPushButton *m_btnCreate{nullptr};

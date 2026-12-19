@@ -206,6 +206,10 @@ const char *const kHeading3[] = {
     "<path d=\"M17.5 10.5c1.7-1 3.5 0 3.5 1.5a2 2 0 0 1-2 2\" />",
     "<path d=\"M17 17.5c2 1.5 4 .3 4-1.5a2 2 0 0 0-2-2\" />", nullptr};
 const char *const kMinus[] = {"<path d=\"M5 12h14\" />", nullptr};
+const char *const kInfinity[] = {
+    "<path d=\"M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 "
+    "0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z\" />",
+    nullptr};
 const char *const kArrowUp[] = {
     "<path d=\"m5 12 7-7 7 7\" />", "<path d=\"M12 19V5\" />", nullptr};
 const char *const kArrowDown[] = {
@@ -427,6 +431,7 @@ const LucideIcon kIcons[] = {
     {"heading-2", kHeading2},
     {"heading-3", kHeading3},
     {"minus", kMinus},
+{"infinity", kInfinity},
     {"arrow-up", kArrowUp},
     {"arrow-down", kArrowDown},
     {"highlighter", kHighlighter},
@@ -957,6 +962,10 @@ const QHash<QString, QString> &lucideMap() {
       {QStringLiteral("open"), QStringLiteral("external-link")},
       {QStringLiteral("external_link"), QStringLiteral("external-link")},
       {QStringLiteral("eye"), QStringLiteral("eye")},
+      // kanonische Lucide-Namen duerfen auch direkt genutzt werden
+      {QStringLiteral("file"), QStringLiteral("file")},
+      {QStringLiteral("rows-3"), QStringLiteral("rows-3")},
+      {QStringLiteral("infinity"), QStringLiteral("infinity")},
       // custom
       {QStringLiteral("line"), QStringLiteral("line")},
       {QStringLiteral("axes"), QStringLiteral("axes")},
