@@ -156,6 +156,7 @@ QString obsidianSeparatorQss();
 
 /// Quiet thin scrollbar for Notion paper lists (Neue Notiz tags, Settings pages).
 QString paperScrollbarQss();
+QString darkScrollbarQss();
 
 // Stylesheet snippet that styles a QFrame/QWidget with objectName == cardName
 // as a Blop sheet surface. The caller is responsible for setting

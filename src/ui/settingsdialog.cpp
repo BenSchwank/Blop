@@ -2641,7 +2641,7 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                 "QScrollArea > QWidget > QWidget { background: %1; }")
                 .arg(contentHex) +
             (useSettingsPaper() ? BlopStyle::paperScrollbarQss()
-                                : QString());
+                                : BlopStyle::darkScrollbarQss());
 
         for (BlopSettingsCard *c : allCards) {
             c->setNavPanelMode(true);
@@ -2913,7 +2913,8 @@ void SettingsDialog::refreshTheme() {
                 "QScrollArea > QWidget { background: %1; }"
                 "QScrollArea > QWidget > QWidget { background: %1; }")
                 .arg(contentHex) +
-            (useSettingsPaper() ? BlopStyle::paperScrollbarQss() : QString());
+            (useSettingsPaper() ? BlopStyle::paperScrollbarQss()
+                                : BlopStyle::darkScrollbarQss());
         sa->setStyleSheet(scrollQss);
         if (sa->viewport()) {
             sa->viewport()->setAutoFillBackground(true);

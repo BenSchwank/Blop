@@ -553,6 +553,24 @@ QString paperScrollbarQss() {
       "QScrollBar:horizontal { height: 0; }");
 }
 
+QString darkScrollbarQss() {
+  return QStringLiteral(
+      "QScrollBar:vertical {"
+      "  background: transparent; width: 8px; margin: 4px 2px;"
+      "}"
+      "QScrollBar::handle:vertical {"
+      "  background: rgba(255,255,255,0.16); border-radius: 4px; min-height: 24px;"
+      "}"
+      "QScrollBar::handle:vertical:hover { background: rgba(255,255,255,0.28); }"
+      "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {"
+      "  height: 0; background: none; border: none;"
+      "}"
+      "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {"
+      "  background: none;"
+      "}"
+      "QScrollBar:horizontal { height: 0; }");
+}
+
 QString toolButtonAccentQss(const QColor &accent, int radiusPx) {
   return QStringLiteral(
              "QToolButton { background: transparent; border: none; "
