@@ -1913,6 +1913,7 @@ void StrukturNoteEditor::applyThemeStyles() {
     blocks->setStyleSheet(QStringLiteral(
         "QWidget#StrukturBlocks, QWidget#StrukturParagraphRow,"
         "QWidget#StrukturKindGutter, QWidget#StrukturGutterBtns,"
+        "QWidget#StrukturDivider,"
         "QWidget#StrukturEmbed,"
         "QWidget#StrukturEmbedGrid { background: transparent; }"));
   if (m_titleEdit) {
@@ -2310,6 +2311,9 @@ void StrukturNoteEditor::applyRowKind(QWidget *row, const QString &kind) {
   if (kind == QLatin1String("divider")) {
     auto *box = new QWidget(row);
     box->setObjectName(QStringLiteral("StrukturDivider"));
+    box->setAttribute(Qt::WA_StyledBackground, true);
+    box->setStyleSheet(
+        QStringLiteral("QWidget#StrukturDivider { background: transparent; }"));
     box->setFixedHeight(UiScale::dp(24));
     auto *bl = new QVBoxLayout(box);
     bl->setContentsMargins(UiScale::dp(2), 0, 0, 0);
