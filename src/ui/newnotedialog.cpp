@@ -297,7 +297,8 @@ void NewNoteDialog::setupUi()
     titleRow->addWidget(m_composerTitle, 1);
     auto *btnClose = new QPushButton(QStringLiteral("\u2715"), titleBar);
     btnClose->setObjectName(QStringLiteral("NewNoteClose"));
-    btnClose->setFixedSize(UiScale::dp(28), UiScale::dp(28));
+    btnClose->setFixedSize(UiScale::dp(BlopStyle::touchTargetMinDp()),
+                           UiScale::dp(BlopStyle::touchTargetMinDp()));
     btnClose->setCursor(Qt::PointingHandCursor);
     btnClose->setFlat(true);
     btnClose->setAutoDefault(false);
@@ -535,7 +536,8 @@ void NewNoteDialog::setupUi()
     auto *btnAddTag = new QPushButton(QStringLiteral("+"), body);
     btnAddTag->setObjectName(QStringLiteral("NewNoteAddTag"));
     btnAddTag->setAutoDefault(false);
-    btnAddTag->setFixedSize(UiScale::dp(34), UiScale::dp(34));
+    btnAddTag->setFixedSize(UiScale::dp(BlopStyle::touchTargetMinDp()),
+                            UiScale::dp(BlopStyle::touchTargetMinDp()));
     btnAddTag->setCursor(Qt::PointingHandCursor);
     tagRow->addWidget(m_tagInput, 1);
     tagRow->addWidget(btnAddTag);
