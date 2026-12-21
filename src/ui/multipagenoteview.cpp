@@ -3348,6 +3348,82 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
     stats(QStringLiteral("07h eraser over lasso"));
   }
 
+  // 7i Haftnotiz + Strich gemeinsam mit Lasso (Mehrfachauswahl).
+  {
+    noteActivateTool(ToolMode::StickyNote);
+    send(QEvent::MouseButtonPress, vp({280, 620}));
+    send(QEvent::MouseButtonRelease, vp({280, 620}));
+    wait(200);
+    noteActivateTool(ToolMode::Pen);
+    drag(line({340, 640}, {460, 640}, 14, 1.0));
+    wait(100);
+    syncStrokesToNote();
+    flushStickyNoteSync();
+    noteActivateTool(ToolMode::Lasso);
+    drag(line({250, 580}, {500, 720}, 10));
+    wait(250);
+    int stickySel = 0;
+    int strokeSel = 0;
+    for (QGraphicsItem *it : scene_.selectedItems()) {
+      if (!it)
+        continue;
+      if (it->data(0).toString() == QLatin1String("sticky_note"))
+        ++stickySel;
+      else if (dynamic_cast<QGraphicsPathItem *>(it) &&
+               !dynamic_cast<TransformOverlay *>(it))
+        ++strokeSel;
+    }
+    const bool ov = m_transformOverlay != nullptr;
+    const bool ok = stickySel >= 1 && strokeSel >= 1 && ov;
+    log(QStringLiteral(
+            "   sticky+stroke multi: stickySel=%1 strokeSel=%2 overlay=%3 → %4")
+            .arg(stickySel)
+            .arg(strokeSel)
+            .arg(ov)
+            .arg(ok ? QStringLiteral("OK") : QStringLiteral("FAIL")));
+    shot(QStringLiteral("t07i_sticky_stroke_multi.png"));
+    if (ov) {
+      // Gemeinsam verschieben, persistieren, neu laden (Verschwinden-Regression).
+      const int idxBefore = m_undoStack ? m_undoStack->index() : 0;
+      drag(line({360, 650}, {360, 700}, 8));
+      wait(200);
+      const int idxAfter = m_undoStack ? m_undoStack->index() : 0;
+      log(QStringLiteral("   sticky+stroke move undoIndex %1→%2 → %3")
+              .arg(idxBefore)
+              .arg(idxAfter)
+              .arg(idxAfter > idxBefore ? QStringLiteral("OK")
+                                        : QStringLiteral("FAIL")));
+      flushStickyNoteSync();
+      syncStrokesToNote();
+      const int stickiesBefore =
+          note_ && !note_->pages.isEmpty() ? note_->pages[0].stickies.size()
+                                           : 0;
+      const int strokesBefore =
+          note_ && !note_->pages.isEmpty() ? note_->pages[0].strokes.size()
+                                           : 0;
+      roundtrip(QStringLiteral("07i sticky+stroke persist"), false);
+      const int stickiesAfter =
+          note_ && !note_->pages.isEmpty() ? note_->pages[0].stickies.size()
+                                           : 0;
+      const int strokesAfter =
+          note_ && !note_->pages.isEmpty() ? note_->pages[0].strokes.size()
+                                           : 0;
+      log(QStringLiteral(
+              "   sticky+stroke persist stickies %1→%2 strokes %3→%4 → %5")
+              .arg(stickiesBefore)
+              .arg(stickiesAfter)
+              .arg(strokesBefore)
+              .arg(strokesAfter)
+              .arg(stickiesAfter >= 1 && strokesAfter >= strokesBefore
+                       ? QStringLiteral("OK")
+                       : QStringLiteral("FAIL")));
+    }
+    send(QEvent::MouseButtonPress, vp({620, 700}));
+    send(QEvent::MouseButtonRelease, vp({620, 700}));
+    wait(150);
+    stats(QStringLiteral("07i sticky+stroke multi"));
+  }
+
   // 8 Lineal: erscheinen, drehen, Toolwechsel, Snap, Re-Aktivierung.
   noteActivateTool(ToolMode::Ruler);
   wait(200);

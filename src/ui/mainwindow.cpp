@@ -4819,7 +4819,7 @@ void MainWindow::setupTitleBar() {
   editorBack->setObjectName(QStringLiteral("TitleBarEditorBack"));
   editorBack->setCursor(Qt::PointingHandCursor);
   editorBack->setFocusPolicy(Qt::NoFocus);
-  editorBack->setFixedHeight(UiScale::dp(28));
+  editorBack->setFixedHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
   editorBack->hide();
   connect(editorBack, &QPushButton::clicked, this, &MainWindow::onBackToOverview);
   navLayout->addWidget(editorBack, 0, Qt::AlignVCenter);
@@ -9559,7 +9559,10 @@ void MainWindow::setupUi() {
   m_btnNoteChromeGrip->setCursor(Qt::SizeAllCursor);
   m_btnNoteChromeGrip->setFlat(true);
   m_btnNoteChromeGrip->setFocusPolicy(Qt::NoFocus);
-  m_btnNoteChromeGrip->setFixedSize(UiScale::dp(28), UiScale::dp(36));
+  {
+    const int hit = UiScale::dp(BlopStyle::touchTargetMinDp());
+    m_btnNoteChromeGrip->setFixedSize(UiScale::dp(28), hit);
+  }
   m_btnNoteChromeGrip->installEventFilter(this);
   m_noteChromeLayout->addWidget(m_btnNoteChromeGrip, 0, Qt::AlignCenter);
 
@@ -9569,7 +9572,8 @@ void MainWindow::setupUi() {
   m_btnNoteUndo->setObjectName(QStringLiteral("NoteBtnUndo"));
   m_btnNoteUndo->setToolTip(QStringLiteral("Rückgängig"));
   m_btnNoteUndo->setCursor(Qt::PointingHandCursor);
-  m_btnNoteUndo->setFixedSize(UiScale::dp(36), UiScale::dp(36));
+  m_btnNoteUndo->setFixedSize(UiScale::dp(BlopStyle::touchTargetMinDp()),
+                              UiScale::dp(BlopStyle::touchTargetMinDp()));
   connect(m_btnNoteUndo, &QPushButton::clicked, this, &MainWindow::onUndo);
   m_noteChromeLayout->addWidget(m_btnNoteUndo, 0, Qt::AlignCenter);
 
@@ -9577,7 +9581,8 @@ void MainWindow::setupUi() {
   m_btnNoteRedo->setObjectName(QStringLiteral("NoteBtnRedo"));
   m_btnNoteRedo->setToolTip(QStringLiteral("Wiederholen"));
   m_btnNoteRedo->setCursor(Qt::PointingHandCursor);
-  m_btnNoteRedo->setFixedSize(UiScale::dp(36), UiScale::dp(36));
+  m_btnNoteRedo->setFixedSize(UiScale::dp(BlopStyle::touchTargetMinDp()),
+                              UiScale::dp(BlopStyle::touchTargetMinDp()));
   connect(m_btnNoteRedo, &QPushButton::clicked, this, &MainWindow::onRedo);
   m_noteChromeLayout->addWidget(m_btnNoteRedo, 0, Qt::AlignCenter);
 
@@ -9590,7 +9595,10 @@ void MainWindow::setupUi() {
   m_btnNotePagePrev->setObjectName(QStringLiteral("NoteBtnPagePrev"));
   m_btnNotePagePrev->setToolTip(QStringLiteral("Vorherige Seite"));
   m_btnNotePagePrev->setCursor(Qt::PointingHandCursor);
-  m_btnNotePagePrev->setFixedSize(UiScale::dp(36), UiScale::dp(36));
+  {
+    const int hit = UiScale::dp(BlopStyle::touchTargetMinDp());
+    m_btnNotePagePrev->setFixedSize(hit, hit);
+  }
   connect(m_btnNotePagePrev, &QPushButton::clicked, this, [this]() {
     if (auto *editor = qobject_cast<NoteEditor *>(m_editorTabs->currentWidget())) {
       if (auto *view = editor->view()) {
@@ -9613,7 +9621,8 @@ void MainWindow::setupUi() {
   m_btnNotePageNext->setObjectName(QStringLiteral("NoteBtnPageNext"));
   m_btnNotePageNext->setToolTip(QStringLiteral("Nächste Seite"));
   m_btnNotePageNext->setCursor(Qt::PointingHandCursor);
-  m_btnNotePageNext->setFixedSize(UiScale::dp(36), UiScale::dp(36));
+  m_btnNotePageNext->setFixedSize(UiScale::dp(BlopStyle::touchTargetMinDp()),
+                                  UiScale::dp(BlopStyle::touchTargetMinDp()));
   connect(m_btnNotePageNext, &QPushButton::clicked, this, [this]() {
     if (auto *editor = qobject_cast<NoteEditor *>(m_editorTabs->currentWidget())) {
       if (auto *view = editor->view()) {
@@ -9635,7 +9644,8 @@ void MainWindow::setupUi() {
   m_btnNoteZoomOut->setObjectName(QStringLiteral("NoteBtnZoomOut"));
   m_btnNoteZoomOut->setToolTip(QStringLiteral("Verkleinern"));
   m_btnNoteZoomOut->setCursor(Qt::PointingHandCursor);
-  m_btnNoteZoomOut->setFixedSize(UiScale::dp(36), UiScale::dp(36));
+  m_btnNoteZoomOut->setFixedSize(UiScale::dp(BlopStyle::touchTargetMinDp()),
+                                 UiScale::dp(BlopStyle::touchTargetMinDp()));
   connect(m_btnNoteZoomOut, &QPushButton::clicked, this, [this]() {
     if (auto *view = currentNoteView()) {
       view->zoomBy(1.0 / 1.1);
@@ -9659,7 +9669,8 @@ void MainWindow::setupUi() {
   m_btnNoteZoomIn->setObjectName(QStringLiteral("NoteBtnZoomIn"));
   m_btnNoteZoomIn->setToolTip(QStringLiteral("Vergrößern"));
   m_btnNoteZoomIn->setCursor(Qt::PointingHandCursor);
-  m_btnNoteZoomIn->setFixedSize(UiScale::dp(36), UiScale::dp(36));
+  m_btnNoteZoomIn->setFixedSize(UiScale::dp(BlopStyle::touchTargetMinDp()),
+                                UiScale::dp(BlopStyle::touchTargetMinDp()));
   connect(m_btnNoteZoomIn, &QPushButton::clicked, this, [this]() {
     if (auto *view = currentNoteView()) {
       view->zoomBy(1.1);
@@ -9714,7 +9725,7 @@ void MainWindow::setupUi() {
     return hud;
   };
   m_pageHud = makeHud(QStringLiteral("PageHud"));
-  m_pageHud->setFixedHeight(UiScale::dp(36));
+  m_pageHud->setFixedHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
   // ZoomHud matched to same family height in refreshNoteChromeStyle.
   auto *pageLay = new QHBoxLayout(m_pageHud);
   pageLay->setContentsMargins(UiScale::dp(6), 0, UiScale::dp(6), 0);
@@ -9777,7 +9788,8 @@ void MainWindow::setupUi() {
   addPageBtn->setObjectName(QStringLiteral("PageHudAdd"));
   addPageBtn->setCursor(Qt::PointingHandCursor);
   addPageBtn->setFocusPolicy(Qt::NoFocus);
-  addPageBtn->setFixedSize(UiScale::dp(28), UiScale::dp(28));
+  addPageBtn->setFixedSize(UiScale::dp(BlopStyle::touchTargetMinDp()),
+                           UiScale::dp(BlopStyle::touchTargetMinDp()));
   addPageBtn->setFlat(true);
   addPageBtn->setToolTip(QStringLiteral("Neue Seite"));
   connect(addPageBtn, &QPushButton::clicked, this, [this]() {
@@ -9791,7 +9803,7 @@ void MainWindow::setupUi() {
   pageLay->addWidget(addPageBtn);
 
   m_zoomHud = makeHud(QStringLiteral("ZoomHud"));
-  m_zoomHud->setFixedHeight(UiScale::dp(36));
+  m_zoomHud->setFixedHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
   auto *zoomLay = new QHBoxLayout(m_zoomHud);
   zoomLay->setContentsMargins(6, 0, 6, 0);
   zoomLay->setSpacing(2);
@@ -9817,13 +9829,16 @@ void MainWindow::setupUi() {
   auto *fitPageBtn = new QPushButton(m_zoomHud);
   fitPageBtn->setObjectName(QStringLiteral("ZoomHudFitPage"));
   fitPageBtn->setToolTip(QStringLiteral("Ganze Seite"));
-  for (QPushButton *b : {m_btnZoomHudUndo, m_btnZoomHudRedo, zoomOut, zoomIn,
-                         fitWidthBtn, fitPageBtn}) {
-    b->setCursor(Qt::PointingHandCursor);
-    b->setFocusPolicy(Qt::NoFocus);
-    b->setFlat(true);
-    b->setFixedSize(UiScale::dp(28), UiScale::dp(28));
-    b->setIconSize(QSize(UiScale::dp(16), UiScale::dp(16)));
+  {
+    const int hit = UiScale::dp(BlopStyle::touchTargetMinDp());
+    for (QPushButton *b : {m_btnZoomHudUndo, m_btnZoomHudRedo, zoomOut, zoomIn,
+                           fitWidthBtn, fitPageBtn}) {
+      b->setCursor(Qt::PointingHandCursor);
+      b->setFocusPolicy(Qt::NoFocus);
+      b->setFlat(true);
+      b->setFixedSize(hit, hit);
+      b->setIconSize(QSize(UiScale::dp(18), UiScale::dp(18)));
+    }
   }
   connect(m_btnZoomHudUndo, &QPushButton::clicked, this, &MainWindow::onUndo);
   connect(m_btnZoomHudRedo, &QPushButton::clicked, this, &MainWindow::onRedo);
@@ -18235,6 +18250,59 @@ void MainWindow::debugSnapshotToolOverlay(const QString &dir) {
     pop->deleteLater();
     setNoteMintToolsVisible(mintWas);
   }
+  // Note-Chrome Trefferflächen ≥ 40 dp (sichtbare Kern-Buttons + fixedSize).
+  {
+    const int minHit = UiScale::dp(BlopStyle::touchTargetMinDp());
+    const QStringList names = {
+        QStringLiteral("NoteBtnUndo"), QStringLiteral("NoteBtnRedo"),
+        QStringLiteral("NoteBtnPagePrev"), QStringLiteral("NoteBtnPageNext"),
+        QStringLiteral("NoteBtnZoomOut"), QStringLiteral("NoteBtnZoomIn"),
+        QStringLiteral("PageHudAdd"), QStringLiteral("ZoomHudUndo"),
+        QStringLiteral("ZoomHudRedo"), QStringLiteral("ZoomHudOut"),
+        QStringLiteral("ZoomHudIn")};
+    int ok = 0;
+    int checked = 0;
+    for (const QString &name : names) {
+      QWidget *w = findChild<QWidget *>(name);
+      if (!w)
+        continue;
+      // Desktop hide't NoteBottomChrome — fixedSize trotzdem prüfen.
+      const QSize fixed = w->minimumSize() == w->maximumSize() &&
+                                  w->minimumSize().isValid()
+                              ? w->minimumSize()
+                              : w->size();
+      const QSize sz =
+          (fixed.width() >= minHit && fixed.height() >= minHit) ? fixed
+                                                                : w->size();
+      const bool laidOutOk = sz.width() >= minHit && sz.height() >= minHit;
+      const bool fixedOk = w->minimumWidth() >= minHit &&
+                           w->minimumHeight() >= minHit;
+      if (!w->isVisible() && !fixedOk) {
+        // Versteckt und ohne 40-dp-Fix: überspringen (Legacy-Leiste).
+        continue;
+      }
+      ++checked;
+      const bool pass = laidOutOk || fixedOk;
+      if (pass)
+        ++ok;
+      else
+        log(QStringLiteral("19 chrome hit FAIL %1 size=%2x%3 min=%4x%5 "
+                           "vis=%6 (need %7)")
+                .arg(name)
+                .arg(sz.width())
+                .arg(sz.height())
+                .arg(w->minimumWidth())
+                .arg(w->minimumHeight())
+                .arg(w->isVisible())
+                .arg(minHit));
+    }
+    log(QStringLiteral("19 chrome hits ≥%1dp: %2/%3 → %4")
+            .arg(minHit)
+            .arg(ok)
+            .arg(checked)
+            .arg(ok == checked && checked > 0 ? QStringLiteral("OK")
+                                              : QStringLiteral("FAIL")));
+  }
   showPageSettingsTab(0); // Optionen
   wait(400);
   if (m_pageSettingsCard)
@@ -21634,8 +21702,9 @@ void MainWindow::applyNoteChromeLayoutOrientation() {
                                            UiScale::dp(4), UiScale::dp(8));
   }
   if (m_btnNoteChromeGrip) {
-    m_btnNoteChromeGrip->setFixedSize(horiz ? UiScale::dp(28) : UiScale::dp(36),
-                                      horiz ? UiScale::dp(36) : UiScale::dp(28));
+    const int hit = UiScale::dp(BlopStyle::touchTargetMinDp());
+    m_btnNoteChromeGrip->setFixedSize(horiz ? UiScale::dp(28) : hit,
+                                      horiz ? hit : UiScale::dp(28));
   }
   const auto sizeSep = [&](QFrame *sep) {
     if (!sep)
@@ -21678,32 +21747,34 @@ void MainWindow::refreshNoteChromeStyle() {
       QStringLiteral("border: 1px solid %1;")
           .arg(NoteChrome::notchBorder().name(QColor::HexRgb));
   m_noteBottomChrome->setGraphicsEffect(nullptr);
-  m_noteBottomChrome->setStyleSheet(QStringLiteral(
-      "QWidget#NoteBottomChrome {"
-      "  background: %1;"
-      "  %2"
-      "  %3"
-      "}"
-      "QPushButton {"
-      "  background: transparent; color: %4;"
-      "  border: none; border-radius: 8px;"
-      "  font-size: 12px; font-weight: 600; min-width: 32px; min-height: 32px;"
-      "  padding: 0 4px;"
-      "}"
-      "QPushButton:hover { background: rgba(127,127,127,0.16); color: %5; }"
-      "QPushButton:disabled { color: %4; }"
-      "QFrame#NoteChromeSep { background: %6; border: none; }"
-      "QLabel { background: transparent; color: %4;"
-      "  font-size: 12px; font-weight: 600; }")
-                                        .arg(NoteChrome::toolbarFill().name(
-                                                 QColor::HexRgb),
-                                             borderCss, radiusCss,
-                                             NoteChrome::textSecondary().name(
-                                                 QColor::HexRgb),
-                                             NoteChrome::textPrimary().name(
-                                                 QColor::HexRgb),
-                                             NoteChrome::borderSoft().name(
-                                                 QColor::HexRgb)));
+  {
+    const QString hitPx =
+        QString::number(UiScale::dp(BlopStyle::touchTargetMinDp()));
+    m_noteBottomChrome->setStyleSheet(
+        QStringLiteral(
+            "QWidget#NoteBottomChrome {"
+            "  background: %1;"
+            "  %2"
+            "  %3"
+            "}"
+            "QPushButton {"
+            "  background: transparent; color: %4;"
+            "  border: none; border-radius: 8px;"
+            "  font-size: 12px; font-weight: 600; min-width: %7px; "
+            "min-height: %7px;"
+            "  padding: 0 4px;"
+            "}"
+            "QPushButton:hover { background: rgba(127,127,127,0.16); color: %5; }"
+            "QPushButton:disabled { color: %4; }"
+            "QFrame#NoteChromeSep { background: %6; border: none; }"
+            "QLabel { background: transparent; color: %4;"
+            "  font-size: 12px; font-weight: 600; }")
+            .arg(NoteChrome::toolbarFill().name(QColor::HexRgb), borderCss,
+                 radiusCss,
+                 NoteChrome::textSecondary().name(QColor::HexRgb),
+                 NoteChrome::textPrimary().name(QColor::HexRgb),
+                 NoteChrome::borderSoft().name(QColor::HexRgb), hitPx));
+  }
 #ifndef Q_OS_ANDROID
   // PageHud + ZoomHud share one chrome family (same height/radius/tokens).
   const bool darkHud = NoteChrome::isDark();
@@ -21762,12 +21833,12 @@ void MainWindow::refreshNoteChromeStyle() {
     shadow->setColor(QColor(0, 0, 0, dark ? 64 : 40));
   };
   if (m_pageHud) {
-    m_pageHud->setFixedHeight(UiScale::dp(36));
+    m_pageHud->setFixedHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
     m_pageHud->setStyleSheet(hudQss(QStringLiteral("PageHud")));
     ensureHudShadow(m_pageHud, darkHud);
   }
   if (m_zoomHud) {
-    m_zoomHud->setFixedHeight(UiScale::dp(36));
+    m_zoomHud->setFixedHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
     m_zoomHud->setStyleSheet(hudQss(QStringLiteral("ZoomHud")));
     ensureHudShadow(m_zoomHud, darkHud);
   }
@@ -21965,7 +22036,7 @@ void MainWindow::positionNoteChrome() {
     // Prefer intrinsic size; fall back so a zero-size layout still paints.
     if (m_zoomHud->width() < 40 || m_zoomHud->height() < 20)
       m_zoomHud->resize(qMax(m_zoomHud->sizeHint().width(), 200),
-                        UiScale::dp(34));
+                        UiScale::dp(BlopStyle::touchTargetMinDp()));
     // Position: "ui/zoom_hud_side" (default links — rechts sitzen die
     // Werkzeug-Leisten/Rad, links bleibt die Pille mit dem Stift erreichbar).
     const bool hudLeft =
