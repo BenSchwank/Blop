@@ -212,6 +212,12 @@ public:
     QPointF localMouse = sceneTransform().inverted().map(scenePos);
     if (r.contains(localMouse))
       return Center;
+    // Duenne Striche haben eine sehr flache Bounding-Box. Ein Griffband
+    // von etwa 20 View-Pixeln macht Verschieben mit Maus und Stift treffbar,
+    // ohne die sichtbare Auswahl zu vergroessern.
+    const qreal slop = 20.0 / sy;
+    if (r.adjusted(-slop, -slop, slop, slop).contains(localMouse))
+      return Center;
     return None;
   }
 
@@ -256,15 +262,17 @@ protected:
     m_initialBoundingRect = m_target->boundingRect();
     if (m_dragHandle == None)
       m_dragHandle = Center;
+    event->accept();
     emit interactionStarted();
   }
   void mouseReleaseEvent(QGraphicsSceneMouseEvent *event) override {
-    Q_UNUSED(event);
     m_dragHandle = None;
     sync();
+    event->accept();
     emit interactionEnded();
   }
   void mouseMoveEvent(QGraphicsSceneMouseEvent *event) override {
+    event->accept();
     if (m_dragHandle == Center) {
       QPointF delta = event->scenePos() - m_startScenePos;
       m_target->moveBy(delta.x(), delta.y());

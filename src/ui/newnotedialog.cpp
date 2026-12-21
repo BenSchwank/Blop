@@ -460,7 +460,8 @@ void NewNoteDialog::setupUi()
     m_paperSwatch = new QPushButton(m_paperSection);
     m_paperSwatch->setObjectName(QStringLiteral("NewNotePaperPreset"));
     m_paperSwatch->setProperty("blopPaperCustom", true);
-    m_paperSwatch->setFixedSize(UiScale::dp(28), UiScale::dp(28));
+    m_paperSwatch->setFixedSize(UiScale::dp(BlopStyle::touchTargetMinDp()),
+                                UiScale::dp(BlopStyle::touchTargetMinDp()));
     m_paperSwatch->setCursor(Qt::PointingHandCursor);
     m_paperSwatch->setIconSize(QSize(UiScale::dp(28), UiScale::dp(28)));
     paperLay->addWidget(m_paperSwatch);
@@ -473,7 +474,8 @@ void NewNoteDialog::setupUi()
         auto *sw = new QPushButton(m_paperSection);
         sw->setObjectName(QStringLiteral("NewNotePaperPreset"));
         sw->setProperty("blopPaperColor", c);
-        sw->setFixedSize(UiScale::dp(28), UiScale::dp(28));
+        sw->setFixedSize(UiScale::dp(BlopStyle::touchTargetMinDp()),
+                         UiScale::dp(BlopStyle::touchTargetMinDp()));
         sw->setIconSize(QSize(UiScale::dp(28), UiScale::dp(28)));
         sw->setCursor(Qt::PointingHandCursor);
         connect(sw, &QPushButton::clicked, this, [this, c]() {

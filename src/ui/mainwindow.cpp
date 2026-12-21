@@ -16032,7 +16032,8 @@ void MainWindow::setupRightSidebar() {
     b->setCheckable(true);
     b->setCursor(Qt::PointingHandCursor);
     b->setToolTip(paperTones[i].first);
-    b->setFixedSize(UiScale::dp(36), UiScale::dp(36));
+    b->setFixedSize(UiScale::dp(BlopStyle::touchTargetMinDp()),
+                    UiScale::dp(BlopStyle::touchTargetMinDp()));
     const QColor c = paperTones[i].second;
     const int d = UiScale::dp(22);
     QPixmap pm(d, d);
@@ -16267,7 +16268,8 @@ void MainWindow::setupRightSidebar() {
       b->setCheckable(true);
       b->setCursor(Qt::PointingHandCursor);
       b->setToolTip(accentTones[i].first);
-      b->setFixedSize(UiScale::dp(36), UiScale::dp(36));
+      b->setFixedSize(UiScale::dp(BlopStyle::touchTargetMinDp()),
+                      UiScale::dp(BlopStyle::touchTargetMinDp()));
       const QColor c = accentTones[i].second;
       const int d = UiScale::dp(20);
       QPixmap pm(d, d);

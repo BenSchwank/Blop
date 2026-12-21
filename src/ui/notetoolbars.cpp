@@ -197,7 +197,9 @@ QString noteToolbarStyleLabel(NoteToolbarStyle style) {
 
 bool noteMintToolsVisible() {
   QSettings s(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
-  return s.value(QStringLiteral("ui/mintToolsVisible"), true).toBool();
+  // First Release: Formel, Graph und Stromlauf bleiben aus, bis sie
+  // ausdruecklich eingeschaltet werden.
+  return s.value(QStringLiteral("ui/mintToolsVisible"), false).toBool();
 }
 
 void setNoteMintToolsVisible(bool on) {
@@ -763,11 +765,12 @@ constexpr int kBarSep = 18;
 } // namespace
 
 NoteBarToolbar::NoteBarToolbar(QWidget *parent) : NoteToolbarBase(parent) {
-  const int w = UiScale::dp(kBarPad) * 2 + UiScale::dp(kBarTileW) * 7 +
-                UiScale::dp(2) * 6 + UiScale::dp(kBarSep) +
-                UiScale::dp(kBarSmallW) * 3 + UiScale::dp(2) * 2;
-  setFixedSize(w, UiScale::dp(kBarH));
+  setFixedHeight(UiScale::dp(kBarH));
   rebuildTiles();
+  qreal right = UiScale::dp(kBarPad);
+  for (const NoteToolTile &t : m_tiles)
+    right = qMax(right, t.rect.right());
+  setFixedSize(int(std::ceil(right + UiScale::dp(kBarPad))), UiScale::dp(kBarH));
 }
 
 QColor NoteBarToolbar::activeFill() const {
@@ -789,6 +792,7 @@ void NoteBarToolbar::rebuildTiles() {
       {"pen", "Stift", ToolMode::Pen},
       {"eraser", "Radierer", ToolMode::Eraser},
       {"lasso", "Auswahl", ToolMode::Lasso},
+      {"text", "Text", ToolMode::Text},
       {"ruler", "Messen", ToolMode::Ruler},
       {"stickynote", "Notiz", ToolMode::StickyNote},
   };
@@ -811,7 +815,7 @@ void NoteBarToolbar::rebuildTiles() {
   // kontextabhaengigen Einstellungen), wie in der Schwebend-Leiste.
   {
     const QVector<QColor> pal = displayPalette();
-    const qreal sw = UiScale::dp(22);
+    const qreal sw = UiScale::dp(BlopStyle::touchTargetMinDp());
     for (int i = 0; i < 5; ++i) {
       NoteToolTile t;
       t.action = NoteToolTile::Swatch;
@@ -825,8 +829,8 @@ void NoteBarToolbar::rebuildTiles() {
     NoteToolTile t;
     t.action = NoteToolTile::Width;
     const qreal ww = UiScale::dp(54);
-    t.rect = QRectF(x, (height() - UiScale::dp(30)) / 2.0, ww,
-                    UiScale::dp(30));
+    t.rect = QRectF(x, (height() - UiScale::dp(BlopStyle::touchTargetMinDp())) / 2.0,
+                    ww, UiScale::dp(BlopStyle::touchTargetMinDp()));
     t.iconCenter = t.rect.center();
     t.iconSize = UiScale::dp(26);
     t.radius = UiScale::dp(9);
@@ -854,9 +858,18 @@ void NoteBarToolbar::paintSkin(QPainter &p) {
   p.setRenderHint(QPainter::Antialiasing, true);
   paintSatinPlate(p, QRectF(rect()).adjusted(1.5, 1.5, -1.5, -4.5),
                   UiScale::dp(14));
-  // Thin separator before undo/redo.
-  if (m_tiles.size() > 6) {
-    const qreal sx = (m_tiles[5].rect.right() + m_tiles[6].rect.left()) / 2.0;
+  // Thin separator between the last tool and the first swatch.
+  int firstSwatch = -1;
+  for (int i = 0; i < m_tiles.size(); ++i) {
+    if (m_tiles[i].action == NoteToolTile::Swatch) {
+      firstSwatch = i;
+      break;
+    }
+  }
+  if (firstSwatch > 0) {
+    const qreal sx =
+        (m_tiles[firstSwatch - 1].rect.right() + m_tiles[firstSwatch].rect.left()) /
+        2.0;
     p.setPen(QPen(satinPal().hairline, 1));
     p.drawLine(QPointF(sx, UiScale::dp(16)), QPointF(sx, height() - UiScale::dp(16)));
   }

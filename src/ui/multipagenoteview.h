@@ -239,6 +239,7 @@ private:
 
     TransformOverlay* m_transformOverlay{nullptr};
     QGraphicsItemGroup* m_transformGroup{nullptr};
+    bool m_transformPointerActive{false};
 
     bool m_penOnlyMode{false};
 

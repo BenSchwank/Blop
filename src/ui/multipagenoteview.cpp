@@ -5225,6 +5225,7 @@ void MultiPageNoteView::mousePressEvent(QMouseEvent *e) {
           scene_.clearSelection();
           applyTransform();
       } else {
+          m_transformPointerActive = true;
           QGraphicsView::mousePressEvent(e);
           return;
       }
@@ -5334,6 +5335,13 @@ void MultiPageNoteView::mouseMoveEvent(QMouseEvent *e) {
 
   if (m_penOnlyMode && isTouch && !m_isPanning) {
     e->accept();
+    return;
+  }
+
+  // Waehrend einer Auswahl-Verschiebung darf das Lasso die Bewegung nicht
+  // schlucken. Sonst bleibt der Strich stehen, obwohl der Rahmen sichtbar ist.
+  if (m_transformPointerActive && m_transformOverlay) {
+    QGraphicsView::mouseMoveEvent(e);
     return;
   }
 
@@ -5475,6 +5483,17 @@ void MultiPageNoteView::mouseReleaseEvent(QMouseEvent *e) {
   }
 
   if (m_isZooming) {
+    e->accept();
+    return;
+  }
+
+  if (m_transformPointerActive) {
+    m_transformPointerActive = false;
+    QGraphicsView::mouseReleaseEvent(e);
+    if (m_transformOverlay)
+      syncStrokesToNote();
+    if (onSaveRequested && note_)
+      onSaveRequested(note_);
     e->accept();
     return;
   }
