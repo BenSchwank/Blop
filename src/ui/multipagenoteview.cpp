@@ -3573,20 +3573,31 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
     log(QStringLiteral("   ruler: NOT CREATED"));
   }
 
+  // 9–10 MINT/draußen: nur laufen wenn MINT an — First Release hält sie aus.
+  const bool runMintTour = noteMintToolsVisible();
+  QTimer *dialogGuard = nullptr;
+  if (!runMintTour) {
+    log(QStringLiteral(
+        "09/10 MINT off — skip Dimension/Formel/Graph recognition tour"));
+  }
+
   // 9 Bemassung (Laenge per Drag)
+  if (runMintTour) {
   setCfg(ToolMode::Dimension,
          [](ToolConfig &c) { c.dimensionKind = DimensionKind::Length; });
   noteActivateTool(ToolMode::Dimension);
   drag(line({80, 520}, {380, 520}, 10));
   stats(QStringLiteral("09 dimension length"));
+  }
 
   // 10 Formel/Graph per Drag
+  if (runMintTour) {
   noteActivateTool(ToolMode::Formula);
   // Das Formel-Tool oeffnet beim Loslassen den (modalen) Achsen-Dialog —
   // fotografieren und schliessen, sonst blockiert der Durchlauf.
   // Waechter fuer den Rest des Durchlaufs: jeder modale Dialog wird
   // protokolliert, einmal fotografiert und geschlossen.
-  auto *dialogGuard = new QTimer(this);
+  dialogGuard = new QTimer(this);
   auto guardShots = std::make_shared<int>(0);
   connect(dialogGuard, &QTimer::timeout, this, [win, dir, log, guardShots]() {
     QList<QDialog *> dialogs = win->findChildren<QDialog *>();
@@ -3935,6 +3946,7 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
     }
     stats(QStringLiteral("10e recognition chips"));
   }
+  } // runMintTour (09/10)
 
   // 11 Sticky
   noteActivateTool(ToolMode::StickyNote);
@@ -4313,8 +4325,10 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
             .arg(vfail));
   }
   noteActivateTool(ToolMode::Pen);
-  dialogGuard->stop();
-  dialogGuard->deleteLater();
+  if (dialogGuard) {
+    dialogGuard->stop();
+    dialogGuard->deleteLater();
+  }
   log(QStringLiteral("tools snapshot done"));
 }
 
