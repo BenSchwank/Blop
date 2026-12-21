@@ -1,6 +1,6 @@
 # Blop Notes — Roadmap bis First Release
 
-Stand: 22. Dezember 2026 ~00:35 Europe/Berlin (Nachtarbeit, HEAD `35f47de`)  
+Stand: 22. Dezember 2026 ~00:40 Europe/Berlin (Nachtarbeit, HEAD `6c3c45e`)  
 Ziel: First Release im März 2027, rechtzeitig zum Sommersemester.  
 Produkt: Blop Notes, die Qt-Notiz-App. Nicht Blop Study.
 
