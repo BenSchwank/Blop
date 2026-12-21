@@ -18209,6 +18209,32 @@ void MainWindow::debugSnapshotToolOverlay(const QString &dir) {
     loop.exec();
   };
   log(QStringLiteral("19 overlay-verify"));
+  // MINT aus: Formen-Katalog ohne Koordinaten/ET-Tabs.
+  {
+    const bool mintWas = noteMintToolsVisible();
+    setNoteMintToolsVisible(false);
+    auto *pop = new ShapesCatalogPopover(this);
+    pop->present(mapToGlobal(QPoint(80, 80)), false);
+    wait(120);
+    int hiddenMint = 0;
+    for (QPushButton *b : pop->findChildren<QPushButton *>()) {
+      const QString t = b->text();
+      if (t.contains(QStringLiteral("Koordinaten")) ||
+          t.contains(QStringLiteral("ET-"))) {
+        hiddenMint += b->isVisible() ? 0 : 1;
+        if (b->isVisible())
+          log(QStringLiteral("19 mint FAIL tab visible: %1").arg(t));
+      }
+    }
+    pop->grab().save(QDir(dir).filePath(QStringLiteral("t19_shapes_mint_off.png")));
+    log(QStringLiteral("19 mint-off catalog: hiddenTabs=%1 → %2")
+            .arg(hiddenMint)
+            .arg(hiddenMint >= 2 ? QStringLiteral("OK")
+                                 : QStringLiteral("FAIL")));
+    pop->close();
+    pop->deleteLater();
+    setNoteMintToolsVisible(mintWas);
+  }
   showPageSettingsTab(0); // Optionen
   wait(400);
   if (m_pageSettingsCard)
