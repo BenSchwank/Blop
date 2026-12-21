@@ -2227,7 +2227,8 @@ public:
                              ? m_config.quickColors[i]
                              : QColor(Qt::black);
         QPushButton *b = new QPushButton;
-        b->setFixedSize(24, 24);
+        const int hit = UiScale::dp(BlopStyle::touchTargetMinDp());
+        b->setFixedSize(hit, hit);
         b->setCursor(Qt::PointingHandCursor);
         b->setProperty("quickIndex", i);
         b->setProperty("quickColor", c);
@@ -2277,7 +2278,10 @@ public:
       }
       refreshQuickButtons();
       QPushButton *btnWheel = new QPushButton("...");
-      btnWheel->setFixedSize(24, 24);
+      {
+        const int hit = UiScale::dp(BlopStyle::touchTargetMinDp());
+        btnWheel->setFixedSize(hit, hit);
+      }
       btnWheel->setStyleSheet(BlopTheme::themed(
           "background-color: #2D2D30; color: #F4F2FF; "
           "border-radius: 12px; border: 1px solid #666;"));
@@ -2515,11 +2519,13 @@ public:
       for (int i = 0; i < static_cast<int>(m_config.quickColors.size()); ++i) {
         const QColor col = m_config.quickColors[i].isValid() ? m_config.quickColors[i] : QColor(Qt::black);
         QPushButton *b = new QPushButton;
-        b->setFixedSize(24, 24);
+        const int hit = UiScale::dp(BlopStyle::touchTargetMinDp());
+        b->setFixedSize(hit, hit);
         b->setCursor(Qt::PointingHandCursor);
         b->setStyleSheet(QStringLiteral(
-            "QPushButton { background-color: %1; border-radius: 12px; border: 1px solid rgba(15,23,42,180); }")
-                             .arg(col.name()));
+            "QPushButton { background-color: %1; border-radius: %2px; border: 1px solid rgba(15,23,42,180); }")
+                             .arg(col.name())
+                             .arg(hit / 2));
         colors->addWidget(b);
         connect(b, &QPushButton::clicked, this, [this, i, col]() {
           if (i >= 0 && i < static_cast<int>(m_config.quickColors.size()))
@@ -2530,7 +2536,10 @@ public:
         });
       }
       QPushButton *btnWheel = new QPushButton("...");
-      btnWheel->setFixedSize(24, 24);
+      {
+        const int hit = UiScale::dp(BlopStyle::touchTargetMinDp());
+        btnWheel->setFixedSize(hit, hit);
+      }
       btnWheel->setStyleSheet(BlopTheme::themed(
           "background-color: #2D2D30; color: #F4F2FF; "
           "border-radius: 12px; border: 1px solid #666;"));

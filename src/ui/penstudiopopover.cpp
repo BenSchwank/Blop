@@ -218,9 +218,10 @@ PenStudioPopover::PenStudioPopover(QWidget *parent) : QWidget(parent) {
 
   auto *presets = new QHBoxLayout;
   presets->setSpacing(8);
+  const int hit = UiScale::dp(BlopStyle::touchTargetMinDp());
   for (int w : {1, 3, 6, 12}) {
     auto *dot = new QPushButton(QString::number(w), this);
-    dot->setFixedSize(28, 28);
+    dot->setFixedSize(hit, hit);
     dot->setCursor(Qt::PointingHandCursor);
     dot->setFocusPolicy(Qt::NoFocus);
     connect(dot, &QPushButton::clicked, this, [this, w]() { m_width->setValue(w * 10); });
@@ -241,7 +242,7 @@ PenStudioPopover::PenStudioPopover(QWidget *parent) : QWidget(parent) {
               QColor(0x3B, 0x82, 0xF6), QColor(0xA7, 0x8B, 0xFA)};
   for (const QColor &c : m_colors) {
     auto *b = new QPushButton(this);
-    b->setFixedSize(22, 22);
+    b->setFixedSize(hit, hit);
     b->setCursor(Qt::PointingHandCursor);
     b->setFocusPolicy(Qt::NoFocus);
     connect(b, &QPushButton::clicked, this, [this, c]() {
@@ -253,7 +254,7 @@ PenStudioPopover::PenStudioPopover(QWidget *parent) : QWidget(parent) {
     m_colorBtns.append(b);
   }
   m_plus = new QPushButton(QStringLiteral("+"), this);
-  m_plus->setFixedSize(22, 22);
+  m_plus->setFixedSize(hit, hit);
   m_plus->setCursor(Qt::PointingHandCursor);
   m_plus->setFocusPolicy(Qt::NoFocus);
   connect(m_plus, &QPushButton::clicked, this, [this]() {
@@ -381,14 +382,16 @@ void PenStudioPopover::applyChrome() {
       dark ? QStringLiteral("rgba(255,255,255,0.12)")
            : NoteChrome::borderSoft().name(QColor::HexRgb);
   const QString accHex = NoteChrome::accent().name(QColor::HexRgb);
+  const int hitR = UiScale::dp(BlopStyle::touchTargetMinDp()) / 2;
   for (QPushButton *dot : m_presets) {
     const bool on = dot->text().toInt() == currentW;
     dot->setStyleSheet(QStringLiteral(
                            "QPushButton { background: %1; color: %2;"
-                           " border: 1px solid %3; border-radius: 14px;"
+                           " border: 1px solid %3; border-radius: %4px;"
                            " font-size: 11px; font-weight: 600; }")
                            .arg(on ? QStringLiteral("rgba(91,157,255,0.22)") : idleBg,
-                                ink, on ? accHex : idleBd));
+                                ink, on ? accHex : idleBd)
+                           .arg(hitR));
   }
 
   const QColor cur = ToolManager::instance().config().penColor;
@@ -397,19 +400,21 @@ void PenStudioPopover::applyChrome() {
   for (int i = 0; i < m_colorBtns.size() && i < m_colors.size(); ++i) {
     const bool on = cur.isValid() && m_colors[i].rgb() == cur.rgb();
     m_colorBtns[i]->setStyleSheet(
-        QStringLiteral("QPushButton { background: %1; border-radius: 11px;"
+        QStringLiteral("QPushButton { background: %1; border-radius: %4px;"
                        " border: %2px solid %3; }"
                        "QPushButton:hover { border: 2px solid #5B9DFF; }")
             .arg(m_colors[i].name(QColor::HexRgb),
                  on ? QStringLiteral("2") : QStringLiteral("1"),
-                 on ? QStringLiteral("#5B9DFF") : idleColorBd));
+                 on ? QStringLiteral("#5B9DFF") : idleColorBd)
+            .arg(hitR));
   }
   if (m_plus) {
     m_plus->setStyleSheet(QStringLiteral(
                               "QPushButton { background: %1; color: %2;"
-                              " border-radius: 11px; border: 1px solid %3;"
+                              " border-radius: %4px; border: 1px solid %3;"
                               " font-weight: 700; }")
-                              .arg(idleBg, ink, idleBd));
+                              .arg(idleBg, ink, idleBd)
+                              .arg(hitR));
   }
   if (m_styles) {
     for (auto *b : m_styles->buttons())
