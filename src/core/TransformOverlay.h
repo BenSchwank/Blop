@@ -122,7 +122,8 @@ public:
       qreal scaleBase = std::sqrt(sx*sx + sy*sy);
       if (scaleBase < 0.001) scaleBase = 1.0;
       
-      qreal handleRadius = 6.0 / scaleBase;
+      // ~40 dp visual target at 100% zoom (touchTargetMinDp).
+      qreal handleRadius = 10.0 / scaleBase;
 
       painter->setPen(QPen(QColor(50, 50, 50), 1.0 / scaleBase));
       painter->setBrush(Qt::white);
@@ -181,8 +182,9 @@ public:
       sy = 1.0;
     QPointF mouseP(view->mapFromScene(scenePos));
     QRectF r = m_target->boundingRect();
-    double scaleThreshold = 25.0;
-    double rotateThreshold = 40.0;
+    // Match BlopStyle::touchTargetMinDp (~40) for reliable finger/stylus grips.
+    double scaleThreshold = 40.0;
+    double rotateThreshold = 44.0;
     qreal localDist = 60.0 / sy;
     QPointF topCenterLocal(r.center().x(), r.top());
     QPointF rotHandleLocal(topCenterLocal.x(), topCenterLocal.y() - localDist);

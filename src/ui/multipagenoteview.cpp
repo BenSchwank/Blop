@@ -805,10 +805,12 @@ public:
     m_layout = new QHBoxLayout(this);
     m_layout->setContentsMargins(5, 5, 5, 5);
     m_layout->setSpacing(2);
+    const int hit = UiScale::dp(BlopStyle::touchTargetMinDp());
     auto addIconBtn = [&](const QString &obj, const QString &tip, auto signal) {
       auto *btn = new QPushButton(this);
       btn->setObjectName(obj);
-      btn->setIconSize(QSize(22, 22));
+      btn->setFixedSize(hit, hit);
+      btn->setIconSize(QSize(hit - 12, hit - 12));
       btn->setToolTip(tip);
       btn->setFlat(true);
       connect(btn, &QPushButton::clicked, this, signal);
@@ -829,26 +831,31 @@ public:
                &NoteSelectionMenu::screenshotRequested);
     addIconBtn(QStringLiteral("selLib"), QStringLiteral("Zur Bibliothek"),
                &NoteSelectionMenu::libraryRequested);
-    auto *mathBtn = new QPushButton(QStringLiteral("Σ"), this);
-    mathBtn->setObjectName(QStringLiteral("selMath"));
-    mathBtn->setToolTip(QStringLiteral("Mathe erkennen"));
-    mathBtn->setFlat(true);
-    connect(mathBtn, &QPushButton::clicked, this, &NoteSelectionMenu::mathRecognizeRequested);
-    m_layout->addWidget(mathBtn);
-    m_iconBtns.append(mathBtn);
-    auto *plotBtn = new QPushButton(QStringLiteral("𝑓"), this);
-    plotBtn->setObjectName(QStringLiteral("selPlot"));
-    plotBtn->setToolTip(QStringLiteral("Plotten"));
-    plotBtn->setFlat(true);
-    connect(plotBtn, &QPushButton::clicked, this, &NoteSelectionMenu::mathPlotRequested);
-    m_layout->addWidget(plotBtn);
-    m_iconBtns.append(plotBtn);
+    m_mathBtn = new QPushButton(QStringLiteral("Σ"), this);
+    m_mathBtn->setObjectName(QStringLiteral("selMath"));
+    m_mathBtn->setFixedSize(hit, hit);
+    m_mathBtn->setToolTip(QStringLiteral("Mathe erkennen"));
+    m_mathBtn->setFlat(true);
+    connect(m_mathBtn, &QPushButton::clicked, this,
+            &NoteSelectionMenu::mathRecognizeRequested);
+    m_layout->addWidget(m_mathBtn);
+    m_iconBtns.append(m_mathBtn);
+    m_plotBtn = new QPushButton(QStringLiteral("𝑓"), this);
+    m_plotBtn->setObjectName(QStringLiteral("selPlot"));
+    m_plotBtn->setFixedSize(hit, hit);
+    m_plotBtn->setToolTip(QStringLiteral("Plotten"));
+    m_plotBtn->setFlat(true);
+    connect(m_plotBtn, &QPushButton::clicked, this,
+            &NoteSelectionMenu::mathPlotRequested);
+    m_layout->addWidget(m_plotBtn);
+    m_iconBtns.append(m_plotBtn);
     m_sep = new QFrame(this);
     m_sep->setFrameShape(QFrame::VLine);
     m_layout->addWidget(m_sep);
     m_btnDel = new QPushButton(this);
     m_btnDel->setObjectName(QStringLiteral("selDel"));
-    m_btnDel->setIconSize(QSize(22, 22));
+    m_btnDel->setFixedSize(hit, hit);
+    m_btnDel->setIconSize(QSize(hit - 12, hit - 12));
     m_btnDel->setToolTip(QStringLiteral("Löschen"));
     m_btnDel->setFlat(true);
     connect(m_btnDel, &QPushButton::clicked, this,
@@ -864,7 +871,7 @@ public:
             "QWidget { background-color: %1; border-radius: 8px; border: 1px "
             "solid %2; }"
             "QPushButton { background: transparent; border: none; color: %3; "
-            "font-weight: 600; padding: 5px 8px; font-size: 13px; }"
+            "font-weight: 600; padding: 0; font-size: 13px; }"
             "QPushButton:hover { background-color: %4; border-radius: 4px; }")
             .arg(NoteChrome::panelElevated().name(QColor::HexRgb),
                  NoteChrome::border().name(QColor::HexRgb),
@@ -884,6 +891,12 @@ public:
     setIco(QStringLiteral("selLib"), SelectionMenuIcons::libraryIcon(fg));
     if (m_btnDel)
       m_btnDel->setIcon(SelectionMenuIcons::trashIcon(fg));
+    // Mathe/Plot gehören zu MINT — First Release: verbergen wenn aus.
+    const bool mintOn = noteMintToolsVisible();
+    if (m_mathBtn)
+      m_mathBtn->setVisible(mintOn);
+    if (m_plotBtn)
+      m_plotBtn->setVisible(mintOn);
     if (m_sep)
       m_sep->setStyleSheet(
           QStringLiteral("color: %1;").arg(NoteChrome::border().name()));
@@ -907,6 +920,8 @@ private:
   QList<QPushButton *> m_iconBtns;
   QFrame *m_sep{nullptr};
   QPushButton *m_btnDel{nullptr};
+  QPushButton *m_mathBtn{nullptr};
+  QPushButton *m_plotBtn{nullptr};
 };
 
 class GraphEntryInkPad : public QWidget {
@@ -3132,6 +3147,25 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
     drag(line({525, 285}, {675, 435}, 10));
     wait(200);
     expectSel(QStringLiteral("1 select circle"), true);
+    if (m_selectionMenu) {
+      m_selectionMenu->refreshChrome();
+      wait(50);
+      QPushButton *math = m_selectionMenu->findChild<QPushButton *>(
+          QStringLiteral("selMath"));
+      QPushButton *plot = m_selectionMenu->findChild<QPushButton *>(
+          QStringLiteral("selPlot"));
+      const bool mintOn = noteMintToolsVisible();
+      const bool mathHidden = !math || !math->isVisible();
+      const bool plotHidden = !plot || !plot->isVisible();
+      const bool mintOk = mintOn ? (!mathHidden && !plotHidden)
+                                 : (mathHidden && plotHidden);
+      log(QStringLiteral(
+              "   lasso menu MINT=%1 mathVis=%2 plotVis=%3 → %4")
+              .arg(mintOn)
+              .arg(math && math->isVisible())
+              .arg(plot && plot->isVisible())
+              .arg(mintOk ? QStringLiteral("OK") : QStringLiteral("FAIL")));
+    }
     clearClick();
     expectSel(QStringLiteral("1 deselect"), false);
     // Zyklus 2: Rechteck an → ab
