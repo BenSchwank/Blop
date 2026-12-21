@@ -7,6 +7,7 @@
 
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QTimeZone>
 #include <QDesktopServices>
 #include <QDir>
 #include <QEventLoop>

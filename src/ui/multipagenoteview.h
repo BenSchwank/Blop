@@ -240,6 +240,11 @@ private:
     TransformOverlay* m_transformOverlay{nullptr};
     QGraphicsItemGroup* m_transformGroup{nullptr};
     bool m_transformPointerActive{false};
+    /// Snapshot before a lasso move/scale so Undo restores positions.
+    QVector<NotePage> m_transformUndoBefore;
+    bool m_transformUndoPending{false};
+    void onTransformInteractionStarted();
+    void onTransformInteractionEnded();
 
     bool m_penOnlyMode{false};
 

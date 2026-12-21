@@ -6,12 +6,14 @@
 
 #include <QBrush>
 #include <QColor>
+#include <QEvent>
 #include <QGraphicsPathItem>
 #include <QGraphicsScene>
 #include <QGraphicsSceneMouseEvent>
 #include <QPainterPath>
 #include <QPen>
 #include <QPointF>
+#include <QTabletEvent>
 #include <QTransform>
 
 class LassoTool : public AbstractTool {
@@ -120,6 +122,79 @@ public:
       delete m_selectionItem;
     }
     m_selectionItem = nullptr;
+    m_tabletActive = false;
+    m_sceneRef = nullptr;
+  }
+
+  /// Mirror mouse marquee on stylus/tablet so Lasso is not mouse-only.
+  bool handleTabletEvent(QTabletEvent *event,
+                         const QPointF &scenePos) override {
+    if (!m_sceneRef)
+      return false;
+    if (event->type() == QEvent::TabletPress) {
+      QGraphicsItem *itemUnderMouse =
+          m_sceneRef->itemAt(scenePos, QTransform());
+      if (itemUnderMouse && itemUnderMouse->isSelected())
+        return false; // let TransformOverlay handle the selection
+      if (m_selectionItem && m_selectionItem->scene()) {
+        m_selectionItem->scene()->removeItem(m_selectionItem);
+        delete m_selectionItem;
+      }
+      m_selectionItem = nullptr;
+      m_sceneRef->clearSelection();
+      m_startPos = scenePos;
+      m_currentPath = QPainterPath();
+      if (m_config.lassoMode == LassoMode::Freehand)
+        m_currentPath.moveTo(m_startPos);
+      else
+        m_currentPath.addRect(QRectF(m_startPos, m_startPos));
+      ensureMarquee(m_sceneRef);
+      m_selectionItem->setPath(m_currentPath);
+      m_selectionItem->show();
+      m_tabletActive = true;
+      return true;
+    }
+    if (!m_tabletActive || !m_selectionItem)
+      return false;
+    if (event->type() == QEvent::TabletMove) {
+      if (m_config.lassoMode == LassoMode::Freehand) {
+        m_currentPath.lineTo(scenePos);
+      } else {
+        QRectF rect(m_startPos, scenePos);
+        rect = rect.normalized();
+        m_currentPath = QPainterPath();
+        m_currentPath.addRect(rect);
+      }
+      QPainterPath shown = m_currentPath;
+      if (m_config.lassoMode == LassoMode::Freehand)
+        shown.closeSubpath();
+      m_selectionItem->setPath(shown);
+      m_sceneRef->update();
+      return true;
+    }
+    if (event->type() == QEvent::TabletRelease) {
+      if (m_config.lassoMode == LassoMode::Freehand) {
+        m_currentPath.closeSubpath();
+        m_selectionItem->setPath(m_currentPath);
+      }
+      m_sceneRef->setSelectionArea(m_currentPath, Qt::ReplaceSelection,
+                                   Qt::IntersectsItemShape, QTransform());
+      for (QGraphicsItem *item : m_sceneRef->selectedItems()) {
+        if (item && item->type() == RulerItem::Type)
+          item->setSelected(false);
+      }
+      m_sceneRef->removeItem(m_selectionItem);
+      delete m_selectionItem;
+      m_selectionItem = nullptr;
+      m_tabletActive = false;
+      m_sceneRef->update();
+      return true;
+    }
+    return false;
+  }
+
+  void setStrokeSceneForTablet(QGraphicsScene *scene) override {
+    m_sceneRef = scene;
   }
 
 private:
@@ -144,4 +219,6 @@ private:
   QPointF m_startPos;
   QPainterPath m_currentPath;
   QGraphicsPathItem *m_selectionItem{nullptr};
+  QGraphicsScene *m_sceneRef{nullptr};
+  bool m_tabletActive{false};
 };

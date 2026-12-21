@@ -15,6 +15,7 @@
 #include <QObject>
 #include <QPointF>
 #include <QString>
+#include <QtGlobal>
 
 #include <functional>
 
@@ -22,7 +23,9 @@ class QMediaCaptureSession;
 class QMediaRecorder;
 class QPainter;
 class QTimer;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
 class QVideoFrameInput;
+#endif
 class QWidget;
 
 /// Frame-Compositor + Encoder fuer die UI-Tour. Kennt nur das
@@ -83,7 +86,9 @@ private:
   }
 
   QMediaCaptureSession *m_session{nullptr};
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
   QVideoFrameInput *m_input{nullptr};
+#endif
   QMediaRecorder *m_recorder{nullptr};
   QTimer *m_frameTimer{nullptr};
   QElapsedTimer m_started;

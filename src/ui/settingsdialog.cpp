@@ -1632,7 +1632,9 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         box->setContentsMargins(0, 0, 0, 0);
         box->setSpacing(6);
         row.keys = new QKeySequenceEdit(def.sequence, wrap);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
         row.keys->setMaximumSequenceLength(1);
+#endif
         row.keys->setClearButtonEnabled(true);
         row.keys->setFixedWidth(UiScale::dp(140));
         row.keys->setFixedHeight(UiScale::dp(32));

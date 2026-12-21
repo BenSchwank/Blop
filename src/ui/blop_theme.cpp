@@ -124,10 +124,12 @@ void BlopTheme::install() {
     // (seen as SIGSEGV in QScrollbarStyleAnimation::qt_metacall).
     QTimer::singleShot(0, qApp, []() { applyTooltipStyle(); });
   });
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
   if (qApp && qApp->styleHints()) {
     QObject::connect(qApp->styleHints(), &QStyleHints::colorSchemeChanged, this,
                      [this](Qt::ColorScheme) { applySystemModeIfFollowing(); });
   }
+#endif
 }
 
 void BlopTheme::setMode(Mode m) {
@@ -160,9 +162,14 @@ void BlopTheme::setFollowSystem(bool on) {
 void BlopTheme::applySystemModeIfFollowing() {
   if (!m_followSystem || !qApp || !qApp->styleHints())
     return;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
   const Qt::ColorScheme scheme = qApp->styleHints()->colorScheme();
   const Mode next =
       (scheme == Qt::ColorScheme::Light) ? Mode::Light : Mode::Dark;
+#else
+  // Qt < 6.5: no ColorScheme API — keep current mode.
+  const Mode next = m_mode;
+#endif
   if (next == m_mode)
     return;
   m_mode = next;

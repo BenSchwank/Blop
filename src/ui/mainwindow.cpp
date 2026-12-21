@@ -8889,6 +8889,10 @@ void MainWindow::setupUi() {
     auto *escSc = new QShortcut(QKeySequence(Qt::Key_Escape), this);
     escSc->setContext(Qt::WindowShortcut);
     connect(escSc, &QShortcut::activated, this, [this]() {
+      if (m_pageSettingsModal) {
+        setPageSettingsOverlayVisible(false);
+        return;
+      }
       if (QApplication::focusWidget()) {
         if (qobject_cast<QLineEdit *>(QApplication::focusWidget()))
           return;
@@ -15831,9 +15835,11 @@ void MainWindow::setupRightSidebar() {
   header->addStretch();
   ModernButton *closeBtn = new ModernButton(headerWidget);
   closeBtn->setObjectName(QStringLiteral("PageSettingsClose"));
-  closeBtn->setIcon(createModernIcon("close", BlopStyle::paperInkMuted()));
+  // Volle Papier-Tinte statt Muted — sonst ist das Kreuz auf Hell kaum sichtbar.
+  closeBtn->setIcon(createModernIcon("close", BlopStyle::paperInk()));
   closeBtn->setFixedSize(UiScale::dp(BlopStyle::touchTargetMinDp()),
                          UiScale::dp(BlopStyle::touchTargetMinDp()));
+  closeBtn->setToolTip(QStringLiteral("Schließen"));
   closeBtn->setStyleSheet(
       BlopStyle::quietIconButtonQss(BlopStyle::radiusMdDp()));
   connect(closeBtn, &QAbstractButton::clicked, this, [this]() {
@@ -15954,11 +15960,11 @@ void MainWindow::setupRightSidebar() {
                                 .arg(BlopStyle::paperInkMuted().name(
                                     QColor::HexRgb)));
   optLayout->addWidget(formatHint);
-  m_btnFormatInfinite = new QPushButton(QStringLiteral("Unendlich"), optContent);
+  m_btnFormatInfinite = new QPushButton(QStringLiteral("Freitext"), optContent);
   m_btnFormatInfinite->setCheckable(true);
   m_btnFormatInfinite->setEnabled(false);
   m_btnFormatInfinite->hide();
-  m_btnFormatA4 = new QPushButton(QStringLiteral("DIN A4"), optContent);
+  m_btnFormatA4 = new QPushButton(QStringLiteral("A4-Notiz"), optContent);
   m_btnFormatA4->setCheckable(true);
   m_btnFormatA4->setEnabled(false);
   m_btnFormatA4->hide();
@@ -18379,12 +18385,12 @@ void MainWindow::syncPageSettingsPanelFromEditor() {
             QStringLiteral("pageSettingsFormatHint"))) {
       QString formatName;
       if (a4Note)
-        formatName = QStringLiteral("DIN A4");
+        formatName = QStringLiteral("A4-Notiz");
       else if (strukturNote)
-        formatName = QStringLiteral("Struktur");
+        formatName = QStringLiteral("Struktur-Notiz");
       else if (cv)
-        formatName = cv->isInfinite() ? QStringLiteral("Unendlich")
-                                      : QStringLiteral("DIN A4");
+        formatName = cv->isInfinite() ? QStringLiteral("Freitext-Notiz")
+                                      : QStringLiteral("A4-Notiz");
       else
         formatName = QStringLiteral("—");
       hint->setText(
@@ -23998,6 +24004,12 @@ void MainWindow::keyPressEvent(QKeyEvent *event) {
   if (event->key() == Qt::Key_Escape || event->key() == Qt::Key_Back) {
     if (m_phoneLibraryNav && m_phoneLibraryNav->isMenuOpen()) {
       m_phoneLibraryNav->closeMenu();
+      event->accept();
+      return;
+    }
+    // Seite & Notiz: Escape schließt zuverlässig, auch wenn Fokus im Editor liegt.
+    if (m_pageSettingsModal) {
+      setPageSettingsOverlayVisible(false);
       event->accept();
       return;
     }

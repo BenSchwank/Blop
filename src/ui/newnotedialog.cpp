@@ -358,9 +358,10 @@ void NewNoteDialog::setupUi()
         const char *desc;
         const char *glyph;
     };
+    // Verkaufs-/Abnahme-Namen: Freitext, A4-Notiz, Struktur-Notiz.
     const FormatOpt fmts[] = {
-        {0, "Unendlich", "Endlose Zeichenfläche", "infinity"},
-        {1, "DIN A4", "Klassische Papierseiten", "file"},
+        {0, "Freitext", "Endlose Zeichenfläche", "infinity"},
+        {1, "A4-Notiz", "Klassische DIN-A4-Papierseiten", "file"},
         {2, "Struktur", "Blöcke, Listen, Embeds", "rows-3"},
     };
     for (const auto &f : fmts) {
@@ -907,7 +908,7 @@ void NewNoteDialog::refreshLivePreview()
     sheet->setSpec(spec);
     sheet->setTitle(m_nameInput ? m_nameInput->text() : QString());
     if (m_previewMeta) {
-        static const char *fmtNames[] = {"Unendlich", "DIN A4", "Struktur"};
+        static const char *fmtNames[] = {"Freitext", "A4-Notiz", "Struktur"};
         static const char *tplNames[] = {"Leer", "Liniert", "Kariert",
                                          "Punktiert", "Legal"};
         QString meta =

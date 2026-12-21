@@ -20,7 +20,7 @@
 #include "notetoolbars.h"
 #include "notesettingspopup.h"
 #include "notetoolsettings.h"
-#include "NoteManager.h"
+#include "notemanager.h"
 #include <QApplication>
 #include <QTextCursor>
 #include <QWheelEvent>
@@ -5668,6 +5668,17 @@ void MultiPageNoteView::tabletEvent(QTabletEvent *e) {
 
   AbstractTool *tool = ToolEngine::activeTool();
 
+  // Lasso-Auswahl mit Stift: Transform-Overlay ueber synthetische Maus-Events
+  // (gleicher Pfad wie m_transformPointerActive in mousePress/Move/Release).
+  if (m_transformOverlay) {
+    if ((e->type() == QEvent::TabletPress &&
+         m_transformOverlay->isHandleAt(scenePos)) ||
+        m_transformPointerActive) {
+      e->ignore();
+      return;
+    }
+  }
+
   // ── Live eraser → formula zone ────────────────────────────────────
   // Formula zone strokes are NOT QGraphicsScene items — the EraserTool's
   // eraseAt() never sees them.  We intercept every eraser move/press here
@@ -5685,7 +5696,8 @@ void MultiPageNoteView::tabletEvent(QTabletEvent *e) {
       }
   }
 
-  if (tool && note_ && mode_ != ToolMode::Lasso) {
+  // Lasso inklusive: LassoTool::handleTabletEvent spiegelt die Maus-Marquee.
+  if (tool && note_) {
     if (ToolEngine::tablet(&scene_, e, scenePos)) {
       e->accept();
       if (e->type() == QEvent::TabletRelease) {
@@ -6684,6 +6696,30 @@ void MultiPageNoteView::changeSelectionColor() {
     syncStrokesToNote();
 }
 
+void MultiPageNoteView::onTransformInteractionStarted() {
+  if (m_selectionMenu)
+    m_selectionMenu->hide();
+  if (!note_)
+    return;
+  // Modell ist vor dem Drag aktuell; Szene aendert sich erst waehrenddessen.
+  m_transformUndoBefore = note_->pages;
+  m_transformUndoPending = true;
+}
+
+void MultiPageNoteView::onTransformInteractionEnded() {
+  if (m_transformUndoPending && note_) {
+    syncStrokesToNote();
+    syncStickyNotesToNote();
+    pushPageSnapshotCommand(m_transformUndoBefore,
+                            tr("Auswahl verschieben/skalieren"));
+    m_transformUndoPending = false;
+    m_transformUndoBefore.clear();
+    if (onSaveRequested)
+      onSaveRequested(note_);
+  }
+  onSelectionChanged();
+}
+
 void MultiPageNoteView::startTransformSession() {
   // Bake any prior group/overlay before rebuilding (never bare destroyItemGroup).
   if (m_transformOverlay || m_transformGroup)
@@ -6710,8 +6746,10 @@ void MultiPageNoteView::startTransformSession() {
     singleItem->moveBy(oldCenter.x() - newCenter.x(), oldCenter.y() - newCenter.y());
     m_transformOverlay = new TransformOverlay(singleItem);
     connect(m_transformOverlay, &TransformOverlay::transformChanged, this, &MultiPageNoteView::onSelectionChanged);
-    connect(m_transformOverlay, &TransformOverlay::interactionStarted, m_selectionMenu, &QWidget::hide);
-    connect(m_transformOverlay, &TransformOverlay::interactionEnded, this, &MultiPageNoteView::onSelectionChanged);
+    connect(m_transformOverlay, &TransformOverlay::interactionStarted, this,
+            &MultiPageNoteView::onTransformInteractionStarted);
+    connect(m_transformOverlay, &TransformOverlay::interactionEnded, this,
+            &MultiPageNoteView::onTransformInteractionEnded);
   } else {
     m_transformGroup = scene_.createItemGroup(items);
     QRectF grpRect = m_transformGroup->boundingRect();
@@ -6723,8 +6761,10 @@ void MultiPageNoteView::startTransformSession() {
     m_transformGroup->setSelected(true);
     m_transformOverlay = new TransformOverlay(m_transformGroup);
     connect(m_transformOverlay, &TransformOverlay::transformChanged, this, &MultiPageNoteView::onSelectionChanged);
-    connect(m_transformOverlay, &TransformOverlay::interactionStarted, m_selectionMenu, &QWidget::hide);
-    connect(m_transformOverlay, &TransformOverlay::interactionEnded, this, &MultiPageNoteView::onSelectionChanged);
+    connect(m_transformOverlay, &TransformOverlay::interactionStarted, this,
+            &MultiPageNoteView::onTransformInteractionStarted);
+    connect(m_transformOverlay, &TransformOverlay::interactionEnded, this,
+            &MultiPageNoteView::onTransformInteractionEnded);
   }
   m_transformOverlay->setZValue(99999);
   scene_.addItem(m_transformOverlay);
@@ -6734,6 +6774,8 @@ void MultiPageNoteView::startTransformSession() {
 
 void MultiPageNoteView::applyTransform() {
   const bool hadSession = m_transformOverlay || m_transformGroup;
+  m_transformUndoPending = false;
+  m_transformUndoBefore.clear();
   if (m_transformOverlay) {
     scene_.removeItem(m_transformOverlay);
     delete m_transformOverlay;
