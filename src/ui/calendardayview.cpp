@@ -10,6 +10,7 @@
 #include "calendareventeditor.h"
 #include "uiscale.h"
 
+#include <QAbstractItemView>
 #include <QButtonGroup>
 #include <QCalendarWidget>
 #include <QColor>
@@ -291,6 +292,24 @@ CalendarDayView::CalendarDayView(QWidget *parent) : QWidget(parent) {
 
   setMode(Mode::Day);
   applyCompactChrome();
+}
+
+CalendarDayView::~CalendarDayView() {
+  // QCalendarWidget owns an internal QAbstractItemView whose model is a
+  // sibling. During parent-tree teardown (~BlopModal after the overlay
+  // close control) the model can die first; ~QAbstractItemView then
+  // disconnects from the freed model and SIGSEGVs. Detach while both
+  // objects are still alive.
+  disconnect(&BlopTheme::instance(), nullptr, this, nullptr);
+  disconnect(&CalendarService::instance(), nullptr, this, nullptr);
+  if (!m_monthCal)
+    return;
+  const QList<QAbstractItemView *> views =
+      m_monthCal->findChildren<QAbstractItemView *>();
+  for (QAbstractItemView *view : views) {
+    if (view)
+      view->setModel(nullptr);
+  }
 }
 
 QString CalendarDayView::modeLabel(Mode mode) {

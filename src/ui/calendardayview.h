@@ -19,6 +19,7 @@ public:
   enum class Mode { Day = 0, Week = 1, Month = 2 };
 
   explicit CalendarDayView(QWidget *parent = nullptr);
+  ~CalendarDayView() override;
 
   void setDate(const QDate &date);
   QDate date() const { return m_date; }

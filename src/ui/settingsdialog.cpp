@@ -67,6 +67,7 @@
 #include <QUuid>
 #include <QVBoxLayout>
 #include <QVariantAnimation>
+#include <cmath>
 #include <functional>
 #include <initializer_list>
 #include <memory>
@@ -82,6 +83,34 @@
 namespace {
 
 using namespace SettingsUi;
+
+qreal srgbChannelLin(int channel) {
+    const qreal c = channel / 255.0;
+    return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+}
+
+qreal relativeLuminance(const QColor &c) {
+    return 0.2126 * srgbChannelLin(c.red()) + 0.7152 * srgbChannelLin(c.green()) +
+           0.0722 * srgbChannelLin(c.blue());
+}
+
+qreal contrastRatio(const QColor &a, const QColor &b) {
+    const qreal l1 = relativeLuminance(a);
+    const qreal l2 = relativeLuminance(b);
+    const qreal hi = qMax(l1, l2);
+    const qreal lo = qMin(l1, l2);
+    return (hi + 0.05) / (lo + 0.05);
+}
+
+// Keep the theme accent, but lift a swatch fill until it clears ~3:1 against
+// the settings row. Schiefer (#475569 on #202020) otherwise sits near 2.15:1.
+QColor accessibleSwatchFill(const QColor &fill, const QColor &against) {
+    QColor out = fill;
+    const bool darkBg = relativeLuminance(against) < 0.5;
+    for (int i = 0; i < 16 && contrastRatio(out, against) < 3.0; ++i)
+        out = darkBg ? out.lighter(112) : out.darker(112);
+    return out;
+}
 
 // Painted chevron — Unicode ▾/▸ often renders as tofu on Android fonts.
 class SettingsChevronLabel : public QLabel {
@@ -917,6 +946,10 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
     {
         const int segH = settingsSegmentMinHeight();
         const QString segStyle = segmentedControlQss();
+        const int schemeH = UiScale::dp(BlopStyle::touchTargetMinDp());
+        const QString schemeStyle =
+            segStyle + QStringLiteral("QPushButton { min-height: %1px; max-height: %1px; }")
+                           .arg(schemeH);
 
         auto *modeSeg = new QWidget(cardTheme);
         styleSegmentTrack(modeSeg);
@@ -930,9 +963,10 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         for (QPushButton *b : {btnLight, btnDark, btnSystem}) {
             b->setCheckable(true);
             b->setCursor(Qt::PointingHandCursor);
-            b->setFixedHeight(segH);
+            b->setFixedHeight(schemeH);
+            b->setMinimumWidth(schemeH);
             b->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-            setThemedQss(b, segStyle);
+            setThemedQss(b, schemeStyle);
             BlopRipple::attachPressFeedback(b, 0.92);
             modeLay->addWidget(b, 0);
         }
@@ -1004,7 +1038,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         const BlopTheme::Accent activeAccent = BlopTheme::instance().accent();
         auto *accentGroup = new QButtonGroup(this);
         accentGroup->setExclusive(true);
-        const int swatch = UiScale::dp(24);
+        const int swatch = UiScale::dp(BlopStyle::touchTargetMinDp());
+        const QColor rowBg = settingsContentRowBg();
         const auto choices = BlopTheme::accentColors();
         for (int i = 0; i < choices.size(); ++i) {
             const BlopTheme::AccentSwatch &ch = choices[i];
@@ -1013,6 +1048,16 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
             b->setCursor(Qt::PointingHandCursor);
             b->setFixedSize(swatch, swatch);
             b->setToolTip(ch.label);
+            b->setAccessibleName(ch.label);
+            const QColor fill = accessibleSwatchFill(ch.color, rowBg);
+            QString idleBorder = BlopOverlay::css(BlopOverlay::borderColor());
+            if (contrastRatio(fill, rowBg) < 3.0 ||
+                contrastRatio(ch.color, rowBg) < 3.0) {
+                idleBorder = (relativeLuminance(rowBg) < 0.5
+                                  ? QColor(0xCB, 0xD5, 0xE1)
+                                  : QColor(0x33, 0x41, 0x55))
+                                 .name(QColor::HexRgb);
+            }
             b->setStyleSheet(
                 QStringLiteral(
                     "QPushButton { background-color: %1;"
@@ -1023,9 +1068,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                     "  border: 2.5px solid %5;"
                     "  outline: 2px solid %6;"
                     "}")
-                    .arg(ch.color.name(QColor::HexRgb),
-                         QString::number(swatch / 2),
-                         BlopOverlay::css(BlopOverlay::borderColor()),
+                    .arg(fill.name(QColor::HexRgb),
+                         QString::number(swatch / 2), idleBorder,
                          BlopOverlay::css(BlopOverlay::accentBorder()),
                          BlopOverlay::css(BlopOverlay::accent()),
                          BlopOverlay::css(BlopOverlay::accentSoft())));
