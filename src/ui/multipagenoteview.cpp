@@ -3308,6 +3308,34 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
                 .arg(shrunk)
                 .arg(shrunk ? QStringLiteral("OK") : QStringLiteral("FAIL")));
       }
+      // Nach erneutem Scale: Persist-Roundtrip (kein Ghost bis Reload).
+      drag(line({525, 285}, {675, 435}, 10));
+      wait(200);
+      if (m_transformOverlay && m_transformOverlay->target()) {
+        const QRectF tr2 = m_transformOverlay->target()->boundingRect();
+        const QPointF br2 =
+            m_transformOverlay->mapToScene(tr2.bottomRight()) - origin;
+        send(QEvent::MouseButtonPress, vp(br2));
+        for (int i = 1; i <= 8; ++i) {
+          const qreal t = qreal(i) / 8.0;
+          send(QEvent::MouseMove, vp(br2 + QPointF(40.0 * t, 40.0 * t)));
+        }
+        send(QEvent::MouseButtonRelease, vp(br2 + QPointF(40, 40)));
+        wait(200);
+        syncStrokesToNote();
+        const int strokesBefore =
+            note_ && !note_->pages.isEmpty() ? note_->pages[0].strokes.size()
+                                             : 0;
+        roundtrip(QStringLiteral("07g scale persist"), false);
+        const int strokesAfter =
+            note_ && !note_->pages.isEmpty() ? note_->pages[0].strokes.size()
+                                             : 0;
+        log(QStringLiteral("   scale persist strokes %1→%2 inkLost=check log → %3")
+                .arg(strokesBefore)
+                .arg(strokesAfter)
+                .arg(strokesAfter >= strokesBefore ? QStringLiteral("OK")
+                                                   : QStringLiteral("FAIL")));
+      }
     } else {
       log(QStringLiteral("   scale grip: no overlay → FAIL"));
     }

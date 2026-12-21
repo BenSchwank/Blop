@@ -1,6 +1,6 @@
 # Blop Notes — Roadmap bis First Release
 
-Stand: 21. Dezember 2026 (Nachtarbeit)  
+Stand: 22. Dezember 2026 ~00:35 Europe/Berlin (Nachtarbeit, HEAD `35f47de`)  
 Ziel: First Release im März 2027, rechtzeitig zum Sommersemester.  
 Produkt: Blop Notes, die Qt-Notiz-App. Nicht Blop Study.
 
@@ -51,8 +51,9 @@ Danach: Stromlaufplan-Tool, Graph-Tool. Dann Textfelder-/Cloud-/Study-Feinschlif
 
 ## Bis März 2027
 
-1. Lasso: Stift/Tablet, Freihand, Mehrfachauswahl, Skalieren, Löschen, Undo, kein Verschwinden.
-2. Radierer Pixel/Objekt abnehmen.
-3. Stift Farbe/Stärke bedienbar halten.
-4. Notizarten-Erkennbarkeit und Chrome (Escape, Schließen, 40 dp), soweit der Kern stört.
+1. Lasso: Auto-Tour (Tablet-Pfad, Freihand, Scale/Undo, sticky+stroke Persist) grün — manuelle Hardware-/Kaltstart-Abnahme offen.
+2. Radierer Pixel/Objekt inkl. über Lasso — Auto-Tour grün; manuelle Abnahme offen.
+3. Stift Farbe/Stärke ≥40 dp (PenStudio/Swatches) — Druck nur mit Hardware.
+4. Notizarten-Labels + Chrome Escape/Schließen + HUD ≥40 dp — erledigt im Kern.
 5. Release-Check Desktop; Android nur falls First Release Android einschließt.
+6. MINT-Katalog ohne Koordinaten/ET bei Default aus — Auto-Tour bestätigt.
