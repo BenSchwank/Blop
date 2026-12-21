@@ -3317,6 +3317,37 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
     stats(QStringLiteral("07g lasso scale+undo"));
   }
 
+  // 7h Radierer über Lasso-Auswahl (Objekt-Modus löscht den markierten Strich).
+  {
+    noteActivateTool(ToolMode::Pen);
+    drag(line({100, 700}, {220, 700}, 16, 1.0)); // frischer Strich zum Löschen
+    wait(100);
+    syncStrokesToNote();
+    noteActivateTool(ToolMode::Lasso);
+    drag(line({80, 680}, {240, 720}, 8));
+    wait(200);
+    const bool hadOverlay = m_transformOverlay != nullptr;
+    const int strokesBefore = note_ ? note_->pages[0].strokes.size() : 0;
+    setCfg(ToolMode::Eraser, [](ToolConfig &c) {
+      c.eraserMode = EraserMode::Object;
+      c.penWidth = 24;
+    });
+    noteActivateTool(ToolMode::Eraser);
+    drag(line({160, 690}, {160, 710}, 6));
+    wait(150);
+    syncStrokesToNote();
+    const int strokesAfter = note_ ? note_->pages[0].strokes.size() : 0;
+    log(QStringLiteral(
+            "   eraser over lasso: hadOverlay=%1 strokes %2→%3 → %4")
+            .arg(hadOverlay)
+            .arg(strokesBefore)
+            .arg(strokesAfter)
+            .arg(strokesAfter < strokesBefore ? QStringLiteral("OK")
+                                              : QStringLiteral("FAIL")));
+    shot(QStringLiteral("t07h_eraser_over_lasso.png"));
+    stats(QStringLiteral("07h eraser over lasso"));
+  }
+
   // 8 Lineal: erscheinen, drehen, Toolwechsel, Snap, Re-Aktivierung.
   noteActivateTool(ToolMode::Ruler);
   wait(200);
@@ -5372,9 +5403,15 @@ void MultiPageNoteView::mousePressEvent(QMouseEvent *e) {
   }
 
   // Auto-deselect if clicking explicitly outside the transform overlay
-  // Or delegate to QGraphicsView if a handle is pressed
+  // Or delegate to QGraphicsView if a handle is pressed.
+  // Ausnahme Radierer: Overlay nicht greifen — sonst schluckt die Auswahl
+  // den Objekt-/Pixel-Radierer (Treffer auf Rahmen/Griffband).
   if (m_transformOverlay) {
-      if (!m_transformOverlay->isHandleAt(mapToScene(e->pos()))) {
+      const bool eraserActive =
+          ToolManager::instance().activeToolMode() == ToolMode::Eraser;
+      if (eraserActive) {
+          applyTransform();
+      } else if (!m_transformOverlay->isHandleAt(mapToScene(e->pos()))) {
           scene_.clearSelection();
           applyTransform();
       } else {
@@ -5434,6 +5471,11 @@ void MultiPageNoteView::mousePressEvent(QMouseEvent *e) {
   // --- ToolEngine (single mouse funnel; no Mouse→Tablet double path) ---
   AbstractTool *tool = ToolEngine::activeTool();
   if (tool && e->button() == Qt::LeftButton) {
+    // Radierer über Lasso-Auswahl: Overlay zuerst abbauen, sonst trifft der
+    // Objekt-Radierer den Strich unter dem Transform-Rahmen nicht zuverlässig.
+    if (tool->mode() == ToolMode::Eraser &&
+        (m_transformOverlay || m_transformGroup))
+      applyTransform();
     ToolEngine::Pointer ptr;
     ptr.scenePos = mapToScene(e->pos());
     ptr.button = e->button();
