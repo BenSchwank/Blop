@@ -774,6 +774,13 @@ public:
   }
 
   void redo() override {
+    // QUndoStack::push() ruft redo() sofort auf — der Zustand ist aber schon
+    // angewendet (sync vor push). Ein setNote hier zerstoert die laufende
+    // Lasso-Scale-Session und kann den Push mit count N→N abbrechen.
+    if (m_skipFirstRedo) {
+      m_skipFirstRedo = false;
+      return;
+    }
     if (!m_view || !m_view->note_)
       return;
     m_view->note_->pages = m_after;
@@ -787,6 +794,7 @@ private:
   MultiPageNoteView *m_view;
   QVector<NotePage> m_before;
   QVector<NotePage> m_after;
+  bool m_skipFirstRedo{true};
 };
 
 class NoteSelectionMenu : public QWidget {
@@ -3164,6 +3172,151 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
     stats(QStringLiteral("07e lasso toggle select/deselect"));
   }
 
+  // 7f Freihand-Lasso: Kreis um einen Strich, Verschieben, Undo.
+  {
+    setCfg(ToolMode::Lasso,
+           [](ToolConfig &c) { c.lassoMode = LassoMode::Freehand; });
+    noteActivateTool(ToolMode::Lasso);
+    const int undoBefore = m_undoStack ? m_undoStack->count() : 0;
+    // Geschlossene Schleife um den Kreis bei ~600,360.
+    QVector<QPointF> loop;
+    const QPointF c(600, 360);
+    for (int i = 0; i <= 16; ++i) {
+      const qreal a = (2.0 * M_PI * i) / 16.0;
+      loop.append(QPointF(c.x() + 90.0 * std::cos(a),
+                          c.y() + 90.0 * std::sin(a)));
+    }
+    drag(loop);
+    wait(250);
+    const int sel = scene_.selectedItems().size();
+    const bool ov = m_transformOverlay != nullptr;
+    log(QStringLiteral("   freehand select: selected=%1 overlay=%2 → %3")
+            .arg(sel)
+            .arg(ov)
+            .arg(sel > 0 && ov ? QStringLiteral("OK") : QStringLiteral("FAIL")));
+    shot(QStringLiteral("t07f_lasso_freehand.png"));
+    if (ov) {
+      drag(line({600, 360}, {600, 420}, 8));
+      wait(200);
+      const int undoAfterMove = m_undoStack ? m_undoStack->count() : 0;
+      log(QStringLiteral("   freehand move undo stack %1 → %2 → %3")
+              .arg(undoBefore)
+              .arg(undoAfterMove)
+              .arg(undoAfterMove > undoBefore ? QStringLiteral("OK")
+                                              : QStringLiteral("FAIL")));
+      if (m_undoStack && m_undoStack->canUndo()) {
+        undo();
+        wait(200);
+        log(QStringLiteral("   freehand undo after move → OK"));
+      }
+    }
+    send(QEvent::MouseButtonPress, vp({620, 700}));
+    send(QEvent::MouseButtonRelease, vp({620, 700}));
+    wait(200);
+    stats(QStringLiteral("07f lasso freehand"));
+    setCfg(ToolMode::Lasso,
+           [](ToolConfig &c) { c.lassoMode = LassoMode::Rectangle; });
+  }
+
+  // 7g Skalieren an Griff + Undo.
+  {
+    noteActivateTool(ToolMode::Lasso);
+    drag(line({525, 285}, {675, 435}, 10));
+    wait(250);
+    if (m_transformOverlay && m_transformOverlay->target()) {
+      // Overlay::boundingRect ist aufgeblasen (−150) — Griff = Ziel-Ecke.
+      const QRectF tr = m_transformOverlay->target()->boundingRect();
+      const QPointF brScene =
+          m_transformOverlay->mapToScene(tr.bottomRight());
+      const TransformOverlay::Handle h =
+          m_transformOverlay->handleAt(brScene);
+      log(QStringLiteral("   scale grip handleAt=%1 (want BottomRight=%2)")
+              .arg(int(h))
+              .arg(int(TransformOverlay::BottomRight)));
+      // drag() erwartet Seiten-Koordinaten (vp mappt), keine Viewport-Pixel.
+      const QPointF pageLocal = brScene - origin;
+      // index() statt count(): nach Undo liegt oft noch ein Redo auf dem Stack
+      // (count bleibt, index sinkt) — Push ersetzt Redo und count wirkt unverändert.
+      const int idxBefore = m_undoStack ? m_undoStack->index() : 0;
+      const QRectF beforeRect =
+          m_transformOverlay->target()->sceneBoundingRect();
+      send(QEvent::MouseButtonPress, vp(pageLocal));
+      log(QStringLiteral(
+              "   scale after press: pointerActive=%1 undoPending=%2 "
+              "grabber=%3")
+              .arg(m_transformPointerActive)
+              .arg(m_transformUndoPending)
+              .arg(scene_.mouseGrabberItem() == m_transformOverlay));
+      for (int i = 1; i <= 12; ++i) {
+        const qreal t = qreal(i) / 12.0;
+        send(QEvent::MouseMove,
+             vp(pageLocal + QPointF(56.0 * t, 56.0 * t)));
+      }
+      send(QEvent::MouseButtonRelease,
+           vp(pageLocal + QPointF(56, 56)));
+      wait(250);
+      QRectF afterRect = beforeRect;
+      if (m_transformOverlay && m_transformOverlay->target()) {
+        afterRect = m_transformOverlay->target()->sceneBoundingRect();
+      } else {
+        for (QGraphicsItem *it : scene_.items()) {
+          if (!dynamic_cast<QGraphicsPathItem *>(it))
+            continue;
+          if (dynamic_cast<TransformOverlay *>(it))
+            continue;
+          const QRectF r = it->sceneBoundingRect();
+          if (r.width() * r.height() > afterRect.width() * afterRect.height())
+            afterRect = r;
+        }
+      }
+      const int idxAfter = m_undoStack ? m_undoStack->index() : 0;
+      const bool grew = afterRect.width() > beforeRect.width() + 1.0 ||
+                        afterRect.height() > beforeRect.height() + 1.0;
+      const bool undoOk = idxAfter > idxBefore;
+      log(QStringLiteral(
+              "   scale grip: before=%1x%2 after=%3x%4 grew=%5 "
+              "undoIndex %6→%7 pending=%8 overlay=%9 → %10")
+              .arg(beforeRect.width(), 0, 'f', 1)
+              .arg(beforeRect.height(), 0, 'f', 1)
+              .arg(afterRect.width(), 0, 'f', 1)
+              .arg(afterRect.height(), 0, 'f', 1)
+              .arg(grew)
+              .arg(idxBefore)
+              .arg(idxAfter)
+              .arg(m_transformUndoPending)
+              .arg(m_transformOverlay != nullptr)
+              .arg(grew && undoOk ? QStringLiteral("OK")
+                                  : QStringLiteral("FAIL")));
+      shot(QStringLiteral("t07g_lasso_scaled.png"));
+      if (grew && m_undoStack && m_undoStack->canUndo()) {
+        const QRectF preUndo = afterRect;
+        undo();
+        wait(200);
+        QRectF postUndo;
+        for (QGraphicsItem *it : scene_.items()) {
+          if (!dynamic_cast<QGraphicsPathItem *>(it))
+            continue;
+          if (dynamic_cast<TransformOverlay *>(it))
+            continue;
+          const QRectF r = it->sceneBoundingRect();
+          if (r.width() * r.height() > postUndo.width() * postUndo.height())
+            postUndo = r;
+        }
+        const bool shrunk = postUndo.width() < preUndo.width() - 1.0 ||
+                            postUndo.height() < preUndo.height() - 1.0;
+        log(QStringLiteral("   scale undo shrunk=%1 → %2")
+                .arg(shrunk)
+                .arg(shrunk ? QStringLiteral("OK") : QStringLiteral("FAIL")));
+      }
+    } else {
+      log(QStringLiteral("   scale grip: no overlay → FAIL"));
+    }
+    send(QEvent::MouseButtonPress, vp({620, 700}));
+    send(QEvent::MouseButtonRelease, vp({620, 700}));
+    wait(200);
+    stats(QStringLiteral("07g lasso scale+undo"));
+  }
+
   // 8 Lineal: erscheinen, drehen, Toolwechsel, Snap, Re-Aktivierung.
   noteActivateTool(ToolMode::Ruler);
   wait(200);
@@ -5338,10 +5491,19 @@ void MultiPageNoteView::mouseMoveEvent(QMouseEvent *e) {
     return;
   }
 
-  // Waehrend einer Auswahl-Verschiebung darf das Lasso die Bewegung nicht
-  // schlucken. Sonst bleibt der Strich stehen, obwohl der Rahmen sichtbar ist.
+  // Waehrend einer Auswahl-Verschiebung/Skalierung: Events direkt an das
+  // Overlay. QGraphicsView-Grabbing ist bei synthetischen Events (Tests,
+  // Stift-ignore→Maus) unzuverlässig — Move blieb dann ohne Scale.
   if (m_transformPointerActive && m_transformOverlay) {
-    QGraphicsView::mouseMoveEvent(e);
+    QGraphicsSceneMouseEvent se(QEvent::GraphicsSceneMouseMove);
+    const QPointF scenePt = mapToScene(e->position().toPoint());
+    se.setScenePos(scenePt);
+    se.setPos(m_transformOverlay->mapFromScene(scenePt));
+    se.setButton(Qt::NoButton);
+    se.setButtons(e->buttons() | Qt::LeftButton);
+    se.setModifiers(e->modifiers());
+    scene_.sendEvent(m_transformOverlay, &se);
+    e->accept();
     return;
   }
 
@@ -5489,9 +5651,32 @@ void MultiPageNoteView::mouseReleaseEvent(QMouseEvent *e) {
 
   if (m_transformPointerActive) {
     m_transformPointerActive = false;
-    QGraphicsView::mouseReleaseEvent(e);
-    if (m_transformOverlay)
+    if (m_transformOverlay) {
+      QGraphicsSceneMouseEvent se(QEvent::GraphicsSceneMouseRelease);
+      const QPointF scenePt = mapToScene(e->position().toPoint());
+      se.setScenePos(scenePt);
+      se.setPos(m_transformOverlay->mapFromScene(scenePt));
+      se.setButton(Qt::LeftButton);
+      se.setButtons(Qt::NoButton);
+      se.setModifiers(e->modifiers());
+      scene_.sendEvent(m_transformOverlay, &se);
+    } else {
+      QGraphicsView::mouseReleaseEvent(e);
+    }
+    // Falls Overlay-Release die Undo-Snapshot-Kette verpasst hat: hier nachziehen.
+    if (m_transformUndoPending && note_) {
+      if (m_transformOverlay && !m_transformGroup &&
+          m_transformOverlay->target())
+        bakeTransform(m_transformOverlay->target());
       syncStrokesToNote();
+      syncStickyNotesToNote();
+      pushPageSnapshotCommand(m_transformUndoBefore,
+                              tr("Auswahl verschieben/skalieren"));
+      m_transformUndoPending = false;
+      m_transformUndoBefore.clear();
+    } else if (m_transformOverlay) {
+      syncStrokesToNote();
+    }
     if (onSaveRequested && note_)
       onSaveRequested(note_);
     e->accept();
@@ -6279,6 +6464,11 @@ void MultiPageNoteView::onSelectionChanged() {
       m_selectionMenu->hide();
     return;
   }
+  // Während Scale/Rotate: bakeTransform+sync emittiert transformChanged →
+  // onSelectionChanged. applyTransform hier würde die Session sofort töten
+  // (grew=0, kein Undo). Move (Center) backt nicht und blieb deshalb OK.
+  if (m_transformUndoPending && m_transformOverlay)
+    return;
   QList<QGraphicsItem*> items = scene_.selectedItems();
   GraphCanvasItem* graphItem = nullptr;
   for (QGraphicsItem* item : items) {
@@ -6708,6 +6898,10 @@ void MultiPageNoteView::onTransformInteractionStarted() {
 
 void MultiPageNoteView::onTransformInteractionEnded() {
   if (m_transformUndoPending && note_) {
+    // Scale steckt in item->transform() — vor harvest backen.
+    if (m_transformOverlay && !m_transformGroup &&
+        m_transformOverlay->target())
+      bakeTransform(m_transformOverlay->target());
     syncStrokesToNote();
     syncStickyNotesToNote();
     pushPageSnapshotCommand(m_transformUndoBefore,
@@ -6774,6 +6968,18 @@ void MultiPageNoteView::startTransformSession() {
 
 void MultiPageNoteView::applyTransform() {
   const bool hadSession = m_transformOverlay || m_transformGroup;
+  // Einzel-Item: Scale/Rotate steckt noch in item->transform(). Vor dem
+  // Overlay-Abbau in die Item-Geometrie backen, sonst verliert der naechste
+  // harvest/Rebuild die Skalierung (Move ohne Bake blieb OK).
+  if (m_transformOverlay && !m_transformGroup && m_transformOverlay->target()) {
+    QGraphicsItem *target = m_transformOverlay->target();
+    bakeTransform(target);
+    if (auto *pathItem = dynamic_cast<QGraphicsPathItem *>(target)) {
+      // Path in Item-Space nach Bake neu setzen, Snapshot-Punkte aktualisieren.
+      const QPainterPath baked = pathItem->path();
+      pathItem->setPath(baked);
+    }
+  }
   m_transformUndoPending = false;
   m_transformUndoBefore.clear();
   if (m_transformOverlay) {

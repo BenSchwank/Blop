@@ -255,6 +255,10 @@ protected:
     if (m_dragHandle != None && m_dragHandle != Center) {
       bakeTransform(m_target);
       sync();
+      // Nach bakeTransform erneut lesen — sonst liegen Startwerte vor dem Bake.
+      m_dragHandle = handleAt(event->scenePos());
+      if (m_dragHandle == None)
+        m_dragHandle = BottomRight;
     }
     m_startScenePos = event->scenePos();
     m_initialSceneTransform = m_target->sceneTransform();
@@ -262,10 +266,15 @@ protected:
     m_initialBoundingRect = m_target->boundingRect();
     if (m_dragHandle == None)
       m_dragHandle = Center;
+    // Explizit grabben: synthetische View-Events (Tests/Stift) setzen den
+    // Scene-Grabber sonst nicht zuverlässig — Skalieren bricht dann ab.
+    grabMouse();
     event->accept();
     emit interactionStarted();
   }
   void mouseReleaseEvent(QGraphicsSceneMouseEvent *event) override {
+    if (scene() && scene()->mouseGrabberItem() == this)
+      ungrabMouse();
     m_dragHandle = None;
     sync();
     event->accept();
