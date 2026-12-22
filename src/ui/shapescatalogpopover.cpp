@@ -183,7 +183,8 @@ void paintPreview(QPainter *p, ShapeToolKind kind, const QRectF &r) {
 } // namespace
 
 ShapesCatalogPopover::ShapesCatalogPopover(QWidget *parent) : QWidget(parent) {
-  setWindowFlags(Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+  setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+  setAttribute(Qt::WA_ShowWithoutActivating, true);
   setAttribute(Qt::WA_DeleteOnClose, true);
   setFixedWidth(UiScale::dp(300));
   // Gleiche Popover-Sprache wie Kuli/Radierer/Messen; WA_StyledBackground

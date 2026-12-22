@@ -3,6 +3,7 @@
 #include "ToolMode.h"
 
 #include <QColor>
+#include <QEvent>
 #include <QObject>
 #include <QPainterPath>
 #include <QPointer>
@@ -65,6 +66,9 @@ public:
   int debugTileCount() const { return m_tiles.size(); }
   QString debugTileInfo(int index) const;
   bool debugClickTile(int index);
+  /// Tile unter einem lokalen Punkt, oder nullptr.
+  const NoteToolTile *tileAtPos(const QPointF &pos) const;
+  bool tileActive(const NoteToolTile &t) const;
 
 signals:
   void undoRequested();
@@ -85,7 +89,6 @@ protected:
   virtual QColor activeGlyph() const;
   virtual QColor idleGlyph() const;
   virtual QColor hoverFill() const;
-  bool tileActive(const NoteToolTile &t) const;
   int tileAt(const QPointF &pos) const;
   virtual void activate(int index);
   /// Schnell-Einstellungen des aktiven Werkzeugs: Popup wenn es Color/Size-
@@ -248,6 +251,8 @@ public:
   /// True wenn das Kuli-Menue direkt unter dem Anker aufgehen soll (Float-Dock).
   bool studioOpensBelow() const;
   void raiseAll();
+  /// Offene Werkzeug-Menues schliessen (Escape, Notizwechsel).
+  void dismissOpenMenus();
 
   /// Dev harness: das aktuell offene Einstellungs-Panel (oder nullptr).
   QWidget *settingsPopup() const;
@@ -266,9 +271,20 @@ signals:
   void toolSettingsOverlayRequested();
   void styleChanged();
 
+protected:
+  bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
   QWidget *activeWidget() const;
   void showToolMenu(const QPoint &globalPos);
+  bool popupContains(QWidget *popup, const QPoint &global) const;
+  bool toolbarKeepsSettings(const QPoint &global) const;
+  bool toolbarKeepsMenu(const QPoint &global) const;
+  void closeNotePopups(bool keepSettings, bool keepMenu);
+  void replayPress(const QPoint &global, Qt::MouseButton button,
+                   Qt::KeyboardModifiers mods);
+  bool handleOutsidePress(QObject *receiver, const QPoint &global,
+                          Qt::MouseButton button, Qt::KeyboardModifiers mods);
 
   QPointer<QWidget> m_surface;
   NoteBarToolbar *m_bar{nullptr};
@@ -280,4 +296,6 @@ private:
   class NoteToolMenuPopup *m_toolMenu{nullptr};
   bool m_visible{false};
   int m_topInset{0};
+  bool m_dismissing{false};
+  bool m_eatNextRelease{false};
 };

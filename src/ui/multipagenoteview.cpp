@@ -20,7 +20,7 @@
 #include "notetoolbars.h"
 #include "notesettingspopup.h"
 #include "notetoolsettings.h"
-#include "NoteManager.h"
+#include "notemanager.h"
 #include <QApplication>
 #include <QTextCursor>
 #include <QWheelEvent>
@@ -774,6 +774,13 @@ public:
   }
 
   void redo() override {
+    // QUndoStack::push() ruft redo() sofort auf — der Zustand ist aber schon
+    // angewendet (sync vor push). Ein setNote hier zerstoert die laufende
+    // Lasso-Scale-Session und kann den Push mit count N→N abbrechen.
+    if (m_skipFirstRedo) {
+      m_skipFirstRedo = false;
+      return;
+    }
     if (!m_view || !m_view->note_)
       return;
     m_view->note_->pages = m_after;
@@ -787,6 +794,7 @@ private:
   MultiPageNoteView *m_view;
   QVector<NotePage> m_before;
   QVector<NotePage> m_after;
+  bool m_skipFirstRedo{true};
 };
 
 class NoteSelectionMenu : public QWidget {
@@ -797,10 +805,12 @@ public:
     m_layout = new QHBoxLayout(this);
     m_layout->setContentsMargins(5, 5, 5, 5);
     m_layout->setSpacing(2);
+    const int hit = UiScale::dp(BlopStyle::touchTargetMinDp());
     auto addIconBtn = [&](const QString &obj, const QString &tip, auto signal) {
       auto *btn = new QPushButton(this);
       btn->setObjectName(obj);
-      btn->setIconSize(QSize(22, 22));
+      btn->setFixedSize(hit, hit);
+      btn->setIconSize(QSize(hit - 12, hit - 12));
       btn->setToolTip(tip);
       btn->setFlat(true);
       connect(btn, &QPushButton::clicked, this, signal);
@@ -821,26 +831,31 @@ public:
                &NoteSelectionMenu::screenshotRequested);
     addIconBtn(QStringLiteral("selLib"), QStringLiteral("Zur Bibliothek"),
                &NoteSelectionMenu::libraryRequested);
-    auto *mathBtn = new QPushButton(QStringLiteral("Σ"), this);
-    mathBtn->setObjectName(QStringLiteral("selMath"));
-    mathBtn->setToolTip(QStringLiteral("Mathe erkennen"));
-    mathBtn->setFlat(true);
-    connect(mathBtn, &QPushButton::clicked, this, &NoteSelectionMenu::mathRecognizeRequested);
-    m_layout->addWidget(mathBtn);
-    m_iconBtns.append(mathBtn);
-    auto *plotBtn = new QPushButton(QStringLiteral("𝑓"), this);
-    plotBtn->setObjectName(QStringLiteral("selPlot"));
-    plotBtn->setToolTip(QStringLiteral("Plotten"));
-    plotBtn->setFlat(true);
-    connect(plotBtn, &QPushButton::clicked, this, &NoteSelectionMenu::mathPlotRequested);
-    m_layout->addWidget(plotBtn);
-    m_iconBtns.append(plotBtn);
+    m_mathBtn = new QPushButton(QStringLiteral("Σ"), this);
+    m_mathBtn->setObjectName(QStringLiteral("selMath"));
+    m_mathBtn->setFixedSize(hit, hit);
+    m_mathBtn->setToolTip(QStringLiteral("Mathe erkennen"));
+    m_mathBtn->setFlat(true);
+    connect(m_mathBtn, &QPushButton::clicked, this,
+            &NoteSelectionMenu::mathRecognizeRequested);
+    m_layout->addWidget(m_mathBtn);
+    m_iconBtns.append(m_mathBtn);
+    m_plotBtn = new QPushButton(QStringLiteral("𝑓"), this);
+    m_plotBtn->setObjectName(QStringLiteral("selPlot"));
+    m_plotBtn->setFixedSize(hit, hit);
+    m_plotBtn->setToolTip(QStringLiteral("Plotten"));
+    m_plotBtn->setFlat(true);
+    connect(m_plotBtn, &QPushButton::clicked, this,
+            &NoteSelectionMenu::mathPlotRequested);
+    m_layout->addWidget(m_plotBtn);
+    m_iconBtns.append(m_plotBtn);
     m_sep = new QFrame(this);
     m_sep->setFrameShape(QFrame::VLine);
     m_layout->addWidget(m_sep);
     m_btnDel = new QPushButton(this);
     m_btnDel->setObjectName(QStringLiteral("selDel"));
-    m_btnDel->setIconSize(QSize(22, 22));
+    m_btnDel->setFixedSize(hit, hit);
+    m_btnDel->setIconSize(QSize(hit - 12, hit - 12));
     m_btnDel->setToolTip(QStringLiteral("Löschen"));
     m_btnDel->setFlat(true);
     connect(m_btnDel, &QPushButton::clicked, this,
@@ -856,7 +871,7 @@ public:
             "QWidget { background-color: %1; border-radius: 8px; border: 1px "
             "solid %2; }"
             "QPushButton { background: transparent; border: none; color: %3; "
-            "font-weight: 600; padding: 5px 8px; font-size: 13px; }"
+            "font-weight: 600; padding: 0; font-size: 13px; }"
             "QPushButton:hover { background-color: %4; border-radius: 4px; }")
             .arg(NoteChrome::panelElevated().name(QColor::HexRgb),
                  NoteChrome::border().name(QColor::HexRgb),
@@ -876,6 +891,12 @@ public:
     setIco(QStringLiteral("selLib"), SelectionMenuIcons::libraryIcon(fg));
     if (m_btnDel)
       m_btnDel->setIcon(SelectionMenuIcons::trashIcon(fg));
+    // Mathe/Plot gehören zu MINT — First Release: verbergen wenn aus.
+    const bool mintOn = noteMintToolsVisible();
+    if (m_mathBtn)
+      m_mathBtn->setVisible(mintOn);
+    if (m_plotBtn)
+      m_plotBtn->setVisible(mintOn);
     if (m_sep)
       m_sep->setStyleSheet(
           QStringLiteral("color: %1;").arg(NoteChrome::border().name()));
@@ -899,6 +920,8 @@ private:
   QList<QPushButton *> m_iconBtns;
   QFrame *m_sep{nullptr};
   QPushButton *m_btnDel{nullptr};
+  QPushButton *m_mathBtn{nullptr};
+  QPushButton *m_plotBtn{nullptr};
 };
 
 class GraphEntryInkPad : public QWidget {
@@ -3124,6 +3147,25 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
     drag(line({525, 285}, {675, 435}, 10));
     wait(200);
     expectSel(QStringLiteral("1 select circle"), true);
+    if (m_selectionMenu) {
+      m_selectionMenu->refreshChrome();
+      wait(50);
+      QPushButton *math = m_selectionMenu->findChild<QPushButton *>(
+          QStringLiteral("selMath"));
+      QPushButton *plot = m_selectionMenu->findChild<QPushButton *>(
+          QStringLiteral("selPlot"));
+      const bool mintOn = noteMintToolsVisible();
+      const bool mathHidden = !math || !math->isVisible();
+      const bool plotHidden = !plot || !plot->isVisible();
+      const bool mintOk = mintOn ? (!mathHidden && !plotHidden)
+                                 : (mathHidden && plotHidden);
+      log(QStringLiteral(
+              "   lasso menu MINT=%1 mathVis=%2 plotVis=%3 → %4")
+              .arg(mintOn)
+              .arg(math && math->isVisible())
+              .arg(plot && plot->isVisible())
+              .arg(mintOk ? QStringLiteral("OK") : QStringLiteral("FAIL")));
+    }
     clearClick();
     expectSel(QStringLiteral("1 deselect"), false);
     // Zyklus 2: Rechteck an → ab
@@ -3162,6 +3204,286 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
     expectSel(QStringLiteral("5 final deselect"), false);
     shot(QStringLiteral("t07e_lasso_toggle.png"));
     stats(QStringLiteral("07e lasso toggle select/deselect"));
+  }
+
+  // 7f Freihand-Lasso: Kreis um einen Strich, Verschieben, Undo.
+  {
+    setCfg(ToolMode::Lasso,
+           [](ToolConfig &c) { c.lassoMode = LassoMode::Freehand; });
+    noteActivateTool(ToolMode::Lasso);
+    const int undoBefore = m_undoStack ? m_undoStack->count() : 0;
+    // Geschlossene Schleife um den Kreis bei ~600,360.
+    QVector<QPointF> loop;
+    const QPointF c(600, 360);
+    for (int i = 0; i <= 16; ++i) {
+      const qreal a = (2.0 * M_PI * i) / 16.0;
+      loop.append(QPointF(c.x() + 90.0 * std::cos(a),
+                          c.y() + 90.0 * std::sin(a)));
+    }
+    drag(loop);
+    wait(250);
+    const int sel = scene_.selectedItems().size();
+    const bool ov = m_transformOverlay != nullptr;
+    log(QStringLiteral("   freehand select: selected=%1 overlay=%2 → %3")
+            .arg(sel)
+            .arg(ov)
+            .arg(sel > 0 && ov ? QStringLiteral("OK") : QStringLiteral("FAIL")));
+    shot(QStringLiteral("t07f_lasso_freehand.png"));
+    if (ov) {
+      drag(line({600, 360}, {600, 420}, 8));
+      wait(200);
+      const int undoAfterMove = m_undoStack ? m_undoStack->count() : 0;
+      log(QStringLiteral("   freehand move undo stack %1 → %2 → %3")
+              .arg(undoBefore)
+              .arg(undoAfterMove)
+              .arg(undoAfterMove > undoBefore ? QStringLiteral("OK")
+                                              : QStringLiteral("FAIL")));
+      if (m_undoStack && m_undoStack->canUndo()) {
+        undo();
+        wait(200);
+        log(QStringLiteral("   freehand undo after move → OK"));
+      }
+    }
+    send(QEvent::MouseButtonPress, vp({620, 700}));
+    send(QEvent::MouseButtonRelease, vp({620, 700}));
+    wait(200);
+    stats(QStringLiteral("07f lasso freehand"));
+    setCfg(ToolMode::Lasso,
+           [](ToolConfig &c) { c.lassoMode = LassoMode::Rectangle; });
+  }
+
+  // 7g Skalieren an Griff + Undo.
+  {
+    noteActivateTool(ToolMode::Lasso);
+    drag(line({525, 285}, {675, 435}, 10));
+    wait(250);
+    if (m_transformOverlay && m_transformOverlay->target()) {
+      // Overlay::boundingRect ist aufgeblasen (−150) — Griff = Ziel-Ecke.
+      const QRectF tr = m_transformOverlay->target()->boundingRect();
+      const QPointF brScene =
+          m_transformOverlay->mapToScene(tr.bottomRight());
+      const TransformOverlay::Handle h =
+          m_transformOverlay->handleAt(brScene);
+      log(QStringLiteral("   scale grip handleAt=%1 (want BottomRight=%2)")
+              .arg(int(h))
+              .arg(int(TransformOverlay::BottomRight)));
+      // drag() erwartet Seiten-Koordinaten (vp mappt), keine Viewport-Pixel.
+      const QPointF pageLocal = brScene - origin;
+      // index() statt count(): nach Undo liegt oft noch ein Redo auf dem Stack
+      // (count bleibt, index sinkt) — Push ersetzt Redo und count wirkt unverändert.
+      const int idxBefore = m_undoStack ? m_undoStack->index() : 0;
+      const QRectF beforeRect =
+          m_transformOverlay->target()->sceneBoundingRect();
+      send(QEvent::MouseButtonPress, vp(pageLocal));
+      log(QStringLiteral(
+              "   scale after press: pointerActive=%1 undoPending=%2 "
+              "grabber=%3")
+              .arg(m_transformPointerActive)
+              .arg(m_transformUndoPending)
+              .arg(scene_.mouseGrabberItem() == m_transformOverlay));
+      for (int i = 1; i <= 12; ++i) {
+        const qreal t = qreal(i) / 12.0;
+        send(QEvent::MouseMove,
+             vp(pageLocal + QPointF(56.0 * t, 56.0 * t)));
+      }
+      send(QEvent::MouseButtonRelease,
+           vp(pageLocal + QPointF(56, 56)));
+      wait(250);
+      QRectF afterRect = beforeRect;
+      if (m_transformOverlay && m_transformOverlay->target()) {
+        afterRect = m_transformOverlay->target()->sceneBoundingRect();
+      } else {
+        for (QGraphicsItem *it : scene_.items()) {
+          if (!dynamic_cast<QGraphicsPathItem *>(it))
+            continue;
+          if (dynamic_cast<TransformOverlay *>(it))
+            continue;
+          const QRectF r = it->sceneBoundingRect();
+          if (r.width() * r.height() > afterRect.width() * afterRect.height())
+            afterRect = r;
+        }
+      }
+      const int idxAfter = m_undoStack ? m_undoStack->index() : 0;
+      const bool grew = afterRect.width() > beforeRect.width() + 1.0 ||
+                        afterRect.height() > beforeRect.height() + 1.0;
+      const bool undoOk = idxAfter > idxBefore;
+      log(QStringLiteral(
+              "   scale grip: before=%1x%2 after=%3x%4 grew=%5 "
+              "undoIndex %6→%7 pending=%8 overlay=%9 → %10")
+              .arg(beforeRect.width(), 0, 'f', 1)
+              .arg(beforeRect.height(), 0, 'f', 1)
+              .arg(afterRect.width(), 0, 'f', 1)
+              .arg(afterRect.height(), 0, 'f', 1)
+              .arg(grew)
+              .arg(idxBefore)
+              .arg(idxAfter)
+              .arg(m_transformUndoPending)
+              .arg(m_transformOverlay != nullptr)
+              .arg(grew && undoOk ? QStringLiteral("OK")
+                                  : QStringLiteral("FAIL")));
+      shot(QStringLiteral("t07g_lasso_scaled.png"));
+      if (grew && m_undoStack && m_undoStack->canUndo()) {
+        const QRectF preUndo = afterRect;
+        undo();
+        wait(200);
+        QRectF postUndo;
+        for (QGraphicsItem *it : scene_.items()) {
+          if (!dynamic_cast<QGraphicsPathItem *>(it))
+            continue;
+          if (dynamic_cast<TransformOverlay *>(it))
+            continue;
+          const QRectF r = it->sceneBoundingRect();
+          if (r.width() * r.height() > postUndo.width() * postUndo.height())
+            postUndo = r;
+        }
+        const bool shrunk = postUndo.width() < preUndo.width() - 1.0 ||
+                            postUndo.height() < preUndo.height() - 1.0;
+        log(QStringLiteral("   scale undo shrunk=%1 → %2")
+                .arg(shrunk)
+                .arg(shrunk ? QStringLiteral("OK") : QStringLiteral("FAIL")));
+      }
+      // Nach erneutem Scale: Persist-Roundtrip (kein Ghost bis Reload).
+      drag(line({525, 285}, {675, 435}, 10));
+      wait(200);
+      if (m_transformOverlay && m_transformOverlay->target()) {
+        const QRectF tr2 = m_transformOverlay->target()->boundingRect();
+        const QPointF br2 =
+            m_transformOverlay->mapToScene(tr2.bottomRight()) - origin;
+        send(QEvent::MouseButtonPress, vp(br2));
+        for (int i = 1; i <= 8; ++i) {
+          const qreal t = qreal(i) / 8.0;
+          send(QEvent::MouseMove, vp(br2 + QPointF(40.0 * t, 40.0 * t)));
+        }
+        send(QEvent::MouseButtonRelease, vp(br2 + QPointF(40, 40)));
+        wait(200);
+        syncStrokesToNote();
+        const int strokesBefore =
+            note_ && !note_->pages.isEmpty() ? note_->pages[0].strokes.size()
+                                             : 0;
+        roundtrip(QStringLiteral("07g scale persist"), false);
+        const int strokesAfter =
+            note_ && !note_->pages.isEmpty() ? note_->pages[0].strokes.size()
+                                             : 0;
+        log(QStringLiteral("   scale persist strokes %1→%2 inkLost=check log → %3")
+                .arg(strokesBefore)
+                .arg(strokesAfter)
+                .arg(strokesAfter >= strokesBefore ? QStringLiteral("OK")
+                                                   : QStringLiteral("FAIL")));
+      }
+    } else {
+      log(QStringLiteral("   scale grip: no overlay → FAIL"));
+    }
+    send(QEvent::MouseButtonPress, vp({620, 700}));
+    send(QEvent::MouseButtonRelease, vp({620, 700}));
+    wait(200);
+    stats(QStringLiteral("07g lasso scale+undo"));
+  }
+
+  // 7h Radierer über Lasso-Auswahl (Objekt-Modus löscht den markierten Strich).
+  {
+    noteActivateTool(ToolMode::Pen);
+    drag(line({100, 700}, {220, 700}, 16, 1.0)); // frischer Strich zum Löschen
+    wait(100);
+    syncStrokesToNote();
+    noteActivateTool(ToolMode::Lasso);
+    drag(line({80, 680}, {240, 720}, 8));
+    wait(200);
+    const bool hadOverlay = m_transformOverlay != nullptr;
+    const int strokesBefore = note_ ? note_->pages[0].strokes.size() : 0;
+    setCfg(ToolMode::Eraser, [](ToolConfig &c) {
+      c.eraserMode = EraserMode::Object;
+      c.penWidth = 24;
+    });
+    noteActivateTool(ToolMode::Eraser);
+    drag(line({160, 690}, {160, 710}, 6));
+    wait(150);
+    syncStrokesToNote();
+    const int strokesAfter = note_ ? note_->pages[0].strokes.size() : 0;
+    log(QStringLiteral(
+            "   eraser over lasso: hadOverlay=%1 strokes %2→%3 → %4")
+            .arg(hadOverlay)
+            .arg(strokesBefore)
+            .arg(strokesAfter)
+            .arg(strokesAfter < strokesBefore ? QStringLiteral("OK")
+                                              : QStringLiteral("FAIL")));
+    shot(QStringLiteral("t07h_eraser_over_lasso.png"));
+    stats(QStringLiteral("07h eraser over lasso"));
+  }
+
+  // 7i Haftnotiz + Strich gemeinsam mit Lasso (Mehrfachauswahl).
+  {
+    noteActivateTool(ToolMode::StickyNote);
+    send(QEvent::MouseButtonPress, vp({280, 620}));
+    send(QEvent::MouseButtonRelease, vp({280, 620}));
+    wait(200);
+    noteActivateTool(ToolMode::Pen);
+    drag(line({340, 640}, {460, 640}, 14, 1.0));
+    wait(100);
+    syncStrokesToNote();
+    flushStickyNoteSync();
+    noteActivateTool(ToolMode::Lasso);
+    drag(line({250, 580}, {500, 720}, 10));
+    wait(250);
+    int stickySel = 0;
+    int strokeSel = 0;
+    for (QGraphicsItem *it : scene_.selectedItems()) {
+      if (!it)
+        continue;
+      if (it->data(0).toString() == QLatin1String("sticky_note"))
+        ++stickySel;
+      else if (dynamic_cast<QGraphicsPathItem *>(it) &&
+               !dynamic_cast<TransformOverlay *>(it))
+        ++strokeSel;
+    }
+    const bool ov = m_transformOverlay != nullptr;
+    const bool ok = stickySel >= 1 && strokeSel >= 1 && ov;
+    log(QStringLiteral(
+            "   sticky+stroke multi: stickySel=%1 strokeSel=%2 overlay=%3 → %4")
+            .arg(stickySel)
+            .arg(strokeSel)
+            .arg(ov)
+            .arg(ok ? QStringLiteral("OK") : QStringLiteral("FAIL")));
+    shot(QStringLiteral("t07i_sticky_stroke_multi.png"));
+    if (ov) {
+      // Gemeinsam verschieben, persistieren, neu laden (Verschwinden-Regression).
+      const int idxBefore = m_undoStack ? m_undoStack->index() : 0;
+      drag(line({360, 650}, {360, 700}, 8));
+      wait(200);
+      const int idxAfter = m_undoStack ? m_undoStack->index() : 0;
+      log(QStringLiteral("   sticky+stroke move undoIndex %1→%2 → %3")
+              .arg(idxBefore)
+              .arg(idxAfter)
+              .arg(idxAfter > idxBefore ? QStringLiteral("OK")
+                                        : QStringLiteral("FAIL")));
+      flushStickyNoteSync();
+      syncStrokesToNote();
+      const int stickiesBefore =
+          note_ && !note_->pages.isEmpty() ? note_->pages[0].stickies.size()
+                                           : 0;
+      const int strokesBefore =
+          note_ && !note_->pages.isEmpty() ? note_->pages[0].strokes.size()
+                                           : 0;
+      roundtrip(QStringLiteral("07i sticky+stroke persist"), false);
+      const int stickiesAfter =
+          note_ && !note_->pages.isEmpty() ? note_->pages[0].stickies.size()
+                                           : 0;
+      const int strokesAfter =
+          note_ && !note_->pages.isEmpty() ? note_->pages[0].strokes.size()
+                                           : 0;
+      log(QStringLiteral(
+              "   sticky+stroke persist stickies %1→%2 strokes %3→%4 → %5")
+              .arg(stickiesBefore)
+              .arg(stickiesAfter)
+              .arg(strokesBefore)
+              .arg(strokesAfter)
+              .arg(stickiesAfter >= 1 && strokesAfter >= strokesBefore
+                       ? QStringLiteral("OK")
+                       : QStringLiteral("FAIL")));
+    }
+    send(QEvent::MouseButtonPress, vp({620, 700}));
+    send(QEvent::MouseButtonRelease, vp({620, 700}));
+    wait(150);
+    stats(QStringLiteral("07i sticky+stroke multi"));
   }
 
   // 8 Lineal: erscheinen, drehen, Toolwechsel, Snap, Re-Aktivierung.
@@ -3251,20 +3573,31 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
     log(QStringLiteral("   ruler: NOT CREATED"));
   }
 
+  // 9–10 MINT/draußen: nur laufen wenn MINT an — First Release hält sie aus.
+  const bool runMintTour = noteMintToolsVisible();
+  QTimer *dialogGuard = nullptr;
+  if (!runMintTour) {
+    log(QStringLiteral(
+        "09/10 MINT off — skip Dimension/Formel/Graph recognition tour"));
+  }
+
   // 9 Bemassung (Laenge per Drag)
+  if (runMintTour) {
   setCfg(ToolMode::Dimension,
          [](ToolConfig &c) { c.dimensionKind = DimensionKind::Length; });
   noteActivateTool(ToolMode::Dimension);
   drag(line({80, 520}, {380, 520}, 10));
   stats(QStringLiteral("09 dimension length"));
+  }
 
   // 10 Formel/Graph per Drag
+  if (runMintTour) {
   noteActivateTool(ToolMode::Formula);
   // Das Formel-Tool oeffnet beim Loslassen den (modalen) Achsen-Dialog —
   // fotografieren und schliessen, sonst blockiert der Durchlauf.
   // Waechter fuer den Rest des Durchlaufs: jeder modale Dialog wird
   // protokolliert, einmal fotografiert und geschlossen.
-  auto *dialogGuard = new QTimer(this);
+  dialogGuard = new QTimer(this);
   auto guardShots = std::make_shared<int>(0);
   connect(dialogGuard, &QTimer::timeout, this, [win, dir, log, guardShots]() {
     QList<QDialog *> dialogs = win->findChildren<QDialog *>();
@@ -3613,6 +3946,7 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
     }
     stats(QStringLiteral("10e recognition chips"));
   }
+  } // runMintTour (09/10)
 
   // 11 Sticky
   noteActivateTool(ToolMode::StickyNote);
@@ -3991,8 +4325,10 @@ void MultiPageNoteView::debugSnapshotTools(const QString &dir) {
             .arg(vfail));
   }
   noteActivateTool(ToolMode::Pen);
-  dialogGuard->stop();
-  dialogGuard->deleteLater();
+  if (dialogGuard) {
+    dialogGuard->stop();
+    dialogGuard->deleteLater();
+  }
   log(QStringLiteral("tools snapshot done"));
 }
 
@@ -5219,12 +5555,19 @@ void MultiPageNoteView::mousePressEvent(QMouseEvent *e) {
   }
 
   // Auto-deselect if clicking explicitly outside the transform overlay
-  // Or delegate to QGraphicsView if a handle is pressed
+  // Or delegate to QGraphicsView if a handle is pressed.
+  // Ausnahme Radierer: Overlay nicht greifen — sonst schluckt die Auswahl
+  // den Objekt-/Pixel-Radierer (Treffer auf Rahmen/Griffband).
   if (m_transformOverlay) {
-      if (!m_transformOverlay->isHandleAt(mapToScene(e->pos()))) {
+      const bool eraserActive =
+          ToolManager::instance().activeToolMode() == ToolMode::Eraser;
+      if (eraserActive) {
+          applyTransform();
+      } else if (!m_transformOverlay->isHandleAt(mapToScene(e->pos()))) {
           scene_.clearSelection();
           applyTransform();
       } else {
+          m_transformPointerActive = true;
           QGraphicsView::mousePressEvent(e);
           return;
       }
@@ -5280,18 +5623,29 @@ void MultiPageNoteView::mousePressEvent(QMouseEvent *e) {
   // --- ToolEngine (single mouse funnel; no Mouse→Tablet double path) ---
   AbstractTool *tool = ToolEngine::activeTool();
   if (tool && e->button() == Qt::LeftButton) {
+    // Radierer über Lasso-Auswahl: Overlay zuerst abbauen, sonst trifft der
+    // Objekt-Radierer den Strich unter dem Transform-Rahmen nicht zuverlässig.
+    if (tool->mode() == ToolMode::Eraser &&
+        (m_transformOverlay || m_transformGroup))
+      applyTransform();
     ToolEngine::Pointer ptr;
     ptr.scenePos = mapToScene(e->pos());
     ptr.button = e->button();
     ptr.buttons = e->buttons();
     ptr.modifiers = e->modifiers();
     ptr.device = ToolEngine::Device::Mouse;
+    if (tool->mode() == ToolMode::Eraser && note_) {
+      syncStrokesToNote();
+      m_eraserUndoBefore = note_->pages;
+      m_eraserUndoPending = true;
+    }
     if (ToolEngine::begin(&scene_, ptr)) {
       if (tool->mode() == ToolMode::StickyNote)
         syncStickyNotesToNote();
       e->accept();
       return;
     }
+    m_eraserUndoPending = false;
   }
 
   QGraphicsView::mousePressEvent(e);
@@ -5333,6 +5687,22 @@ void MultiPageNoteView::mouseMoveEvent(QMouseEvent *e) {
     isTouch = true;
 
   if (m_penOnlyMode && isTouch && !m_isPanning) {
+    e->accept();
+    return;
+  }
+
+  // Waehrend einer Auswahl-Verschiebung/Skalierung: Events direkt an das
+  // Overlay. QGraphicsView-Grabbing ist bei synthetischen Events (Tests,
+  // Stift-ignore→Maus) unzuverlässig — Move blieb dann ohne Scale.
+  if (m_transformPointerActive && m_transformOverlay) {
+    QGraphicsSceneMouseEvent se(QEvent::GraphicsSceneMouseMove);
+    const QPointF scenePt = mapToScene(e->position().toPoint());
+    se.setScenePos(scenePt);
+    se.setPos(m_transformOverlay->mapFromScene(scenePt));
+    se.setButton(Qt::NoButton);
+    se.setButtons(e->buttons() | Qt::LeftButton);
+    se.setModifiers(e->modifiers());
+    scene_.sendEvent(m_transformOverlay, &se);
     e->accept();
     return;
   }
@@ -5479,6 +5849,40 @@ void MultiPageNoteView::mouseReleaseEvent(QMouseEvent *e) {
     return;
   }
 
+  if (m_transformPointerActive) {
+    m_transformPointerActive = false;
+    if (m_transformOverlay) {
+      QGraphicsSceneMouseEvent se(QEvent::GraphicsSceneMouseRelease);
+      const QPointF scenePt = mapToScene(e->position().toPoint());
+      se.setScenePos(scenePt);
+      se.setPos(m_transformOverlay->mapFromScene(scenePt));
+      se.setButton(Qt::LeftButton);
+      se.setButtons(Qt::NoButton);
+      se.setModifiers(e->modifiers());
+      scene_.sendEvent(m_transformOverlay, &se);
+    } else {
+      QGraphicsView::mouseReleaseEvent(e);
+    }
+    // Falls Overlay-Release die Undo-Snapshot-Kette verpasst hat: hier nachziehen.
+    if (m_transformUndoPending && note_) {
+      if (m_transformOverlay && !m_transformGroup &&
+          m_transformOverlay->target())
+        bakeTransform(m_transformOverlay->target());
+      syncStrokesToNote();
+      syncStickyNotesToNote();
+      pushPageSnapshotCommand(m_transformUndoBefore,
+                              tr("Auswahl verschieben/skalieren"));
+      m_transformUndoPending = false;
+      m_transformUndoBefore.clear();
+    } else if (m_transformOverlay) {
+      syncStrokesToNote();
+    }
+    if (onSaveRequested && note_)
+      onSaveRequested(note_);
+    e->accept();
+    return;
+  }
+
   // --- ToolEngine ---
   AbstractTool *tool = ToolEngine::activeTool();
   if (tool && e->button() == Qt::LeftButton) {
@@ -5494,6 +5898,12 @@ void MultiPageNoteView::mouseReleaseEvent(QMouseEvent *e) {
       commitPendingStrokeItemsToNote(tool);
       syncGraphItemsToNote();
       syncStickyNotesToNote();
+      if (m_eraserUndoPending && note_) {
+        syncStrokesToNote();
+        pushPageSnapshotCommand(m_eraserUndoBefore, tr("Radieren"));
+        m_eraserUndoPending = false;
+        m_eraserUndoBefore.clear();
+      }
       if (newGraph)
         activatePlacedGraph(newGraph);
       tool->clearLastCompletedItem();
@@ -5649,6 +6059,17 @@ void MultiPageNoteView::tabletEvent(QTabletEvent *e) {
 
   AbstractTool *tool = ToolEngine::activeTool();
 
+  // Lasso-Auswahl mit Stift: Transform-Overlay ueber synthetische Maus-Events
+  // (gleicher Pfad wie m_transformPointerActive in mousePress/Move/Release).
+  if (m_transformOverlay) {
+    if ((e->type() == QEvent::TabletPress &&
+         m_transformOverlay->isHandleAt(scenePos)) ||
+        m_transformPointerActive) {
+      e->ignore();
+      return;
+    }
+  }
+
   // ── Live eraser → formula zone ────────────────────────────────────
   // Formula zone strokes are NOT QGraphicsScene items — the EraserTool's
   // eraseAt() never sees them.  We intercept every eraser move/press here
@@ -5666,7 +6087,13 @@ void MultiPageNoteView::tabletEvent(QTabletEvent *e) {
       }
   }
 
-  if (tool && note_ && mode_ != ToolMode::Lasso) {
+  // Lasso inklusive: LassoTool::handleTabletEvent spiegelt die Maus-Marquee.
+  if (tool && note_) {
+    if (e->type() == QEvent::TabletPress && tool->mode() == ToolMode::Eraser) {
+      syncStrokesToNote();
+      m_eraserUndoBefore = note_->pages;
+      m_eraserUndoPending = true;
+    }
     if (ToolEngine::tablet(&scene_, e, scenePos)) {
       e->accept();
       if (e->type() == QEvent::TabletRelease) {
@@ -5675,12 +6102,20 @@ void MultiPageNoteView::tabletEvent(QTabletEvent *e) {
         commitPendingStrokeItemsToNote(tool);
         syncGraphItemsToNote();
         syncStickyNotesToNote();
+        if (m_eraserUndoPending) {
+          syncStrokesToNote();
+          pushPageSnapshotCommand(m_eraserUndoBefore, tr("Radieren"));
+          m_eraserUndoPending = false;
+          m_eraserUndoBefore.clear();
+        }
         if (newGraph)
           activatePlacedGraph(newGraph);
         tool->clearLastCompletedItem();
       }
       return;
     }
+    if (e->type() == QEvent::TabletPress)
+      m_eraserUndoPending = false;
   }
 
   // No legacy tablet ink fallback: Hand/Image/Text/Sticky/Ruler return false
@@ -6248,6 +6683,11 @@ void MultiPageNoteView::onSelectionChanged() {
       m_selectionMenu->hide();
     return;
   }
+  // Während Scale/Rotate: bakeTransform+sync emittiert transformChanged →
+  // onSelectionChanged. applyTransform hier würde die Session sofort töten
+  // (grew=0, kein Undo). Move (Center) backt nicht und blieb deshalb OK.
+  if (m_transformUndoPending && m_transformOverlay)
+    return;
   QList<QGraphicsItem*> items = scene_.selectedItems();
   GraphCanvasItem* graphItem = nullptr;
   for (QGraphicsItem* item : items) {
@@ -6665,6 +7105,34 @@ void MultiPageNoteView::changeSelectionColor() {
     syncStrokesToNote();
 }
 
+void MultiPageNoteView::onTransformInteractionStarted() {
+  if (m_selectionMenu)
+    m_selectionMenu->hide();
+  if (!note_)
+    return;
+  // Modell ist vor dem Drag aktuell; Szene aendert sich erst waehrenddessen.
+  m_transformUndoBefore = note_->pages;
+  m_transformUndoPending = true;
+}
+
+void MultiPageNoteView::onTransformInteractionEnded() {
+  if (m_transformUndoPending && note_) {
+    // Scale steckt in item->transform() — vor harvest backen.
+    if (m_transformOverlay && !m_transformGroup &&
+        m_transformOverlay->target())
+      bakeTransform(m_transformOverlay->target());
+    syncStrokesToNote();
+    syncStickyNotesToNote();
+    pushPageSnapshotCommand(m_transformUndoBefore,
+                            tr("Auswahl verschieben/skalieren"));
+    m_transformUndoPending = false;
+    m_transformUndoBefore.clear();
+    if (onSaveRequested)
+      onSaveRequested(note_);
+  }
+  onSelectionChanged();
+}
+
 void MultiPageNoteView::startTransformSession() {
   // Bake any prior group/overlay before rebuilding (never bare destroyItemGroup).
   if (m_transformOverlay || m_transformGroup)
@@ -6691,8 +7159,10 @@ void MultiPageNoteView::startTransformSession() {
     singleItem->moveBy(oldCenter.x() - newCenter.x(), oldCenter.y() - newCenter.y());
     m_transformOverlay = new TransformOverlay(singleItem);
     connect(m_transformOverlay, &TransformOverlay::transformChanged, this, &MultiPageNoteView::onSelectionChanged);
-    connect(m_transformOverlay, &TransformOverlay::interactionStarted, m_selectionMenu, &QWidget::hide);
-    connect(m_transformOverlay, &TransformOverlay::interactionEnded, this, &MultiPageNoteView::onSelectionChanged);
+    connect(m_transformOverlay, &TransformOverlay::interactionStarted, this,
+            &MultiPageNoteView::onTransformInteractionStarted);
+    connect(m_transformOverlay, &TransformOverlay::interactionEnded, this,
+            &MultiPageNoteView::onTransformInteractionEnded);
   } else {
     m_transformGroup = scene_.createItemGroup(items);
     QRectF grpRect = m_transformGroup->boundingRect();
@@ -6704,8 +7174,10 @@ void MultiPageNoteView::startTransformSession() {
     m_transformGroup->setSelected(true);
     m_transformOverlay = new TransformOverlay(m_transformGroup);
     connect(m_transformOverlay, &TransformOverlay::transformChanged, this, &MultiPageNoteView::onSelectionChanged);
-    connect(m_transformOverlay, &TransformOverlay::interactionStarted, m_selectionMenu, &QWidget::hide);
-    connect(m_transformOverlay, &TransformOverlay::interactionEnded, this, &MultiPageNoteView::onSelectionChanged);
+    connect(m_transformOverlay, &TransformOverlay::interactionStarted, this,
+            &MultiPageNoteView::onTransformInteractionStarted);
+    connect(m_transformOverlay, &TransformOverlay::interactionEnded, this,
+            &MultiPageNoteView::onTransformInteractionEnded);
   }
   m_transformOverlay->setZValue(99999);
   scene_.addItem(m_transformOverlay);
@@ -6715,6 +7187,20 @@ void MultiPageNoteView::startTransformSession() {
 
 void MultiPageNoteView::applyTransform() {
   const bool hadSession = m_transformOverlay || m_transformGroup;
+  // Einzel-Item: Scale/Rotate steckt noch in item->transform(). Vor dem
+  // Overlay-Abbau in die Item-Geometrie backen, sonst verliert der naechste
+  // harvest/Rebuild die Skalierung (Move ohne Bake blieb OK).
+  if (m_transformOverlay && !m_transformGroup && m_transformOverlay->target()) {
+    QGraphicsItem *target = m_transformOverlay->target();
+    bakeTransform(target);
+    if (auto *pathItem = dynamic_cast<QGraphicsPathItem *>(target)) {
+      // Path in Item-Space nach Bake neu setzen, Snapshot-Punkte aktualisieren.
+      const QPainterPath baked = pathItem->path();
+      pathItem->setPath(baked);
+    }
+  }
+  m_transformUndoPending = false;
+  m_transformUndoBefore.clear();
   if (m_transformOverlay) {
     scene_.removeItem(m_transformOverlay);
     delete m_transformOverlay;

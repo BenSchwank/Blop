@@ -297,7 +297,8 @@ void NewNoteDialog::setupUi()
     titleRow->addWidget(m_composerTitle, 1);
     auto *btnClose = new QPushButton(QStringLiteral("\u2715"), titleBar);
     btnClose->setObjectName(QStringLiteral("NewNoteClose"));
-    btnClose->setFixedSize(UiScale::dp(28), UiScale::dp(28));
+    btnClose->setFixedSize(UiScale::dp(BlopStyle::touchTargetMinDp()),
+                           UiScale::dp(BlopStyle::touchTargetMinDp()));
     btnClose->setCursor(Qt::PointingHandCursor);
     btnClose->setFlat(true);
     btnClose->setAutoDefault(false);
@@ -358,9 +359,10 @@ void NewNoteDialog::setupUi()
         const char *desc;
         const char *glyph;
     };
+    // Verkaufs-/Abnahme-Namen: Freitext, A4-Notiz, Struktur-Notiz.
     const FormatOpt fmts[] = {
-        {0, "Unendlich", "Endlose Zeichenfläche", "infinity"},
-        {1, "DIN A4", "Klassische Papierseiten", "file"},
+        {0, "Freitext", "Endlose Zeichenfläche", "infinity"},
+        {1, "A4-Notiz", "Klassische DIN-A4-Papierseiten", "file"},
         {2, "Struktur", "Blöcke, Listen, Embeds", "rows-3"},
     };
     for (const auto &f : fmts) {
@@ -460,7 +462,8 @@ void NewNoteDialog::setupUi()
     m_paperSwatch = new QPushButton(m_paperSection);
     m_paperSwatch->setObjectName(QStringLiteral("NewNotePaperPreset"));
     m_paperSwatch->setProperty("blopPaperCustom", true);
-    m_paperSwatch->setFixedSize(UiScale::dp(28), UiScale::dp(28));
+    m_paperSwatch->setFixedSize(UiScale::dp(BlopStyle::touchTargetMinDp()),
+                                UiScale::dp(BlopStyle::touchTargetMinDp()));
     m_paperSwatch->setCursor(Qt::PointingHandCursor);
     m_paperSwatch->setIconSize(QSize(UiScale::dp(28), UiScale::dp(28)));
     paperLay->addWidget(m_paperSwatch);
@@ -473,7 +476,8 @@ void NewNoteDialog::setupUi()
         auto *sw = new QPushButton(m_paperSection);
         sw->setObjectName(QStringLiteral("NewNotePaperPreset"));
         sw->setProperty("blopPaperColor", c);
-        sw->setFixedSize(UiScale::dp(28), UiScale::dp(28));
+        sw->setFixedSize(UiScale::dp(BlopStyle::touchTargetMinDp()),
+                         UiScale::dp(BlopStyle::touchTargetMinDp()));
         sw->setIconSize(QSize(UiScale::dp(28), UiScale::dp(28)));
         sw->setCursor(Qt::PointingHandCursor);
         connect(sw, &QPushButton::clicked, this, [this, c]() {
@@ -532,7 +536,8 @@ void NewNoteDialog::setupUi()
     auto *btnAddTag = new QPushButton(QStringLiteral("+"), body);
     btnAddTag->setObjectName(QStringLiteral("NewNoteAddTag"));
     btnAddTag->setAutoDefault(false);
-    btnAddTag->setFixedSize(UiScale::dp(34), UiScale::dp(34));
+    btnAddTag->setFixedSize(UiScale::dp(BlopStyle::touchTargetMinDp()),
+                            UiScale::dp(BlopStyle::touchTargetMinDp()));
     btnAddTag->setCursor(Qt::PointingHandCursor);
     tagRow->addWidget(m_tagInput, 1);
     tagRow->addWidget(btnAddTag);
@@ -905,7 +910,7 @@ void NewNoteDialog::refreshLivePreview()
     sheet->setSpec(spec);
     sheet->setTitle(m_nameInput ? m_nameInput->text() : QString());
     if (m_previewMeta) {
-        static const char *fmtNames[] = {"Unendlich", "DIN A4", "Struktur"};
+        static const char *fmtNames[] = {"Freitext", "A4-Notiz", "Struktur"};
         static const char *tplNames[] = {"Leer", "Liniert", "Kariert",
                                          "Punktiert", "Legal"};
         QString meta =

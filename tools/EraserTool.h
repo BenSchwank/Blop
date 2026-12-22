@@ -7,11 +7,14 @@
 #include <QGraphicsPathItem>
 #include <QGraphicsScene>
 #include <QGraphicsTextItem>
+#include <QLineF>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPainterPathStroker>
 #include <QPointer>
 #include <QSet>
+
+#include <cmath>
 
 class EraserTool : public AbstractStrokeTool {
   Q_OBJECT
@@ -27,8 +30,10 @@ public:
       return false;
     m_previewPos = event->scenePos();
     m_previewActive = true;
+    m_strokeActive = true;
+    m_haveLast = false;
     emit overlayChanged();
-    eraseAt(event->scenePos(), scene);
+    eraseAlong(event->scenePos(), scene);
     return true;
   }
 
@@ -40,13 +45,15 @@ public:
     m_previewActive = true;
     emit overlayChanged();
     if (event->buttons() & Qt::LeftButton)
-      eraseAt(event->scenePos(), scene);
+      eraseAlong(event->scenePos(), scene);
     return true;
   }
 
   bool handleMouseRelease(QGraphicsSceneMouseEvent *,
                           QGraphicsScene *) override {
     m_previewActive = false;
+    m_strokeActive = false;
+    m_haveLast = false;
     emit overlayChanged();
     return true;
   }
@@ -58,17 +65,25 @@ public:
     m_previewPos = scenePos;
     if (event->type() == QEvent::TabletRelease) {
       m_previewActive = false;
+      m_strokeActive = false;
+      m_haveLast = false;
       emit overlayChanged();
       return true;
     }
+    if (event->type() == QEvent::TabletPress) {
+      m_strokeActive = true;
+      m_haveLast = false;
+    }
     m_previewActive = true;
     emit overlayChanged();
-    eraseAt(scenePos, m_sceneRef);
+    eraseAlong(scenePos, m_sceneRef);
     return true;
   }
 
   void onDeactivated() override {
     m_previewActive = false;
+    m_strokeActive = false;
+    m_haveLast = false;
     emit overlayChanged();
   }
 
@@ -123,17 +138,51 @@ private:
     return false;
   }
 
+  static bool leftoverIsSpeck(const QPainterPath &path) {
+    if (path.isEmpty())
+      return true;
+    const QRectF b = path.boundingRect();
+    return b.width() < 1.6 && b.height() < 1.6;
+  }
+
+  void eraseAlong(QPointF pos, QGraphicsScene *scene) {
+    if (!m_strokeActive) {
+      eraseAt(pos, scene);
+      return;
+    }
+    if (!m_haveLast) {
+      m_lastPos = pos;
+      m_haveLast = true;
+      eraseAt(pos, scene);
+      return;
+    }
+    const qreal dist = QLineF(m_lastPos, pos).length();
+    const qreal step = qMax<qreal>(1.0, eraserRadius() * 0.35);
+    const int n = qMax(1, int(std::ceil(dist / step)));
+    for (int i = 1; i <= n; ++i) {
+      const qreal t = qreal(i) / qreal(n);
+      eraseAt(m_lastPos + (pos - m_lastPos) * t, scene);
+    }
+    m_lastPos = pos;
+  }
+
   void eraseAt(QPointF pos, QGraphicsScene *scene) {
     if (!scene)
       return;
 
     const double r = eraserRadius();
-    QRectF rect(pos.x() - r, pos.y() - r, 2 * r, 2 * r);
+    // Match the query to the slightly larger erase circle so a stroke the
+    // drag only grazes is still considered.
+    const qreal queryR = r + 1.25;
+    QRectF rect(pos.x() - queryR, pos.y() - queryR, 2 * queryR, 2 * queryR);
     QList<QGraphicsItem *> items =
         scene->items(rect, Qt::IntersectsItemBoundingRect);
 
     QPainterPath eraserShape;
-    eraserShape.addEllipse(pos, r, r);
+    // A hair larger than the preview circle so a drag that crosses a stroke
+    // clears the ink instead of leaving hairline dashes at the edge.
+    const qreal eraseR = r + 1.25;
+    eraserShape.addEllipse(pos, eraseR, eraseR);
 
     QList<QGraphicsItem *> toDelete;
     QSet<QGraphicsItem *> toDeleteSet;
@@ -217,7 +266,7 @@ private:
         }
       }
 
-      if (pathItem->path().isEmpty()) {
+      if (pathItem->path().isEmpty() || leftoverIsSpeck(pathItem->path())) {
         if (auto *strokeItem = dynamic_cast<StrokeItem *>(pathItem))
           strokeItem->setPoints({});
         toDelete.append(item);
@@ -235,5 +284,8 @@ private:
   }
 
   QPointF m_previewPos;
+  QPointF m_lastPos;
   bool m_previewActive{false};
+  bool m_strokeActive{false};
+  bool m_haveLast{false};
 };

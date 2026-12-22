@@ -2,6 +2,7 @@
 
 #include "strukturdocument.h"
 
+#include <QRect>
 #include <QWidget>
 #include <functional>
 
@@ -28,6 +29,8 @@ public:
   QString documentPath() const { return m_path; }
   QString displayTitle() const;
   void refreshAllEmbeds();
+  /// Puts the caret in the last paragraph so typing can start immediately.
+  void focusForEditing();
 
   /// Scrolls the block into view and flashes an accent frame on it.
   void revealBlock(int blockIndex);
@@ -61,7 +64,8 @@ private:
   void insertEmbed(const StrukturEmbedBlock &embed, int afterIndex = -1,
                  bool forceNewGrid = false);
   void showInsertMenu();
-  void showInsertMenuAt(int afterBlockIndex, const QPoint &globalPos);
+  void showInsertMenuAt(int afterBlockIndex, const QPoint &globalPos,
+                        const QRect &avoidGlobal = QRect(), bool more = false);
   int blockIndexOfWidget(QWidget *w) const;
   QWidget *makeParagraphRow(const QString &text, const QString &kind = QString());
   struktur_detail::StrukturEmbedWidget *
@@ -74,6 +78,7 @@ private:
   void removeEmptyParagraph(QWidget *row);
   void focusSiblingParagraph(QWidget *row, int direction);
   void focusFirstParagraph();
+  void focusLastParagraph();
   void promptLinkedNoteTitle(int afterBlockIndex, bool forceNewGrid = false);
   void pickExistingNote(int afterBlockIndex, bool appendPage);
   void showBlockMenu(QWidget *row, const QPoint &globalPos);

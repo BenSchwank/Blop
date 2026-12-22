@@ -676,8 +676,19 @@ bool CanvasView::saveToFile() {
         item != m_cropResizer && item != m_transformOverlay) {
 
       StrokeItem *strokeItem = static_cast<StrokeItem *>(item);
-      out << strokeItem->pos() << strokeItem->pen().color()
-          << (int)strokeItem->pen().width() << strokeItem->path();
+      // Pixel eraser leaves a filled outline with Qt::NoPen. The legacy
+      // color/width fields then read as black/1, so persist the brush color
+      // there and the real pen/brush in the trailing style section.
+      const bool filledOutline =
+          strokeItem->pen().style() == Qt::NoPen &&
+          strokeItem->brush().style() != Qt::NoBrush;
+      const QColor legacyColor =
+          filledOutline ? strokeItem->brush().color() : strokeItem->pen().color();
+      const int legacyWidth =
+          filledOutline ? qMax(1, qRound(strokeItem->pen().widthF()))
+                        : strokeItem->pen().width();
+      out << strokeItem->pos() << legacyColor << legacyWidth
+          << strokeItem->path();
 
       // V3 Serialization: Pressure Points Buffer
       const QVector<StrokePoint>& pts = strokeItem->points();
@@ -740,6 +751,25 @@ bool CanvasView::saveToFile() {
     out << pix->scenePos() << (qreal)pix->scale() << (qreal)pix->rotation()
         << (qreal)pix->opacity() << pix->pixmap().toImage();
   }
+
+  // Optional stroke style (older readers stop after the image marker).
+  // Keeps dashed pens and pixel-eraser remnants across save/reload.
+  QList<StrokeItem *> styled;
+  for (auto *item : std::as_const(items)) {
+    if (item->type() == QGraphicsItem::UserType + 1 && item != m_lassoItem &&
+        item != m_cropResizer && item != m_transformOverlay) {
+      styled.append(static_cast<StrokeItem *>(item));
+    }
+  }
+  out << (quint32)0xB10B57EA << (qint32)styled.size();
+  for (StrokeItem *strokeItem : std::as_const(styled)) {
+    const bool filledOutline =
+        strokeItem->pen().style() == Qt::NoPen &&
+        strokeItem->brush().style() != Qt::NoBrush;
+    out << (qint32)strokeItem->pen().style()
+        << (qreal)strokeItem->pen().widthF() << strokeItem->brush().color()
+        << filledOutline;
+  }
   if (out.status() != QDataStream::Ok)
     return false;
   return file.commit();
@@ -787,6 +817,7 @@ bool CanvasView::loadFromFile() {
   if (in.status() != QDataStream::Ok || count < 0 || count > 100000)
     count = 0;
   bool wasBlocked = m_scene->blockSignals(true);
+  QList<StrokeItem *> loadedStrokes;
   for (int i = 0; i < count; ++i) {
     QPointF pos;
     QColor color;
@@ -814,6 +845,7 @@ bool CanvasView::loadFromFile() {
     StrokeItem *item = new StrokeItem(path, pen, pts, StrokeItem::Normal);
     m_scene->addItem(item);
     item->setPos(pos);
+    loadedStrokes.append(item);
     if (color.alpha() < 255)
       item->setZValue(0.1);
     else
@@ -906,6 +938,48 @@ bool CanvasView::loadFromFile() {
           pix->setZValue(5);
           pix->setData(0, QStringLiteral("image_item"));
           m_scene->addItem(pix);
+        }
+      }
+      if (in.status() == QDataStream::Ok && !in.atEnd()) {
+        quint32 styleMarker = 0;
+        in >> styleMarker;
+        if (styleMarker == 0xB10B57EA)
+          marker = styleMarker;
+        else
+          marker = 0;
+      } else {
+        marker = 0;
+      }
+    }
+    if (marker == 0xB10B57EA) {
+      qint32 styleCount = 0;
+      in >> styleCount;
+      if (in.status() == QDataStream::Ok && styleCount == loadedStrokes.size()) {
+        for (int i = 0; i < styleCount; ++i) {
+          qint32 penStyle = int(Qt::SolidLine);
+          qreal widthF = 1.0;
+          QColor brush;
+          bool filledOutline = false;
+          in >> penStyle >> widthF >> brush >> filledOutline;
+          if (in.status() != QDataStream::Ok)
+            break;
+          StrokeItem *item = loadedStrokes.at(i);
+          if (!item)
+            continue;
+          if (filledOutline) {
+            item->setPen(Qt::NoPen);
+            if (brush.isValid())
+              item->setBrush(brush);
+            item->setPoints({});
+          } else {
+            QPen pen = item->pen();
+            const Qt::PenStyle ps = static_cast<Qt::PenStyle>(
+                qBound(int(Qt::SolidLine), int(penStyle), int(Qt::CustomDashLine)));
+            pen.setStyle(ps);
+            if (widthF > 0.0)
+              pen.setWidthF(widthF);
+            item->setPen(pen);
+          }
         }
       }
     }

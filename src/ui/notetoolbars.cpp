@@ -31,8 +31,10 @@
 #include <QGraphicsView>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QTabletEvent>
 #include <QPainterPath>
 #include <QPushButton>
 #include <QRadioButton>
@@ -197,7 +199,9 @@ QString noteToolbarStyleLabel(NoteToolbarStyle style) {
 
 bool noteMintToolsVisible() {
   QSettings s(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
-  return s.value(QStringLiteral("ui/mintToolsVisible"), true).toBool();
+  // First Release: Formel, Graph und Stromlauf bleiben aus, bis sie
+  // ausdruecklich eingeschaltet werden.
+  return s.value(QStringLiteral("ui/mintToolsVisible"), false).toBool();
 }
 
 void setNoteMintToolsVisible(bool on) {
@@ -452,6 +456,13 @@ bool NoteToolbarBase::tileActive(const NoteToolTile &t) const {
            t.shapeKind;
   }
   return true;
+}
+
+const NoteToolTile *NoteToolbarBase::tileAtPos(const QPointF &pos) const {
+  const int i = tileAt(pos);
+  if (i < 0 || i >= m_tiles.size())
+    return nullptr;
+  return &m_tiles[i];
 }
 
 int NoteToolbarBase::tileAt(const QPointF &pos) const {
@@ -763,11 +774,12 @@ constexpr int kBarSep = 18;
 } // namespace
 
 NoteBarToolbar::NoteBarToolbar(QWidget *parent) : NoteToolbarBase(parent) {
-  const int w = UiScale::dp(kBarPad) * 2 + UiScale::dp(kBarTileW) * 7 +
-                UiScale::dp(2) * 6 + UiScale::dp(kBarSep) +
-                UiScale::dp(kBarSmallW) * 3 + UiScale::dp(2) * 2;
-  setFixedSize(w, UiScale::dp(kBarH));
+  setFixedHeight(UiScale::dp(kBarH));
   rebuildTiles();
+  qreal right = UiScale::dp(kBarPad);
+  for (const NoteToolTile &t : m_tiles)
+    right = qMax(right, t.rect.right());
+  setFixedSize(int(std::ceil(right + UiScale::dp(kBarPad))), UiScale::dp(kBarH));
 }
 
 QColor NoteBarToolbar::activeFill() const {
@@ -784,13 +796,12 @@ void NoteBarToolbar::rebuildTiles() {
     const char *label;
     ToolMode mode;
   };
+  // First release: pen, eraser, lasso. Hand, text, measure, and sticky stay
+  // off the note surface.
   const Spec specs[] = {
-      {"hand", "Hand", ToolMode::Hand},
       {"pen", "Stift", ToolMode::Pen},
       {"eraser", "Radierer", ToolMode::Eraser},
       {"lasso", "Auswahl", ToolMode::Lasso},
-      {"ruler", "Messen", ToolMode::Ruler},
-      {"stickynote", "Notiz", ToolMode::StickyNote},
   };
   qreal x = UiScale::dp(kBarPad);
   const qreal y = (height() - UiScale::dp(kBarTileH)) / 2.0;
@@ -811,7 +822,7 @@ void NoteBarToolbar::rebuildTiles() {
   // kontextabhaengigen Einstellungen), wie in der Schwebend-Leiste.
   {
     const QVector<QColor> pal = displayPalette();
-    const qreal sw = UiScale::dp(22);
+    const qreal sw = UiScale::dp(BlopStyle::touchTargetMinDp());
     for (int i = 0; i < 5; ++i) {
       NoteToolTile t;
       t.action = NoteToolTile::Swatch;
@@ -825,8 +836,8 @@ void NoteBarToolbar::rebuildTiles() {
     NoteToolTile t;
     t.action = NoteToolTile::Width;
     const qreal ww = UiScale::dp(54);
-    t.rect = QRectF(x, (height() - UiScale::dp(30)) / 2.0, ww,
-                    UiScale::dp(30));
+    t.rect = QRectF(x, (height() - UiScale::dp(BlopStyle::touchTargetMinDp())) / 2.0,
+                    ww, UiScale::dp(BlopStyle::touchTargetMinDp()));
     t.iconCenter = t.rect.center();
     t.iconSize = UiScale::dp(26);
     t.radius = UiScale::dp(9);
@@ -854,9 +865,18 @@ void NoteBarToolbar::paintSkin(QPainter &p) {
   p.setRenderHint(QPainter::Antialiasing, true);
   paintSatinPlate(p, QRectF(rect()).adjusted(1.5, 1.5, -1.5, -4.5),
                   UiScale::dp(14));
-  // Thin separator before undo/redo.
-  if (m_tiles.size() > 6) {
-    const qreal sx = (m_tiles[5].rect.right() + m_tiles[6].rect.left()) / 2.0;
+  // Thin separator between the last tool and the first swatch.
+  int firstSwatch = -1;
+  for (int i = 0; i < m_tiles.size(); ++i) {
+    if (m_tiles[i].action == NoteToolTile::Swatch) {
+      firstSwatch = i;
+      break;
+    }
+  }
+  if (firstSwatch > 0) {
+    const qreal sx =
+        (m_tiles[firstSwatch - 1].rect.right() + m_tiles[firstSwatch].rect.left()) /
+        2.0;
     p.setPen(QPen(satinPal().hairline, 1));
     p.drawLine(QPointF(sx, UiScale::dp(16)), QPointF(sx, height() - UiScale::dp(16)));
   }
@@ -1086,12 +1106,9 @@ void NoteFloatToolbar::rebuildTiles() {
     m_tiles.append(t);
   };
 
-  toolTile("hand", ToolMode::Hand);
-  toolTile("lasso", ToolMode::Lasso);
-  separator();
   toolTile("pen", ToolMode::Pen);
-  toolTile("highlighter", ToolMode::Highlighter, -1, kHighlighter);
   toolTile("eraser", ToolMode::Eraser);
+  toolTile("lasso", ToolMode::Lasso);
   separator();
 
   if (showSwatches) {
@@ -1291,8 +1308,9 @@ void NoteFloatToolbar::showShapesPopover(const QPoint &globalAnchor) {
 
 void NoteFloatToolbar::showMeasurePopover(const QPoint &globalAnchor) {
   QWidget *host = parentWidget() ? parentWidget() : window();
-  auto *pop = new QFrame(host, Qt::Popup | Qt::FramelessWindowHint |
+  auto *pop = new QFrame(host, Qt::Tool | Qt::FramelessWindowHint |
                                    Qt::NoDropShadowWindowHint);
+  pop->setAttribute(Qt::WA_ShowWithoutActivating, true);
   pop->setAttribute(Qt::WA_DeleteOnClose);
   NoteChrome::prepareStudioPopup(pop, QStringLiteral("StudioMeasurePopover"));
   auto *lay = new QVBoxLayout(pop);
@@ -1644,13 +1662,9 @@ void NoteRadiantToolbar::rebuildTiles() {
   // Upper half, left -> right (angles run high -> low). 7 Staende: der
   // Radierer gehoert als Kern-Werkzeug ins Rad.
   const Spec tools[] = {
-      {"hand", ToolMode::Hand, -1, NoteToolTile::Tool, QColor()},
-      {"lasso", ToolMode::Lasso, -1, NoteToolTile::Tool, QColor()},
-      {"eraser", ToolMode::Eraser, -1, NoteToolTile::Tool, QColor()},
-      {"highlighter", ToolMode::Highlighter, -1, NoteToolTile::Tool, kHighlighter},
       {"pen", ToolMode::Pen, -1, NoteToolTile::Tool, QColor()},
-      {"text", ToolMode::Text, -1, NoteToolTile::Tool, QColor()},
-      {"stickynote", ToolMode::StickyNote, -1, NoteToolTile::Tool, QColor()},
+      {"eraser", ToolMode::Eraser, -1, NoteToolTile::Tool, QColor()},
+      {"lasso", ToolMode::Lasso, -1, NoteToolTile::Tool, QColor()},
   };
   // Lower half, left -> right (angles run low -> high).
   const Spec ctrls[] = {
@@ -1680,7 +1694,7 @@ void NoteRadiantToolbar::rebuildTiles() {
       m_tiles.append(t);
     }
   };
-  ring(tools, 7, kToolA0, kToolA1, true);
+  ring(tools, 3, kToolA0, kToolA1, true);
   ring(ctrls, 6, kCtrlA0, kCtrlA1, false);
 
   // Swatches unten folgen der Palette des aktiven Werkzeugs (Marker-Farben
@@ -2082,7 +2096,7 @@ constexpr int kRailW = 100;
 constexpr int kRailPad = 10;
 constexpr int kRailTile = 40;
 constexpr int kRailWheel = 72;
-constexpr int kRailRows = 8;
+constexpr int kRailRows = 4;
 } // namespace
 
 NoteScienceToolbar::NoteScienceToolbar(QWidget *parent) : NoteToolbarBase(parent) {
@@ -2110,22 +2124,12 @@ void NoteScienceToolbar::rebuildTiles() {
   };
   const Spec grid[kRailRows][2] = {
       {{"pen", ToolMode::Pen, -1, NoteToolTile::Tool, QColor()},
-       {"", ToolMode::Pen, -1, NoteToolTile::Color, QColor()}},
-      {{"highlighter", ToolMode::Highlighter, -1, NoteToolTile::Tool, kHighlighter},
-       {"settings", ToolMode::Pen, -1, NoteToolTile::Options, QColor()}},
-      {{"pencil", ToolMode::Pencil, -1, NoteToolTile::Tool, QColor()},
        {"eraser", ToolMode::Eraser, -1, NoteToolTile::Tool, QColor()}},
       {{"lasso", ToolMode::Lasso, -1, NoteToolTile::Tool, QColor()},
-       {"text", ToolMode::Text, -1, NoteToolTile::Tool, QColor()}},
-      {{"stickynote", ToolMode::StickyNote, -1, NoteToolTile::Tool, QColor()},
-       {"ruler", ToolMode::Ruler, -1, NoteToolTile::Tool, QColor()}},
-      {{"hand", ToolMode::Hand, -1, NoteToolTile::Tool, QColor()},
-       {"image", ToolMode::Image, -1, NoteToolTile::Tool, QColor()}},
-      {{"line", ToolMode::Shape, static_cast<int>(ShapeToolKind::Line),
-        NoteToolTile::Tool, QColor()},
-       {"circle", ToolMode::Shape, static_cast<int>(ShapeToolKind::Circle),
-        NoteToolTile::Tool, QColor()}},
-      {{"undo", ToolMode::Pen, -1, NoteToolTile::Undo, QColor()},
+       {"", ToolMode::Pen, -1, NoteToolTile::Color, QColor()}},
+      {{"settings", ToolMode::Pen, -1, NoteToolTile::Options, QColor()},
+       {"undo", ToolMode::Pen, -1, NoteToolTile::Undo, QColor()}},
+      {{"redo", ToolMode::Pen, -1, NoteToolTile::Redo, QColor()},
        {"dots_h", ToolMode::Pen, -1, NoteToolTile::More, QColor()}},
   };
   const qreal tile = UiScale::dp(kRailTile);
@@ -2265,20 +2269,20 @@ NoteToolbarHost::NoteToolbarHost(QWidget *surface)
               ToolMode mode = mgr.activeToolMode();
               if (NoteToolSettings::modelFor(mode).empty)
                 mode = ToolMode::Pen;
-              if (m_settingsPopup->open() && m_settingsPopup->mode() == mode) {
-                m_settingsPopup->closePopup();
+              // A second click on the active tool opens settings. Closing is
+              // Escape, the close control, or a click outside — another click
+              // on the same tool must not flash the panel shut.
+              if (m_settingsPopup->open() && m_settingsPopup->mode() == mode)
                 return;
-              }
               m_settingsPopup->openFor(mode, g);
             });
   }
   m_settingsPopup = new NoteSettingsPopup(surface);
   connect(m_settingsPopup, &NoteSettingsPopup::fullEditorRequested, this,
           [this]() {
-            if (!m_settingsPopup)
-              return;
-            m_settingsPopup->closePopup();
-            emit penStudioRequested();
+            // Der Fuß der Notiz-Einstellungen bleibt im ruhigen Panel.
+            // Das alte Stift-Studio wird von hier nicht geöffnet.
+            Q_UNUSED(this);
           });
   connect(m_settingsPopup, &NoteSettingsPopup::settingsOverlayRequested, this,
           [this]() {
@@ -2297,6 +2301,7 @@ NoteToolbarHost::NoteToolbarHost(QWidget *surface)
   connect(m_toolMenu, &NoteToolMenuPopup::settingsOverlayRequested, this,
           &NoteToolbarHost::toolSettingsOverlayRequested);
   m_chip->hide();
+  qApp->installEventFilter(this);
 }
 
 QWidget *NoteToolbarHost::settingsPopup() const { return m_settingsPopup; }
@@ -2333,6 +2338,13 @@ NoteToolbarBase *NoteToolbarHost::activeToolbar() const {
 
 void NoteToolbarHost::setVisible(bool on) {
   m_visible = on;
+  if (on) {
+    auto &mgr = ToolManager::instance();
+    const ToolMode mode = mgr.activeToolMode();
+    if (mode != ToolMode::Pen && mode != ToolMode::Eraser &&
+        mode != ToolMode::Lasso)
+      noteActivateTool(ToolMode::Pen, -1);
+  }
   applyStyle();
 }
 
@@ -2397,6 +2409,207 @@ QPoint NoteToolbarHost::studioAnchorGlobal() const {
 
 bool NoteToolbarHost::studioOpensBelow() const {
   return m_float && m_float->isVisible();
+}
+
+void NoteToolbarHost::dismissOpenMenus() {
+  closeNotePopups(false, false);
+}
+
+bool NoteToolbarHost::popupContains(QWidget *popup, const QPoint &global) const {
+  if (!popup || !popup->isVisible())
+    return false;
+  return QRect(popup->mapToGlobal(QPoint(0, 0)), popup->size()).contains(global);
+}
+
+bool NoteToolbarHost::toolbarKeepsSettings(const QPoint &global) const {
+  NoteToolbarBase *tb = activeToolbar();
+  if (!tb || !tb->isVisible())
+    return false;
+  if (!QRect(tb->mapToGlobal(QPoint(0, 0)), tb->size()).contains(global))
+    return false;
+  const NoteToolTile *t = tb->tileAtPos(tb->mapFromGlobal(global));
+  if (!t)
+    return false;
+  if (t->action == NoteToolTile::Width || t->action == NoteToolTile::Color ||
+      t->action == NoteToolTile::Options)
+    return true;
+  return t->action == NoteToolTile::Tool && tb->tileActive(*t);
+}
+
+bool NoteToolbarHost::toolbarKeepsMenu(const QPoint &global) const {
+  NoteToolbarBase *tb = activeToolbar();
+  if (!tb || !tb->isVisible())
+    return false;
+  if (!QRect(tb->mapToGlobal(QPoint(0, 0)), tb->size()).contains(global))
+    return false;
+  const NoteToolTile *t = tb->tileAtPos(tb->mapFromGlobal(global));
+  return t && t->action == NoteToolTile::More;
+}
+
+void NoteToolbarHost::closeNotePopups(bool keepSettings, bool keepMenu) {
+  if (!keepSettings && m_settingsPopup && m_settingsPopup->open())
+    m_settingsPopup->closePopup();
+  if (!keepMenu && m_toolMenu && m_toolMenu->open())
+    m_toolMenu->closePopup();
+  if (!m_surface)
+    return;
+  const auto kids = m_surface->findChildren<QWidget *>();
+  for (QWidget *w : kids) {
+    if (!w || !w->isVisible())
+      continue;
+    const QLatin1String cn(w->metaObject()->className());
+    if (cn == QLatin1String("PenStudioPopover") ||
+        cn == QLatin1String("ShapesCatalogPopover"))
+      w->hide();
+  }
+  for (QWidget *w : QApplication::topLevelWidgets()) {
+    if (w && w->isVisible() &&
+        w->objectName() == QLatin1String("StudioMeasurePopover"))
+      w->close();
+  }
+}
+
+void NoteToolbarHost::replayPress(const QPoint &global, Qt::MouseButton button,
+                                  Qt::KeyboardModifiers mods) {
+  QWidget *under = QApplication::widgetAt(global);
+  if (!under)
+    return;
+  const QPointF local = under->mapFromGlobal(global);
+  QMouseEvent press(QEvent::MouseButtonPress, local, QPointF(global), button,
+                    button, mods);
+  m_dismissing = true;
+  QApplication::sendEvent(under, &press);
+  m_dismissing = false;
+}
+
+bool NoteToolbarHost::handleOutsidePress(QObject *receiver, const QPoint &global,
+                                         Qt::MouseButton button,
+                                         Qt::KeyboardModifiers mods) {
+  const bool settingsOpen = m_settingsPopup && m_settingsPopup->open() &&
+                            m_settingsPopup->isVisible();
+  const bool menuOpen =
+      m_toolMenu && m_toolMenu->open() && m_toolMenu->isVisible();
+  bool studioOpen = false;
+  QWidget *studio = nullptr;
+  if (m_surface) {
+    const auto kids = m_surface->findChildren<QWidget *>();
+    for (QWidget *w : kids) {
+      if (!w || !w->isVisible())
+        continue;
+      const QLatin1String cn(w->metaObject()->className());
+      if (cn == QLatin1String("PenStudioPopover") ||
+          cn == QLatin1String("ShapesCatalogPopover")) {
+        studioOpen = true;
+        studio = w;
+        break;
+      }
+    }
+  }
+  QWidget *measure = nullptr;
+  for (QWidget *w : QApplication::topLevelWidgets()) {
+    if (w && w->isVisible() &&
+        w->objectName() == QLatin1String("StudioMeasurePopover")) {
+      measure = w;
+      break;
+    }
+  }
+  if (!settingsOpen && !menuOpen && !studioOpen && !measure)
+    return false;
+
+  if (settingsOpen && popupContains(m_settingsPopup, global))
+    return false;
+  if (menuOpen && popupContains(m_toolMenu, global))
+    return false;
+  if (studio && popupContains(studio, global))
+    return false;
+  if (measure && popupContains(measure, global))
+    return false;
+
+  auto redirectedFrom = [&](QWidget *popup) {
+    if (!popup || !receiver)
+      return false;
+    auto *w = qobject_cast<QWidget *>(receiver);
+    return w && (w == popup || popup->isAncestorOf(w)) &&
+           !popupContains(popup, global);
+  };
+  const bool redirected =
+      redirectedFrom(m_settingsPopup) || redirectedFrom(m_toolMenu) ||
+      redirectedFrom(studio) || redirectedFrom(measure);
+
+  const bool keepSettings = settingsOpen && toolbarKeepsSettings(global);
+  const bool keepMenu = menuOpen && toolbarKeepsMenu(global);
+  if ((keepSettings || keepMenu) && !redirected)
+    return false;
+
+  closeNotePopups(keepSettings && !redirected, keepMenu && !redirected);
+
+  if (redirected) {
+    const bool toggleOnly =
+        (keepSettings || keepMenu) && !studioOpen && !measure;
+    if (!toggleOnly)
+      replayPress(global, button, mods);
+    else
+      m_eatNextRelease = true;
+    return true;
+  }
+  return false;
+}
+
+bool NoteToolbarHost::eventFilter(QObject *watched, QEvent *event) {
+  if (m_dismissing)
+    return QObject::eventFilter(watched, event);
+
+  if (event->type() == QEvent::MouseButtonRelease && m_eatNextRelease) {
+    m_eatNextRelease = false;
+    return true;
+  }
+
+  if (event->type() == QEvent::KeyPress) {
+    auto *ke = static_cast<QKeyEvent *>(event);
+    if (ke->key() == Qt::Key_Escape) {
+      const bool any =
+          (m_settingsPopup && m_settingsPopup->open()) ||
+          (m_toolMenu && m_toolMenu->open());
+      bool studio = false;
+      if (m_surface) {
+        for (QWidget *w : m_surface->findChildren<QWidget *>()) {
+          if (!w->isVisible())
+            continue;
+          const QLatin1String cn(w->metaObject()->className());
+          if (cn == QLatin1String("PenStudioPopover") ||
+              cn == QLatin1String("ShapesCatalogPopover"))
+            studio = true;
+        }
+      }
+      if (any || studio) {
+        dismissOpenMenus();
+        return true;
+      }
+    }
+  }
+
+  if (event->type() == QEvent::MouseButtonPress ||
+      event->type() == QEvent::TabletPress) {
+    m_eatNextRelease = false;
+    QPoint global;
+    Qt::MouseButton button = Qt::LeftButton;
+    Qt::KeyboardModifiers mods = Qt::NoModifier;
+    if (event->type() == QEvent::MouseButtonPress) {
+      auto *me = static_cast<QMouseEvent *>(event);
+      if (me->button() != Qt::LeftButton && me->button() != Qt::RightButton)
+        return QObject::eventFilter(watched, event);
+      global = me->globalPosition().toPoint();
+      button = me->button();
+      mods = me->modifiers();
+    } else {
+      auto *te = static_cast<QTabletEvent *>(event);
+      global = te->globalPosition().toPoint();
+      mods = te->modifiers();
+    }
+    if (handleOutsidePress(watched, global, button, mods))
+      return true;
+  }
+  return QObject::eventFilter(watched, event);
 }
 
 void NoteToolbarHost::showToolMenu(const QPoint &globalPos) {

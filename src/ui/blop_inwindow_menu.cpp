@@ -10,13 +10,16 @@
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
 #include <QPropertyAnimation>
 #include <QPushButton>
+#include <QSizePolicy>
 #include <QResizeEvent>
+#include <QScrollArea>
 #include <QTimer>
 #include <QVariantAnimation>
 #include <QVBoxLayout>
@@ -37,6 +40,7 @@ public:
     scrim.setAlpha(qMin(scrim.alpha(), 64)); // ~25%
     m_scrim = scrim;
     setMouseTracking(true);
+    setFocusPolicy(Qt::StrongFocus);
   }
 
   void setMenuFrame(QWidget *f) { m_frame = f; }
@@ -145,6 +149,15 @@ protected:
     dismissAnimated();
   }
 
+  void keyPressEvent(QKeyEvent *event) override {
+    if (event->key() == Qt::Key_Escape) {
+      dismissAnimated();
+      event->accept();
+      return;
+    }
+    QWidget::keyPressEvent(event);
+  }
+
 private:
   QPointer<QWidget> m_frame;
   std::function<void()> m_onDismiss;
@@ -187,7 +200,7 @@ QString itemStyle(bool destructive, BlopOverlay::Context ctx) {
 } // namespace
 
 void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
-          BlopOverlay::Context ctx) {
+          BlopOverlay::Context ctx, const QRect &avoidGlobal) {
   if (!anchor || items.isEmpty()) {
     return;
   }
@@ -214,7 +227,13 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
     frame->setGraphicsEffect(shadow);
   }
 
-  auto *vlay = new QVBoxLayout(frame);
+  auto *frameLay = new QVBoxLayout(frame);
+  frameLay->setContentsMargins(0, 0, 0, 0);
+  frameLay->setSpacing(0);
+
+  auto *body = new QWidget(frame);
+  body->setObjectName(QStringLiteral("BlopInWindowMenuBody"));
+  auto *vlay = new QVBoxLayout(body);
   vlay->setContentsMargins(UiScale::dp(6), UiScale::dp(6), UiScale::dp(6),
                            UiScale::dp(6));
   vlay->setSpacing(UiScale::dp(2));
@@ -232,13 +251,13 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
   int totalContentHeight = vlay->contentsMargins().top() +
                            vlay->contentsMargins().bottom();
   const int separatorH = UiScale::dp(1) + UiScale::dp(12); // 1px + 6px oben/unten
-  const int itemH = UiScale::dp(34);
+  const int itemH = UiScale::dp(BlopStyle::touchTargetMinDp());
   const int glyphPx = UiScale::dp(16);
   int filledRows = 0;
 
   for (const Item &it : items) {
     if (it.separator) {
-      auto *sep = new QFrame(frame);
+      auto *sep = new QFrame(body);
       sep->setFrameShape(QFrame::HLine);
       sep->setStyleSheet(
           QStringLiteral("QFrame { background: %1; border: none;"
@@ -252,7 +271,7 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
     }
 
     if (it.header) {
-      auto *hdr = new QLabel(it.label.toUpper(), frame);
+      auto *hdr = new QLabel(it.label.toUpper(), body);
       hdr->setAttribute(Qt::WA_TransparentForMouseEvents, true);
       hdr->setStyleSheet(BlopOverlay::sectionLabelQss() +
                          QStringLiteral("QLabel { padding: %1px %2px %3px; }")
@@ -265,7 +284,7 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
       continue;
     }
 
-    auto *btn = new QPushButton(it.label, frame);
+    auto *btn = new QPushButton(it.label, body);
     // Glyph (Lucide, 16dp) vor QIcon-Field — beides funktioniert.
     QIcon ic;
     if (!it.glyph.isEmpty()) {
@@ -304,6 +323,12 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
     btn->setMinimumHeight(itemH);
     btn->setMaximumHeight(itemH);
     btn->setStyleSheet(itemStyle(it.destructive, ctx));
+    btn->ensurePolished();
+    const int iconRoom = ic.isNull() ? 0 : glyphPx + UiScale::dp(8);
+    const int markRoom = rightIc.isNull() ? 0 : glyphPx + UiScale::dp(8);
+    btn->setMinimumWidth(btn->fontMetrics().horizontalAdvance(it.label) +
+                         iconRoom + markRoom + UiScale::dp(28));
+    btn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     btn->setFocusPolicy(Qt::NoFocus);
 
     auto handler = it.handler;
@@ -330,14 +355,51 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
     return;
   }
 
-  // Use the natural sizeHint -- Windows QMenu sizes itself tightly to the
-  // longest item, no artificial minimum. The window-rect cap remains so the
-  // menu can't bleed outside the parent on small screens.
-  frame->adjustSize();
-  int targetW = frame->sizeHint().width();
+  // Keep long command lists (slash menu) from covering the sheet. Items stay
+  // 40dp; anything past about eight rows scrolls inside the card.
+  body->setMinimumWidth(0);
+  body->adjustSize();
   const int margin = UiScale::dp(12);
+  // Short command lists stay fully visible. The cap only protects very long
+  // menus from running past the sheet.
+  const int menuCap = qMin(win->height() - 2 * margin, UiScale::dp(520));
+  int targetW = qMax(body->sizeHint().width(), body->minimumSizeHint().width());
+  for (QPushButton *btn : body->findChildren<QPushButton *>())
+    targetW = qMax(targetW, btn->minimumWidth() + UiScale::dp(12));
   targetW = qMin(targetW, win->width() - 2 * margin);
-  int targetH = qMin(totalContentHeight, win->height() - 2 * margin);
+  body->setMinimumWidth(targetW);
+  int targetH = totalContentHeight;
+  if (totalContentHeight > menuCap) {
+    auto *scroll = new QScrollArea(frame);
+    scroll->setObjectName(QStringLiteral("BlopInWindowMenuScroll"));
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    scroll->setStyleSheet(QStringLiteral(
+        "QScrollArea#BlopInWindowMenuScroll { background: transparent; border: none; }"
+        "QScrollArea#BlopInWindowMenuScroll > QWidget > QWidget { background: transparent; }"
+        "QScrollBar:vertical {"
+        "  background: transparent; width: 8px; margin: 6px 2px 6px 0; border: none;"
+        "}"
+        "QScrollBar::handle:vertical {"
+        "  background: rgba(255,255,255,0.28); border-radius: 4px; min-height: 28px;"
+        "}"
+        "QScrollBar::handle:vertical:hover { background: rgba(255,255,255,0.42); }"
+        "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {"
+        "  height: 0; border: none; background: none;"
+        "}"
+        "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {"
+        "  background: transparent;"
+        "}"));
+    body->setParent(scroll);
+    scroll->setWidget(body);
+    frameLay->addWidget(scroll);
+    targetW += UiScale::dp(10);
+    targetH = menuCap;
+  } else {
+    frameLay->addWidget(body);
+  }
 
   // Anchor: open below-right of anchorGlobal, clamp to window rect.
   QPoint local = win->mapFromGlobal(anchorGlobal);
@@ -348,17 +410,40 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
     x = win->width() - targetW - margin;
   }
   if (x < margin) x = margin;
-  if (y + targetH > win->height() - margin) {
-    // Flip above the anchor if it'd overflow the bottom.
-    y = local.y() - targetH;
+  const QRect avoidLocal =
+      avoidGlobal.isValid()
+          ? QRect(win->mapFromGlobal(avoidGlobal.topLeft()), avoidGlobal.size())
+          : QRect();
+  auto overlapsAvoid = [&](int top) {
+    if (!avoidLocal.isValid())
+      return false;
+    return QRect(x, top, targetW, targetH).intersects(avoidLocal.adjusted(-2, -2, 2, 2));
+  };
+  const int gap = UiScale::dp(8);
+  if (avoidLocal.isValid() && y < avoidLocal.bottom() + gap)
+    y = avoidLocal.bottom() + gap;
+  if (y + targetH > win->height() - margin || overlapsAvoid(y)) {
+    // Keep the line being edited visible: sit fully above it when the
+    // menu would cover that line or run off the bottom.
+    const int above = avoidLocal.isValid() ? avoidLocal.top() - targetH - gap
+                                           : local.y() - targetH;
+    y = above;
   }
   if (y < margin) y = margin;
+  if (overlapsAvoid(y) && avoidLocal.isValid()) {
+    const int below = avoidLocal.bottom() + gap;
+    if (below + targetH <= win->height() - margin)
+      y = below;
+    else
+      y = qMax(margin, win->height() - margin - targetH);
+  }
 
   frame->setGeometry(x, y, targetW, targetH);
 
   backdrop->show();
   backdrop->raise();
   frame->raise();
+  backdrop->setFocus(Qt::OtherFocusReason);
   backdrop->startEnterAnim();
 }
 

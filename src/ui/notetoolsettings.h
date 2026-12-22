@@ -57,6 +57,14 @@ Model modelFor(ToolMode mode);
 /// Overlay (Werkzeuge-Tab). empty=true bei Werkzeugen ohne Color/Size-Gruppe.
 Model quickModelFor(ToolMode mode);
 
+/// Floating-Panel der Notizseite: Farbe, Staerke und die eine Modus-Wahl
+/// (Radierer Pixel/Objekt, Lasso-Form, Stiftstil).
+Model panelModelFor(ToolMode mode);
+
+/// Rest des Panels hinter "Weitere Einstellungen": Deckkraft, Glaettung,
+/// Druck und Halten-zu-Form. Gleiche ruhige Chip-Flaeche, kein Slider-Studio.
+Model panelMoreModelFor(ToolMode mode);
+
 /// Gruppen, die nicht im Schnell-Modell stehen (Choice-Optionen wie
 /// Radierer-Modus, Spitze, Auswahl-Form) — Inhalt des Overlay-Tabs.
 QVector<Group> overlayGroupsFor(ToolMode mode);

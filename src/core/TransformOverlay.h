@@ -21,6 +21,9 @@ static inline void bakeTransform(QGraphicsItem *item) {
     localToParent =
         localToParent * item->parentItem()->sceneTransform().inverted();
   }
+  // Origin sits at the unbaked bounds center. Leaving it set would apply that
+  // offset again on top of the baked matrix (stroke jumps or vanishes).
+  item->setTransformOriginPoint(QPointF(0, 0));
   item->setTransform(localToParent);
   item->setPos(0, 0);
   item->setRotation(0);
@@ -122,7 +125,8 @@ public:
       qreal scaleBase = std::sqrt(sx*sx + sy*sy);
       if (scaleBase < 0.001) scaleBase = 1.0;
       
-      qreal handleRadius = 6.0 / scaleBase;
+      // ~40 dp visual target at 100% zoom (touchTargetMinDp).
+      qreal handleRadius = 10.0 / scaleBase;
 
       painter->setPen(QPen(QColor(50, 50, 50), 1.0 / scaleBase));
       painter->setBrush(Qt::white);
@@ -181,37 +185,88 @@ public:
       sy = 1.0;
     QPointF mouseP(view->mapFromScene(scenePos));
     QRectF r = m_target->boundingRect();
-    double scaleThreshold = 25.0;
-    double rotateThreshold = 40.0;
+    // Match BlopStyle::touchTargetMinDp (~40) for reliable finger/stylus grips.
+    double scaleThreshold = 40.0;
+    double rotateThreshold = 44.0;
     qreal localDist = 60.0 / sy;
     QPointF topCenterLocal(r.center().x(), r.top());
     QPointF rotHandleLocal(topCenterLocal.x(), topCenterLocal.y() - localDist);
     QPointF rotHandleView = itemToView.map(rotHandleLocal);
     if (QVector2D(mouseP - rotHandleView).length() < rotateThreshold)
       return Rotate;
-    auto check = [&](QPointF localP) {
-      QPointF handleView = itemToView.map(localP);
-      return QVector2D(mouseP - handleView).length() < scaleThreshold;
-    };
-    if (check(r.topLeft()))
-      return TopLeft;
-    if (check(r.topRight()))
-      return TopRight;
-    if (check(r.bottomLeft()))
-      return BottomLeft;
-    if (check(r.bottomRight()))
-      return BottomRight;
-    if (check(QPointF(r.center().x(), r.top())))
-      return Top;
-    if (check(QPointF(r.center().x(), r.bottom())))
-      return Bottom;
-    if (check(QPointF(r.left(), r.center().y())))
-      return Left;
-    if (check(QPointF(r.right(), r.center().y())))
-      return Right;
+
     QPointF localMouse = sceneTransform().inverted().map(scenePos);
-    if (r.contains(localMouse))
+    // Duenne Striche haben eine sehr flache Bounding-Box. Ein Griffband
+    // von etwa 20 View-Pixeln macht Verschieben mit Maus und Stift treffbar,
+    // ohne die sichtbare Auswahl zu vergroessern.
+    const qreal slop = 20.0 / sy;
+    const QRectF moveBody = r.adjusted(-slop, -slop, slop, slop);
+    const bool inMoveBody = moveBody.contains(localMouse);
+
+    const QPointF viewA = itemToView.map(r.topLeft());
+    const QPointF viewB = itemToView.map(r.bottomRight());
+    const qreal viewW = qAbs(viewB.x() - viewA.x());
+    const qreal viewH = qAbs(viewB.y() - viewA.y());
+    // 40px handle hits otherwise cover the whole body of a thin stroke, so a
+    // drag meant to move becomes a side-scale and the ink collapses.
+    const bool thinX = viewW < scaleThreshold * 1.25;
+    const bool thinY = viewH < scaleThreshold * 1.25;
+    const bool thin = thinX || thinY;
+    const double bodyGrip = thin ? 14.0 : 16.0;
+
+    auto distView = [&](QPointF localP) {
+      return QVector2D(mouseP - itemToView.map(localP)).length();
+    };
+    auto check = [&](QPointF localP, double threshold) {
+      return distView(localP) < threshold;
+    };
+
+    if (inMoveBody) {
+      if (check(r.topLeft(), bodyGrip))
+        return TopLeft;
+      if (check(r.topRight(), bodyGrip))
+        return TopRight;
+      if (check(r.bottomLeft(), bodyGrip))
+        return BottomLeft;
+      if (check(r.bottomRight(), bodyGrip))
+        return BottomRight;
+      // Side handles on the thin axis sit on top of the stroke body and
+      // would turn a move into a collapse. End handles on the long axis
+      // stay available so a tall or wide stroke can still be scaled.
+      if (!thinY) {
+        if (check(QPointF(r.center().x(), r.top()), bodyGrip))
+          return Top;
+        if (check(QPointF(r.center().x(), r.bottom()), bodyGrip))
+          return Bottom;
+      }
+      if (!thinX) {
+        if (check(QPointF(r.left(), r.center().y()), bodyGrip))
+          return Left;
+        if (check(QPointF(r.right(), r.center().y()), bodyGrip))
+          return Right;
+      }
       return Center;
+    }
+
+    auto checkOuter = [&](QPointF localP) {
+      return distView(localP) < scaleThreshold;
+    };
+    if (checkOuter(r.topLeft()))
+      return TopLeft;
+    if (checkOuter(r.topRight()))
+      return TopRight;
+    if (checkOuter(r.bottomLeft()))
+      return BottomLeft;
+    if (checkOuter(r.bottomRight()))
+      return BottomRight;
+    if (checkOuter(QPointF(r.center().x(), r.top())))
+      return Top;
+    if (checkOuter(QPointF(r.center().x(), r.bottom())))
+      return Bottom;
+    if (checkOuter(QPointF(r.left(), r.center().y())))
+      return Left;
+    if (checkOuter(QPointF(r.right(), r.center().y())))
+      return Right;
     return None;
   }
 
@@ -249,6 +304,10 @@ protected:
     if (m_dragHandle != None && m_dragHandle != Center) {
       bakeTransform(m_target);
       sync();
+      // Nach bakeTransform erneut lesen — sonst liegen Startwerte vor dem Bake.
+      m_dragHandle = handleAt(event->scenePos());
+      if (m_dragHandle == None)
+        m_dragHandle = BottomRight;
     }
     m_startScenePos = event->scenePos();
     m_initialSceneTransform = m_target->sceneTransform();
@@ -256,15 +315,22 @@ protected:
     m_initialBoundingRect = m_target->boundingRect();
     if (m_dragHandle == None)
       m_dragHandle = Center;
+    // Explizit grabben: synthetische View-Events (Tests/Stift) setzen den
+    // Scene-Grabber sonst nicht zuverlässig — Skalieren bricht dann ab.
+    grabMouse();
+    event->accept();
     emit interactionStarted();
   }
   void mouseReleaseEvent(QGraphicsSceneMouseEvent *event) override {
-    Q_UNUSED(event);
+    if (scene() && scene()->mouseGrabberItem() == this)
+      ungrabMouse();
     m_dragHandle = None;
     sync();
+    event->accept();
     emit interactionEnded();
   }
   void mouseMoveEvent(QGraphicsSceneMouseEvent *event) override {
+    event->accept();
     if (m_dragHandle == Center) {
       QPointF delta = event->scenePos() - m_startScenePos;
       m_target->moveBy(delta.x(), delta.y());

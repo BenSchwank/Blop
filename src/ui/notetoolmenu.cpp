@@ -21,9 +21,10 @@ constexpr int kCols = 3;
 }
 
 NoteToolMenuPopup::NoteToolMenuPopup(QWidget *parent)
-    : QWidget(parent, Qt::Popup | Qt::FramelessWindowHint |
+    : QWidget(parent, Qt::Tool | Qt::FramelessWindowHint |
                           Qt::NoDropShadowWindowHint) {
   setAttribute(Qt::WA_TranslucentBackground, true);
+  setAttribute(Qt::WA_ShowWithoutActivating, true);
   setMouseTracking(true);
   setCursor(Qt::PointingHandCursor);
   m_anim = new QVariantAnimation(this);
@@ -82,12 +83,12 @@ void NoteToolMenuPopup::hideEvent(QHideEvent *event) {
 void NoteToolMenuPopup::rebuild() {
   m_tiles.clear();
   const qreal s = UiScale::dp(1);
-  const qreal pad = 10 * s;
-  const qreal headerH = 30 * s;
+  const qreal pad = 14 * s;
+  const qreal headerH = 40 * s;
   const qreal tileW = 76 * s;
   const qreal tileH = 64 * s;
   const qreal tileGap = 4 * s;
-  const qreal footerH = 34 * s;
+  const qreal footerH = 40 * s;
 
   struct Spec {
     const char *icon;
@@ -95,21 +96,18 @@ void NoteToolMenuPopup::rebuild() {
     ToolMode mode;
     int shape;
   };
-  QVector<Spec> specs = {
-      {"shape", "Formen", ToolMode::Shape,
-       static_cast<int>(ShapeToolKind::Line)},
-      {"text", "Text", ToolMode::Text, -1},
-      {"ruler", "Lineal", ToolMode::Ruler, -1},
-      {"laser", "Laser", ToolMode::Laser, -1},
-  };
-  if (noteMintToolsVisible())
-    specs.append({"formula", "Formel", ToolMode::Formula, -1});
+  // First release keeps Formen, Text, Lineal, Laser, and Formel off the
+  // note overflow. The menu remains for tool settings.
+  QVector<Spec> specs;
 
-  const int rows = (specs.size() + kCols - 1) / kCols;
-  const qreal contentW = kCols * tileW + (kCols - 1) * tileGap;
+  const int rows = specs.isEmpty() ? 0 : (specs.size() + kCols - 1) / kCols;
+  const qreal contentW = specs.isEmpty()
+                             ? 220 * s
+                             : kCols * tileW + (kCols - 1) * tileGap;
   const qreal w = pad * 2 + contentW;
-  const qreal h = pad + headerH + rows * tileH + (rows - 1) * tileGap +
-                  6 * s + footerH + pad;
+  const qreal toolsH =
+      rows <= 0 ? 0 : rows * tileH + (rows - 1) * tileGap + 6 * s;
+  const qreal h = pad + headerH + toolsH + footerH + pad;
   setFixedSize(int(w + 2 * kShadowPad * s), int(h + 2 * kShadowPad * s));
 
   qreal y = kShadowPad * s + pad + headerH;
@@ -125,9 +123,7 @@ void NoteToolMenuPopup::rebuild() {
     m_tiles.append(t);
   }
   Tile f;
-  f.rect = QRectF(kShadowPad * s + pad,
-                  y + rows * tileH + (rows - 1) * tileGap + 6 * s,
-                  contentW, footerH);
+  f.rect = QRectF(kShadowPad * s + pad, y + toolsH, contentW, footerH);
   f.footer = true;
   m_tiles.append(f);
   update();
@@ -197,16 +193,16 @@ void NoteToolMenuPopup::paintEvent(QPaintEvent *) {
   const ToolMode active = ToolManager::instance().activeToolMode();
 
   // Titel.
-  const qreal pad = 10 * s;
+  const qreal pad = 14 * s;
   QFont titleF(font());
-  titleF.setPixelSize(int(12.5 * s));
+  titleF.setPixelSize(int(14 * s));
   titleF.setWeight(QFont::DemiBold);
   p.setFont(titleF);
-  p.setPen(muted);
-  p.drawText(QRectF(card.left() + pad, card.top() + 4 * s,
-                    card.width() - 2 * pad, 24 * s),
+  p.setPen(ink);
+  p.drawText(QRectF(card.left() + pad, card.top() + pad,
+                    card.width() - 2 * pad, 40 * s),
              Qt::AlignVCenter | Qt::AlignLeft,
-             QStringLiteral("Weitere Werkzeuge"));
+             QStringLiteral("Notiz"));
 
   for (int i = 0; i < m_tiles.size(); ++i) {
     const Tile &t = m_tiles[i];

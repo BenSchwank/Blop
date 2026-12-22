@@ -47,7 +47,9 @@
 #include <QUrl>
 #include <QVideoFrame>
 #include <QVideoFrameFormat>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
 #include <QVideoFrameInput>
+#endif
 #include <QtMath>
 #include <chrono>
 #include <cstdlib>
@@ -66,6 +68,7 @@ UiTourRecorder::UiTourRecorder(QWidget *window, const QString &outDir,
 void UiTourRecorder::start() {
   QDir().mkpath(m_dir);
   QDir().mkpath(m_dir + QStringLiteral("/frames"));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
   m_session = new QMediaCaptureSession(this);
   m_input = new QVideoFrameInput(this);
   m_session->setVideoFrameInput(m_input);
@@ -98,6 +101,10 @@ void UiTourRecorder::start() {
   m_recorder->record();
   log(QStringLiteral("recorder start: %1")
           .arg(m_recorder->outputLocation().toLocalFile()));
+#else
+  // Qt < 6.8: kein QVideoFrameInput — nur PNG-Fallback.
+  maybeFallback(QStringLiteral("Qt < 6.8 (no QVideoFrameInput)"));
+#endif
   m_started.start();
   m_frameTimer = new QTimer(this);
   m_frameTimer->setInterval(33); // ~30fps
@@ -228,6 +235,11 @@ QImage UiTourRecorder::grabComposite() {
 }
 
 void UiTourRecorder::writeVideoFrame(const QImage &img) {
+#if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
+  Q_UNUSED(img);
+  maybeFallback(QStringLiteral("Qt < 6.8 (no QVideoFrameInput)"));
+  return;
+#else
   if (!m_input || m_stopping)
     return;
   QImage use = img;
@@ -248,6 +260,7 @@ void UiTourRecorder::writeVideoFrame(const QImage &img) {
     return;
   }
   ++m_encoded;
+#endif
 }
 
 void UiTourRecorder::dumpRawFrame(const QImage &img) {
