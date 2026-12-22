@@ -13,8 +13,8 @@ QVector<Opt> inkPalette() {
     QColor c;
   } cols[] = {
       {"Schwarz", QColor(0x1B, 0x1D, 0x23)}, {"Grau", QColor(0x6B, 0x72, 0x80)},
-      {"Weiss", QColor(0xFF, 0xFF, 0xFF)},   {"Blau", QColor(0x25, 0x63, 0xEB)},
-      {"Hellblau", QColor(0x0E, 0xA5, 0xE9)}, {"Gruen", QColor(0x10, 0xB9, 0x81)},
+      {"Weiß", QColor(0xFF, 0xFF, 0xFF)},    {"Blau", QColor(0x25, 0x63, 0xEB)},
+      {"Hellblau", QColor(0x0E, 0xA5, 0xE9)}, {"Grün", QColor(0x10, 0xB9, 0x81)},
       {"Gelb", QColor(0xFA, 0xCC, 0x15)},    {"Orange", QColor(0xF9, 0x73, 0x16)},
       {"Rot", QColor(0xEF, 0x44, 0x44)},     {"Lila", QColor(0xA8, 0x55, 0xF7)},
   };
@@ -33,7 +33,7 @@ QVector<Opt> markerPalette() {
     const char *name;
     QColor c;
   } cols[] = {
-      {"Gelb", QColor(0xFD, 0xE0, 0x47)},  {"Gruen", QColor(0x86, 0xEF, 0xAC)},
+      {"Gelb", QColor(0xFD, 0xE0, 0x47)},  {"Grün", QColor(0x86, 0xEF, 0xAC)},
       {"Pink", QColor(0xF9, 0xA8, 0xD4)},  {"Orange", QColor(0xFD, 0xB4, 0x74)},
       {"Blau", QColor(0x93, 0xC5, 0xFD)},  {"Lila", QColor(0xC4, 0xB5, 0xFD)},
   };
@@ -53,7 +53,7 @@ QVector<Opt> stickyPalette() {
     QColor c;
   } cols[] = {
       {"Gelb", QColor(0xFE, 0xF3, 0x9E)},  {"Pink", QColor(0xFB, 0xC5, 0xD5)},
-      {"Gruen", QColor(0xC3, 0xEF, 0xCB)}, {"Blau", QColor(0xBB, 0xDD, 0xFB)},
+      {"Grün", QColor(0xC3, 0xEF, 0xCB)},  {"Blau", QColor(0xBB, 0xDD, 0xFB)},
       {"Orange", QColor(0xFD, 0xD9, 0xA8)},
   };
   QVector<Opt> out;
@@ -130,8 +130,8 @@ Group toggleGroup(const char *key, const char *title,
 QVector<Group> holdShapeGroups() {
   return {toggleGroup("holdShapes", "Halten -> Form", {"Linie", "Kreis", "Ecke"},
                       {"holdLine", "holdCircle", "holdTriangle"}),
-          sliderGroup("holdSens", "Empfindl.", 0, 100, 5, "%"),
-          sliderGroup("holdDelay", "Verzoeger.", 200, 900, 50, "ms")};
+          sliderGroup("holdSens", "Empfindlichkeit", 0, 100, 5, "%"),
+          sliderGroup("holdDelay", "Verzögerung", 200, 900, 50, "ms")};
 }
 
 } // namespace
@@ -143,12 +143,12 @@ Model modelFor(ToolMode mode) {
     m.title = QStringLiteral("Stift");
     m.groups = {
         group("color", "Farbe", Kind::Color, inkPalette()),
-        group("size", "Staerke", Kind::Size, sizes({1, 2, 3, 5, 8, 12, 20})),
+        group("size", "Stärke", Kind::Size, sizes({1, 2, 3, 5, 8, 12, 20})),
         group("strokeStyle", "Stil", Kind::Choice,
-              choices({"Fueller", "Fineliner", "Bleistift", "Kalligrafie",
+              choices({"Füller", "Fineliner", "Bleistift", "Kalligrafie",
                        "Gestrichelt", "Punkte"})),
         sliderGroup("opacity", "Deckkraft", 20, 100, 5, "%"),
-        sliderGroup("smoothing", "Glaettung", 0, 100, 5, "%"),
+        sliderGroup("smoothing", "Glättung", 0, 100, 5, "%"),
         toggleGroup("pressure", "Druck", {"Druckauswertung"}, {"pressure"})};
     m.groups += holdShapeGroups();
     break;
@@ -156,19 +156,19 @@ Model modelFor(ToolMode mode) {
     m.title = QStringLiteral("Bleistift");
     m.groups = {
         group("color", "Farbe", Kind::Color, inkPalette()),
-        group("size", "Staerke", Kind::Size, sizes({1, 2, 3, 5, 8, 12})),
-        sliderGroup("hardness", "Haerte", 0, 100, 5, "%"),
+        group("size", "Stärke", Kind::Size, sizes({1, 2, 3, 5, 8, 12})),
+        sliderGroup("hardness", "Härte", 0, 100, 5, "%"),
         toggleGroup("tilt", "Neigung", {"Schraffur"}, {"tilt"}),
         group("texture", "Textur", Kind::Choice,
               choices({"Fein", "Grob", "Kohle"})),
-        sliderGroup("smoothing", "Glaettung", 0, 100, 5, "%")};
+        sliderGroup("smoothing", "Glättung", 0, 100, 5, "%")};
     m.groups += holdShapeGroups();
     break;
   case ToolMode::Highlighter:
     m.title = QStringLiteral("Marker");
     m.groups = {
         group("color", "Farbe", Kind::Color, markerPalette()),
-        group("size", "Staerke", Kind::Size, sizes({8, 14, 20, 28, 36})),
+        group("size", "Stärke", Kind::Size, sizes({8, 14, 20, 28, 36})),
         group("tip", "Spitze", Kind::Choice, choices({"Rund", "Keil"})),
         toggleGroup("behaviour", "Verhalten", {"Gerade", "Hinter Text"},
                     {"smartLine", "drawBehind"}),
@@ -178,7 +178,7 @@ Model modelFor(ToolMode mode) {
   case ToolMode::Eraser:
     m.title = QStringLiteral("Radierer");
     m.groups = {
-        group("size", "Groesse", Kind::Size, sizes({5, 10, 20, 30, 45})),
+        group("size", "Größe", Kind::Size, sizes({5, 10, 20, 30, 45})),
         group("eraserMode", "Modus", Kind::Choice, choices({"Pixel", "Objekt"})),
         group("eraserTarget", "Radiert", Kind::Choice,
               choices({"Alles", "Nur Marker"}))};
@@ -195,7 +195,7 @@ Model modelFor(ToolMode mode) {
     m.title = QStringLiteral("Text");
     m.groups = {
         group("color", "Farbe", Kind::Color, inkPalette()),
-        group("size", "Groesse", Kind::Size, sizes({12, 16, 20, 26, 32, 40})),
+        group("size", "Größe", Kind::Size, sizes({12, 16, 20, 26, 32, 40})),
         group("font", "Schrift", Kind::Choice,
               choices({"Standard", "Serifen", "Mono", "Hand"})),
         group("align", "Ausricht.", Kind::Choice,
@@ -231,7 +231,7 @@ Model modelFor(ToolMode mode) {
     m.groups = {
         group("fill", "Fuellung", Kind::Color,
               {Opt{QStringLiteral("Keine"), QString(), QColor(), 0},
-               Opt{QStringLiteral("Weiss"), QString(), QColor(0xFF, 0xFF, 0xFF), 1},
+               Opt{QStringLiteral("Weiß"), QString(), QColor(0xFF, 0xFF, 0xFF), 1},
                Opt{QStringLiteral("Grau"), QString(), QColor(0x94, 0xA3, 0xB8), 2},
                Opt{QStringLiteral("Blau"), QString(), QColor(0x93, 0xC5, 0xFD), 3},
                Opt{QStringLiteral("Gelb"), QString(), QColor(0xFD, 0xE0, 0x47), 4}}),
@@ -254,6 +254,24 @@ Model quickModelFor(ToolMode mode) {
   for (const Group &g : full.groups)
     if ((g.kind == Kind::Color || g.kind == Kind::Size) && !g.overlayOnly)
       m.groups.append(g);
+  m.empty = m.groups.isEmpty();
+  return m;
+}
+
+Model panelModelFor(ToolMode mode) {
+  Model full = modelFor(mode);
+  Model m;
+  m.title = full.title;
+  for (const Group &g : full.groups) {
+    if (g.overlayOnly)
+      continue;
+    if (g.key == QLatin1String("holdShapes") ||
+        g.key == QLatin1String("holdSens") ||
+        g.key == QLatin1String("holdDelay"))
+      continue;
+    if (g.kind == Kind::Color || g.kind == Kind::Size || g.kind == Kind::Choice)
+      m.groups.append(g);
+  }
   m.empty = m.groups.isEmpty();
   return m;
 }

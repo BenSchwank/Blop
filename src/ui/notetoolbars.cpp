@@ -31,8 +31,10 @@
 #include <QGraphicsView>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QTabletEvent>
 #include <QPainterPath>
 #include <QPushButton>
 #include <QRadioButton>
@@ -454,6 +456,13 @@ bool NoteToolbarBase::tileActive(const NoteToolTile &t) const {
            t.shapeKind;
   }
   return true;
+}
+
+const NoteToolTile *NoteToolbarBase::tileAtPos(const QPointF &pos) const {
+  const int i = tileAt(pos);
+  if (i < 0 || i >= m_tiles.size())
+    return nullptr;
+  return &m_tiles[i];
 }
 
 int NoteToolbarBase::tileAt(const QPointF &pos) const {
@@ -1304,8 +1313,9 @@ void NoteFloatToolbar::showShapesPopover(const QPoint &globalAnchor) {
 
 void NoteFloatToolbar::showMeasurePopover(const QPoint &globalAnchor) {
   QWidget *host = parentWidget() ? parentWidget() : window();
-  auto *pop = new QFrame(host, Qt::Popup | Qt::FramelessWindowHint |
+  auto *pop = new QFrame(host, Qt::Tool | Qt::FramelessWindowHint |
                                    Qt::NoDropShadowWindowHint);
+  pop->setAttribute(Qt::WA_ShowWithoutActivating, true);
   pop->setAttribute(Qt::WA_DeleteOnClose);
   NoteChrome::prepareStudioPopup(pop, QStringLiteral("StudioMeasurePopover"));
   auto *lay = new QVBoxLayout(pop);
@@ -2310,6 +2320,7 @@ NoteToolbarHost::NoteToolbarHost(QWidget *surface)
   connect(m_toolMenu, &NoteToolMenuPopup::settingsOverlayRequested, this,
           &NoteToolbarHost::toolSettingsOverlayRequested);
   m_chip->hide();
+  qApp->installEventFilter(this);
 }
 
 QWidget *NoteToolbarHost::settingsPopup() const { return m_settingsPopup; }
@@ -2410,6 +2421,207 @@ QPoint NoteToolbarHost::studioAnchorGlobal() const {
 
 bool NoteToolbarHost::studioOpensBelow() const {
   return m_float && m_float->isVisible();
+}
+
+void NoteToolbarHost::dismissOpenMenus() {
+  closeNotePopups(false, false);
+}
+
+bool NoteToolbarHost::popupContains(QWidget *popup, const QPoint &global) const {
+  if (!popup || !popup->isVisible())
+    return false;
+  return QRect(popup->mapToGlobal(QPoint(0, 0)), popup->size()).contains(global);
+}
+
+bool NoteToolbarHost::toolbarKeepsSettings(const QPoint &global) const {
+  NoteToolbarBase *tb = activeToolbar();
+  if (!tb || !tb->isVisible())
+    return false;
+  if (!QRect(tb->mapToGlobal(QPoint(0, 0)), tb->size()).contains(global))
+    return false;
+  const NoteToolTile *t = tb->tileAtPos(tb->mapFromGlobal(global));
+  if (!t)
+    return false;
+  if (t->action == NoteToolTile::Width || t->action == NoteToolTile::Color ||
+      t->action == NoteToolTile::Options)
+    return true;
+  return t->action == NoteToolTile::Tool && tb->tileActive(*t);
+}
+
+bool NoteToolbarHost::toolbarKeepsMenu(const QPoint &global) const {
+  NoteToolbarBase *tb = activeToolbar();
+  if (!tb || !tb->isVisible())
+    return false;
+  if (!QRect(tb->mapToGlobal(QPoint(0, 0)), tb->size()).contains(global))
+    return false;
+  const NoteToolTile *t = tb->tileAtPos(tb->mapFromGlobal(global));
+  return t && t->action == NoteToolTile::More;
+}
+
+void NoteToolbarHost::closeNotePopups(bool keepSettings, bool keepMenu) {
+  if (!keepSettings && m_settingsPopup && m_settingsPopup->open())
+    m_settingsPopup->closePopup();
+  if (!keepMenu && m_toolMenu && m_toolMenu->open())
+    m_toolMenu->closePopup();
+  if (!m_surface)
+    return;
+  const auto kids = m_surface->findChildren<QWidget *>();
+  for (QWidget *w : kids) {
+    if (!w || !w->isVisible())
+      continue;
+    const QLatin1String cn(w->metaObject()->className());
+    if (cn == QLatin1String("PenStudioPopover") ||
+        cn == QLatin1String("ShapesCatalogPopover"))
+      w->hide();
+  }
+  for (QWidget *w : QApplication::topLevelWidgets()) {
+    if (w && w->isVisible() &&
+        w->objectName() == QLatin1String("StudioMeasurePopover"))
+      w->close();
+  }
+}
+
+void NoteToolbarHost::replayPress(const QPoint &global, Qt::MouseButton button,
+                                  Qt::KeyboardModifiers mods) {
+  QWidget *under = QApplication::widgetAt(global);
+  if (!under)
+    return;
+  const QPointF local = under->mapFromGlobal(global);
+  QMouseEvent press(QEvent::MouseButtonPress, local, QPointF(global), button,
+                    button, mods);
+  m_dismissing = true;
+  QApplication::sendEvent(under, &press);
+  m_dismissing = false;
+}
+
+bool NoteToolbarHost::handleOutsidePress(QObject *receiver, const QPoint &global,
+                                         Qt::MouseButton button,
+                                         Qt::KeyboardModifiers mods) {
+  const bool settingsOpen = m_settingsPopup && m_settingsPopup->open() &&
+                            m_settingsPopup->isVisible();
+  const bool menuOpen =
+      m_toolMenu && m_toolMenu->open() && m_toolMenu->isVisible();
+  bool studioOpen = false;
+  QWidget *studio = nullptr;
+  if (m_surface) {
+    const auto kids = m_surface->findChildren<QWidget *>();
+    for (QWidget *w : kids) {
+      if (!w || !w->isVisible())
+        continue;
+      const QLatin1String cn(w->metaObject()->className());
+      if (cn == QLatin1String("PenStudioPopover") ||
+          cn == QLatin1String("ShapesCatalogPopover")) {
+        studioOpen = true;
+        studio = w;
+        break;
+      }
+    }
+  }
+  QWidget *measure = nullptr;
+  for (QWidget *w : QApplication::topLevelWidgets()) {
+    if (w && w->isVisible() &&
+        w->objectName() == QLatin1String("StudioMeasurePopover")) {
+      measure = w;
+      break;
+    }
+  }
+  if (!settingsOpen && !menuOpen && !studioOpen && !measure)
+    return false;
+
+  if (settingsOpen && popupContains(m_settingsPopup, global))
+    return false;
+  if (menuOpen && popupContains(m_toolMenu, global))
+    return false;
+  if (studio && popupContains(studio, global))
+    return false;
+  if (measure && popupContains(measure, global))
+    return false;
+
+  auto redirectedFrom = [&](QWidget *popup) {
+    if (!popup || !receiver)
+      return false;
+    auto *w = qobject_cast<QWidget *>(receiver);
+    return w && (w == popup || popup->isAncestorOf(w)) &&
+           !popupContains(popup, global);
+  };
+  const bool redirected =
+      redirectedFrom(m_settingsPopup) || redirectedFrom(m_toolMenu) ||
+      redirectedFrom(studio) || redirectedFrom(measure);
+
+  const bool keepSettings = settingsOpen && toolbarKeepsSettings(global);
+  const bool keepMenu = menuOpen && toolbarKeepsMenu(global);
+  if ((keepSettings || keepMenu) && !redirected)
+    return false;
+
+  closeNotePopups(keepSettings && !redirected, keepMenu && !redirected);
+
+  if (redirected) {
+    const bool toggleOnly =
+        (keepSettings || keepMenu) && !studioOpen && !measure;
+    if (!toggleOnly)
+      replayPress(global, button, mods);
+    else
+      m_eatNextRelease = true;
+    return true;
+  }
+  return false;
+}
+
+bool NoteToolbarHost::eventFilter(QObject *watched, QEvent *event) {
+  if (m_dismissing)
+    return QObject::eventFilter(watched, event);
+
+  if (event->type() == QEvent::MouseButtonRelease && m_eatNextRelease) {
+    m_eatNextRelease = false;
+    return true;
+  }
+
+  if (event->type() == QEvent::KeyPress) {
+    auto *ke = static_cast<QKeyEvent *>(event);
+    if (ke->key() == Qt::Key_Escape) {
+      const bool any =
+          (m_settingsPopup && m_settingsPopup->open()) ||
+          (m_toolMenu && m_toolMenu->open());
+      bool studio = false;
+      if (m_surface) {
+        for (QWidget *w : m_surface->findChildren<QWidget *>()) {
+          if (!w->isVisible())
+            continue;
+          const QLatin1String cn(w->metaObject()->className());
+          if (cn == QLatin1String("PenStudioPopover") ||
+              cn == QLatin1String("ShapesCatalogPopover"))
+            studio = true;
+        }
+      }
+      if (any || studio) {
+        dismissOpenMenus();
+        return true;
+      }
+    }
+  }
+
+  if (event->type() == QEvent::MouseButtonPress ||
+      event->type() == QEvent::TabletPress) {
+    m_eatNextRelease = false;
+    QPoint global;
+    Qt::MouseButton button = Qt::LeftButton;
+    Qt::KeyboardModifiers mods = Qt::NoModifier;
+    if (event->type() == QEvent::MouseButtonPress) {
+      auto *me = static_cast<QMouseEvent *>(event);
+      if (me->button() != Qt::LeftButton && me->button() != Qt::RightButton)
+        return QObject::eventFilter(watched, event);
+      global = me->globalPosition().toPoint();
+      button = me->button();
+      mods = me->modifiers();
+    } else {
+      auto *te = static_cast<QTabletEvent *>(event);
+      global = te->globalPosition().toPoint();
+      mods = te->modifiers();
+    }
+    if (handleOutsidePress(watched, global, button, mods))
+      return true;
+  }
+  return QObject::eventFilter(watched, event);
 }
 
 void NoteToolbarHost::showToolMenu(const QPoint &globalPos) {

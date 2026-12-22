@@ -164,7 +164,8 @@ QLabel *sectionLabel(const QString &text, QWidget *parent) {
 
 PenStudioPopover::PenStudioPopover(QWidget *parent) : QWidget(parent) {
   setObjectName(QStringLiteral("PenStudioPopover"));
-  setWindowFlags(Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+  setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+  setAttribute(Qt::WA_ShowWithoutActivating, true);
   setAttribute(Qt::WA_TranslucentBackground, true);
   setFixedWidth(300);
 

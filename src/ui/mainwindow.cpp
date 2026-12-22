@@ -4844,8 +4844,19 @@ void MainWindow::setupTitleBar() {
               switchToWorkspaceChrome();
             else if (qobject_cast<StrukturNoteEditor *>(w)) {
               switchToStrukturChrome();
-              if (auto *se = qobject_cast<StrukturNoteEditor *>(w))
+              if (auto *se = qobject_cast<StrukturNoteEditor *>(w)) {
                 se->refreshAllEmbeds();
+                // Tab click keeps focus on the bar; reclaim it after the
+                // chrome switch so typing starts without an extra click.
+                QTimer::singleShot(0, se, [se]() { se->focusForEditing(); });
+                QTimer::singleShot(80, se, [se]() {
+                  if (!se->isVisible())
+                    return;
+                  QWidget *f = QApplication::focusWidget();
+                  if (!f || (f != se && !se->isAncestorOf(f)))
+                    se->focusForEditing();
+                });
+              }
             } else
               switchToEditorChrome();
           });
@@ -8889,6 +8900,25 @@ void MainWindow::setupUi() {
     auto *escSc = new QShortcut(QKeySequence(Qt::Key_Escape), this);
     escSc->setContext(Qt::WindowShortcut);
     connect(escSc, &QShortcut::activated, this, [this]() {
+      if (m_noteToolbars)
+        m_noteToolbars->dismissOpenMenus();
+      for (QWidget *b :
+           findChildren<QWidget *>(QStringLiteral("BlopInWindowMenuBackdrop"))) {
+        if (b->isVisible())
+          b->close();
+      }
+      if (m_penStudio && m_penStudio->isVisible())
+        m_penStudio->hide();
+      // The embed title field is a QLineEdit. Escape must close that card
+      // before the line-edit early return, otherwise the dialog stays open.
+      const auto modals = findChildren<BlopModal *>();
+      for (int i = modals.size() - 1; i >= 0; --i) {
+        BlopModal *modal = modals.at(i);
+        if (modal && modal->isVisible()) {
+          modal->dismiss();
+          return;
+        }
+      }
       if (m_pageSettingsModal) {
         setPageSettingsOverlayVisible(false);
         return;
@@ -8901,6 +8931,42 @@ void MainWindow::setupUi() {
           m_rightStack && m_rightStack->currentWidget() == m_overviewContainer)
         m_libraryDetail->setCollapsed(true);
     });
+    auto undoFromShortcut = [this](bool redo) {
+      QWidget *fw = QApplication::focusWidget();
+      if (auto *plain = qobject_cast<QPlainTextEdit *>(fw)) {
+        if (redo)
+          plain->redo();
+        else
+          plain->undo();
+        return;
+      }
+      if (auto *edit = qobject_cast<QTextEdit *>(fw)) {
+        if (redo)
+          edit->redo();
+        else
+          edit->undo();
+        return;
+      }
+      if (auto *line = qobject_cast<QLineEdit *>(fw)) {
+        if (redo)
+          line->redo();
+        else
+          line->undo();
+        return;
+      }
+      if (redo)
+        onRedo();
+      else
+        onUndo();
+    };
+    auto *undoSc = new QShortcut(QKeySequence::Undo, this);
+    undoSc->setContext(Qt::WindowShortcut);
+    connect(undoSc, &QShortcut::activated, this,
+            [undoFromShortcut]() { undoFromShortcut(false); });
+    auto *redoSc = new QShortcut(QKeySequence::Redo, this);
+    redoSc->setContext(Qt::WindowShortcut);
+    connect(redoSc, &QShortcut::activated, this,
+            [undoFromShortcut]() { undoFromShortcut(true); });
 #endif
     // Ctrl+Z in trash restores selection (common expectation vs undo stack).
     auto *restoreSc =
@@ -18886,9 +18952,14 @@ void MainWindow::openNotePath(const QString &absolutePath) {
       m_editorTabs->setCurrentIndex(i);
       if (m_documentTabBar)
         m_documentTabBar->setCurrentIndex(i);
-      if (auto *se = qobject_cast<StrukturNoteEditor *>(w))
+      // Re-open must restore note chrome. switchToApp(true) opens the library
+      // sidebar whenever the editor stack is not current yet, so chrome has to
+      // be applied after the stack switch — otherwise Zurück and the tool bar
+      // stay hidden behind the explorer.
+      if (auto *se = qobject_cast<StrukturNoteEditor *>(w)) {
         se->refreshAllEmbeds();
-      else if (auto *ne = qobject_cast<NoteEditor *>(w)) {
+        switchToStrukturChrome();
+      } else if (auto *ne = qobject_cast<NoteEditor *>(w)) {
         if (ne->view() && m_pendingOpenPageIndex >= 0) {
           const int page = m_pendingOpenPageIndex;
           m_pendingOpenPageIndex = -1;
@@ -18898,12 +18969,13 @@ void MainWindow::openNotePath(const QString &absolutePath) {
           });
         }
         switchToEditorChrome();
-      }
-      switchToApp(true);
-      if (m_rightStack) {
-        const int editorIdx = m_rightStack->indexOf(m_editorContainer);
-        if (editorIdx >= 0)
-          m_rightStack->setCurrentIndex(editorIdx);
+      } else {
+        switchToApp(true);
+        if (m_rightStack) {
+          const int editorIdx = m_rightStack->indexOf(m_editorContainer);
+          if (editorIdx >= 0)
+            m_rightStack->setCurrentIndex(editorIdx);
+        }
       }
       return;
     }
@@ -24105,6 +24177,31 @@ void MainWindow::keyPressEvent(QKeyEvent *event) {
       return;
     }
     // Seite & Notiz: Escape schließt zuverlässig, auch wenn Fokus im Editor liegt.
+    if (m_noteToolbars)
+      m_noteToolbars->dismissOpenMenus();
+    bool closedInsertMenu = false;
+    for (QWidget *b :
+         findChildren<QWidget *>(QStringLiteral("BlopInWindowMenuBackdrop"))) {
+      if (b->isVisible()) {
+        b->close();
+        closedInsertMenu = true;
+      }
+    }
+    if (m_penStudio && m_penStudio->isVisible())
+      m_penStudio->hide();
+    if (closedInsertMenu) {
+      event->accept();
+      return;
+    }
+    const auto modals = findChildren<BlopModal *>();
+    for (int i = modals.size() - 1; i >= 0; --i) {
+      BlopModal *modal = modals.at(i);
+      if (modal && modal->isVisible()) {
+        modal->dismiss();
+        event->accept();
+        return;
+      }
+    }
     if (m_pageSettingsModal) {
       setPageSettingsOverlayVisible(false);
       event->accept();

@@ -5634,12 +5634,18 @@ void MultiPageNoteView::mousePressEvent(QMouseEvent *e) {
     ptr.buttons = e->buttons();
     ptr.modifiers = e->modifiers();
     ptr.device = ToolEngine::Device::Mouse;
+    if (tool->mode() == ToolMode::Eraser && note_) {
+      syncStrokesToNote();
+      m_eraserUndoBefore = note_->pages;
+      m_eraserUndoPending = true;
+    }
     if (ToolEngine::begin(&scene_, ptr)) {
       if (tool->mode() == ToolMode::StickyNote)
         syncStickyNotesToNote();
       e->accept();
       return;
     }
+    m_eraserUndoPending = false;
   }
 
   QGraphicsView::mousePressEvent(e);
@@ -5892,6 +5898,12 @@ void MultiPageNoteView::mouseReleaseEvent(QMouseEvent *e) {
       commitPendingStrokeItemsToNote(tool);
       syncGraphItemsToNote();
       syncStickyNotesToNote();
+      if (m_eraserUndoPending && note_) {
+        syncStrokesToNote();
+        pushPageSnapshotCommand(m_eraserUndoBefore, tr("Radieren"));
+        m_eraserUndoPending = false;
+        m_eraserUndoBefore.clear();
+      }
       if (newGraph)
         activatePlacedGraph(newGraph);
       tool->clearLastCompletedItem();
@@ -6077,6 +6089,11 @@ void MultiPageNoteView::tabletEvent(QTabletEvent *e) {
 
   // Lasso inklusive: LassoTool::handleTabletEvent spiegelt die Maus-Marquee.
   if (tool && note_) {
+    if (e->type() == QEvent::TabletPress && tool->mode() == ToolMode::Eraser) {
+      syncStrokesToNote();
+      m_eraserUndoBefore = note_->pages;
+      m_eraserUndoPending = true;
+    }
     if (ToolEngine::tablet(&scene_, e, scenePos)) {
       e->accept();
       if (e->type() == QEvent::TabletRelease) {
@@ -6085,12 +6102,20 @@ void MultiPageNoteView::tabletEvent(QTabletEvent *e) {
         commitPendingStrokeItemsToNote(tool);
         syncGraphItemsToNote();
         syncStickyNotesToNote();
+        if (m_eraserUndoPending) {
+          syncStrokesToNote();
+          pushPageSnapshotCommand(m_eraserUndoBefore, tr("Radieren"));
+          m_eraserUndoPending = false;
+          m_eraserUndoBefore.clear();
+        }
         if (newGraph)
           activatePlacedGraph(newGraph);
         tool->clearLastCompletedItem();
       }
       return;
     }
+    if (e->type() == QEvent::TabletPress)
+      m_eraserUndoPending = false;
   }
 
   // No legacy tablet ink fallback: Hand/Image/Text/Sticky/Ruler return false

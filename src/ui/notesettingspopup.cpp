@@ -20,9 +20,10 @@ constexpr qreal kShadowPad = 10;
 }
 
 NoteSettingsPopup::NoteSettingsPopup(QWidget *parent)
-    : QWidget(parent, Qt::Popup | Qt::FramelessWindowHint |
+    : QWidget(parent, Qt::Tool | Qt::FramelessWindowHint |
                           Qt::NoDropShadowWindowHint) {
   setAttribute(Qt::WA_TranslucentBackground, true);
+  setAttribute(Qt::WA_ShowWithoutActivating, true);
   setMouseTracking(true);
   setCursor(Qt::PointingHandCursor);
   m_anim = new QVariantAnimation(this);
@@ -45,12 +46,12 @@ NoteSettingsPopup::NoteSettingsPopup(QWidget *parent)
             if (mode == m_mode)
               return;
             // Dem Werkzeugwechsel folgen; leere Modelle schliessen das Panel.
-            if (NoteToolSettings::modelFor(mode).empty) {
+            if (NoteToolSettings::panelModelFor(mode).empty) {
               closePopup();
               return;
             }
             m_mode = mode;
-            m_model = NoteToolSettings::modelFor(mode);
+            m_model = NoteToolSettings::panelModelFor(mode);
             rebuild();
             update();
           });
@@ -58,7 +59,7 @@ NoteSettingsPopup::NoteSettingsPopup(QWidget *parent)
 
 void NoteSettingsPopup::openFor(ToolMode mode, const QPoint &globalAnchor) {
   m_mode = mode;
-  m_model = NoteToolSettings::modelFor(mode);
+  m_model = NoteToolSettings::panelModelFor(mode);
   m_scrollY = 0.0;
   // Hoehenkappe vom Zielbildschirm: groessere Modelle scrollen statt ueber
   // den Fensterrand zu laufen.
@@ -115,8 +116,8 @@ void NoteSettingsPopup::closePopup() {
 }
 
 void NoteSettingsPopup::hideEvent(QHideEvent *event) {
-  // Qt::Popup schliesst bei Klick daneben von aussen — m_open muss dem
-  // folgen, sonst kippt der Toggle im Host (ein Klick "zu" statt "auf").
+  // Hide kann auch vom Host-Filter kommen; m_open muss dem folgen,
+  // sonst kippt der Toggle (ein Klick "zu" statt "auf").
   m_open = false;
   QWidget::hideEvent(event);
 }
@@ -124,15 +125,16 @@ void NoteSettingsPopup::hideEvent(QHideEvent *event) {
 qreal NoteSettingsPopup::chipWidth(const Group &g, const Opt &o,
                                    const QFontMetrics &fmChip,
                                    qreal s) const {
+  const qreal hit = BlopStyle::touchTargetMinDp() * s;
   switch (g.kind) {
   case Kind::Color:
-    return 30 * s;
+    return hit;
   case Kind::Size:
-    return 34 * s;
+    return hit;
   case Kind::Choice:
-    return fmChip.horizontalAdvance(o.label) + 18 * s;
+    return qMax(hit, fmChip.horizontalAdvance(o.label) + 24 * s);
   case Kind::Toggle:
-    return fmChip.horizontalAdvance(o.label) + 48 * s;
+    return qMax(hit, fmChip.horizontalAdvance(o.label) + 48 * s);
   case Kind::Slider:
     return 0;
   }
@@ -142,33 +144,87 @@ qreal NoteSettingsPopup::chipWidth(const Group &g, const Opt &o,
 void NoteSettingsPopup::rebuild() {
   m_chips.clear();
   const qreal s = UiScale::dp(1);
-  const qreal pad = 10 * s;
-  const qreal rowH = 34 * s;
-  const qreal labelW = 68 * s;
-  const qreal chipH = 26 * s;
+  const qreal hit = BlopStyle::touchTargetMinDp() * s;
+  const qreal pad = 16 * s;
+  const qreal rowH = hit;
+  const qreal chipH = hit;
   const qreal chipGap = 6 * s;
-  const qreal headerH = 30 * s;
-  const qreal contentW = 236 * s;  // Chips umbrechen ab hier.
+  const qreal headerH = hit;
+  const qreal labelH = 20 * s;
 
   QFont chipF(font());
-  chipF.setPixelSize(int(11.5 * s));
+  chipF.setPixelSize(int(12 * s));
   chipF.setWeight(QFont::Medium);
   QFontMetrics fmChip(chipF);
 
-  const qreal w = pad * 2 + labelW + contentW;
-  qreal y = kShadowPad * s + pad + headerH;
-  const qreal rowLeft = kShadowPad * s + pad + labelW;
-  const qreal rowRight = kShadowPad * s + w - pad;
+  // Breite folgt dem Inhalt. Farbe und Staerke stehen zu fuenft in einer
+  // Reihe. Stil-Chips mit mehr als zwei Eintraegen liegen in zwei Spalten,
+  // damit kein einzelner Chip allein in der letzten Reihe steht.
+  const int maxCols = 5;
+  const qreal maxContent = hit * maxCols + chipGap * (maxCols - 1);
+  qreal contentW = hit * 3;
+  auto choiceUsesGrid = [](const Group &g) {
+    return g.kind == Kind::Choice && g.opts.size() > 2;
+  };
+  for (const Group &g : m_model.groups) {
+    if (g.kind == Kind::Slider) {
+      contentW = qMax(contentW, maxContent);
+      continue;
+    }
+    if (g.kind == Kind::Color || g.kind == Kind::Size) {
+      contentW = qMax(contentW, maxContent);
+      continue;
+    }
+    if (choiceUsesGrid(g)) {
+      qreal col = hit;
+      for (const Opt &o : g.opts)
+        col = qMax(col, chipWidth(g, o, fmChip, s));
+      contentW = qMax(contentW, col * 2 + chipGap);
+      continue;
+    }
+    qreal row = 0;
+    for (const Opt &o : g.opts)
+      row += chipWidth(g, o, fmChip, s) + chipGap;
+    if (!g.opts.isEmpty())
+      row -= chipGap;
+    contentW = qMax(contentW, row);
+  }
+  QFont titleF(font());
+  titleF.setPixelSize(int(14 * s));
+  titleF.setWeight(QFont::DemiBold);
+  contentW = qMax(contentW, qreal(QFontMetrics(titleF).horizontalAdvance(m_model.title) + hit + 8 * s));
+
+  const qreal w = pad * 2 + contentW;
+  qreal y = kShadowPad * s + pad + headerH + 2 * s;
+  const qreal rowLeft = kShadowPad * s + pad;
+  const qreal rowRight = rowLeft + contentW;
 
   for (int gi = 0; gi < m_model.groups.size(); ++gi) {
     const Group &g = m_model.groups[gi];
+    y += labelH;
     if (g.kind == Kind::Slider) {
       Chip c;
-      c.rect = QRectF(rowLeft, y + 2 * s, rowRight - rowLeft, 30 * s);
+      c.rect = QRectF(rowLeft, y, rowRight - rowLeft, hit);
       c.group = gi;
       c.opt = 0;
       m_chips.append(c);
-      y += 36 * s;
+      y += hit + 8 * s;
+      continue;
+    }
+    if (choiceUsesGrid(g)) {
+      const qreal colW = (contentW - chipGap) / 2.0;
+      for (int oi = 0; oi < g.opts.size(); ++oi) {
+        const int col = oi % 2;
+        const int row = oi / 2;
+        Chip c;
+        c.rect = QRectF(rowLeft + col * (colW + chipGap),
+                        y + row * (rowH + 4 * s), colW, chipH);
+        c.group = gi;
+        c.opt = oi;
+        m_chips.append(c);
+      }
+      const int rows = (g.opts.size() + 1) / 2;
+      y += rows * rowH + (rows - 1) * 4 * s + 8 * s;
       continue;
     }
     qreal x = rowLeft;
@@ -185,23 +241,22 @@ void NoteSettingsPopup::rebuild() {
       m_chips.append(c);
       x += cw + chipGap;
     }
-    y += rowH + 6 * s;
+    y += rowH + 8 * s;
   }
   {
     Chip c;
-    c.rect = QRectF(kShadowPad * s + pad, y + 2 * s,
-                    labelW + contentW, 26 * s);
+    c.rect = QRectF(kShadowPad * s + pad, y, contentW, hit);
     c.editor = true;
     m_chips.append(c);
-    y += 30 * s;
+    y += hit;
   }
   m_contentH = y + pad; // natuerliche Hoehe (fuer Scroll-Bereich)
   const qreal h = (m_maxH > 0.0) ? qMin(m_contentH, m_maxH) : m_contentH;
   setFixedSize(int(w + 2 * kShadowPad * s), int(h + kShadowPad * s));
   // Close-X oben rechts.
   Chip x;
-  x.rect = QRectF(kShadowPad * s + w - 26 * s, kShadowPad * s + 6 * s, 20 * s,
-                  20 * s);
+  x.rect = QRectF(kShadowPad * s + w - pad - hit, kShadowPad * s + pad, hit,
+                  hit);
   x.close = true;
   m_chips.append(x);
   update();
@@ -220,8 +275,8 @@ int NoteSettingsPopup::chipAt(const QPointF &pos) const {
 
 qreal NoteSettingsPopup::maxScroll() const {
   const qreal s = UiScale::dp(1);
-  const qreal pad = 10 * s;
-  const qreal headerH = 30 * s;
+  const qreal pad = 16 * s;
+  const qreal headerH = BlopStyle::touchTargetMinDp() * s;
   const qreal viewTop = kShadowPad * s + pad + headerH;
   const qreal viewBottom = height() - kShadowPad * s - pad;
   const qreal contentH = m_contentH - viewTop;
@@ -232,8 +287,8 @@ void NoteSettingsPopup::ensureChipVisible(int index) {
   if (index < 0 || index >= m_chips.size() || m_chips[index].close)
     return;
   const qreal s = UiScale::dp(1);
-  const qreal pad = 10 * s;
-  const qreal headerH = 30 * s;
+  const qreal pad = 16 * s;
+  const qreal headerH = BlopStyle::touchTargetMinDp() * s;
   const qreal viewTop = kShadowPad * s + pad + headerH;
   const qreal viewBottom = height() - kShadowPad * s - pad;
   const QRectF &r = m_chips[index].rect;
@@ -334,14 +389,15 @@ void NoteSettingsPopup::paintEvent(QPaintEvent *) {
   const QColor accent = NoteChrome::accent();
 
   // Header.
-  const qreal pad = 10 * s;
+  const qreal pad = 16 * s;
+  const qreal headerH = BlopStyle::touchTargetMinDp() * s;
   QFont titleF(font());
-  titleF.setPixelSize(int(12.5 * s));
+  titleF.setPixelSize(int(14 * s));
   titleF.setWeight(QFont::DemiBold);
   p.setFont(titleF);
   p.setPen(ink);
-  p.drawText(QRectF(card.left() + pad, card.top() + 4 * s,
-                    card.width() - 2 * pad, 24 * s),
+  p.drawText(QRectF(card.left() + pad, card.top() + pad,
+                    card.width() - 2 * pad - headerH, headerH),
              Qt::AlignVCenter | Qt::AlignLeft, m_model.title);
 
   auto &mgr = ToolManager::instance();
@@ -349,7 +405,6 @@ void NoteSettingsPopup::paintEvent(QPaintEvent *) {
 
   // Inhaltsbereich scrollt: Labels/Trennlinien/Chips clip-translatieren,
   // Header + Close-X bleiben fix.
-  const qreal headerH = 30 * s;
   const qreal contentTop = kShadowPad * s + pad + headerH;
   const QRectF contentClip(card.left(), contentTop - 2 * s, card.width(),
                            card.bottom() - pad - contentTop + 2 * s);
@@ -358,9 +413,10 @@ void NoteSettingsPopup::paintEvent(QPaintEvent *) {
   p.translate(0, -m_scrollY);
 
   // Gruppen-Labels + Trennlinien.
-  const qreal labelW = 68 * s;
+  const qreal labelH = 20 * s;
   QFont small(font());
   small.setPixelSize(int(11 * s));
+  small.setWeight(QFont::DemiBold);
   QVector<qreal> groupTops;
   QVector<qreal> groupBottoms;
   for (int i = 0; i < m_chips.size(); ++i) {
@@ -371,23 +427,22 @@ void NoteSettingsPopup::paintEvent(QPaintEvent *) {
       groupTops.append(1e9);
     while (groupBottoms.size() <= c.group)
       groupBottoms.append(0);
-    groupTops[c.group] = qMin(groupTops[c.group], c.rect.top() - 4 * s);
+    groupTops[c.group] = qMin(groupTops[c.group], c.rect.top());
     groupBottoms[c.group] = qMax(groupBottoms[c.group], c.rect.bottom());
   }
   for (int gi = 0; gi < groupTops.size(); ++gi) {
     if (groupTops[gi] > groupBottoms[gi])
       continue;
-    const qreal midY = (groupTops[gi] + groupBottoms[gi]) / 2.0;
     p.setFont(small);
     p.setPen(NoteChrome::textSecondary());
-    p.drawText(QRectF(card.left() + pad, midY - 11 * s, labelW - 6 * s, 22 * s),
-               Qt::AlignVCenter | Qt::AlignLeft,
-               fmElide(small, m_model.groups[gi].title, labelW - 8 * s));
-    // Hairline ueber jeder Gruppe ausser der ersten.
+    p.drawText(QRectF(card.left() + pad, groupTops[gi] - labelH,
+                      card.width() - 2 * pad, labelH),
+               Qt::AlignVCenter | Qt::AlignLeft, m_model.groups[gi].title);
     if (gi > 0) {
-      p.setPen(QPen(dark ? QColor(255, 255, 255, 14) : QColor(0, 0, 0, 12), 1));
-      p.drawLine(QPointF(card.left() + pad, groupTops[gi]),
-                 QPointF(card.right() - pad, groupTops[gi]));
+      const qreal ruleY = groupTops[gi] - labelH - 4 * s;
+      p.setPen(QPen(dark ? QColor(255, 255, 255, 16) : QColor(0, 0, 0, 14), 1));
+      p.drawLine(QPointF(card.left() + pad, ruleY),
+                 QPointF(card.right() - pad, ruleY));
     }
   }
 
@@ -402,15 +457,23 @@ void NoteSettingsPopup::paintEvent(QPaintEvent *) {
     if (c.close)
       continue; // wird fix im Header gezeichnet (nach dem Clip-Restore)
     if (c.editor) {
-      if (hover) {
+      p.setPen(QPen(dark ? QColor(255, 255, 255, 16) : QColor(0, 0, 0, 14), 1));
+      p.drawLine(QPointF(c.rect.left(), c.rect.top()),
+                 QPointF(c.rect.right(), c.rect.top()));
+      if (hover || pressed) {
         p.setPen(Qt::NoPen);
-        p.setBrush(NoteChrome::accentSoft());
-        p.drawRoundedRect(c.rect, 8 * s, 8 * s);
+        p.setBrush(dark ? QColor(255, 255, 255, 14) : QColor(0, 0, 0, 10));
+        p.drawRoundedRect(c.rect.adjusted(0, 4 * s, 0, 0), 8 * s, 8 * s);
       }
       p.setFont(chipF);
-      p.setPen(accent);
-      p.drawText(c.rect, Qt::AlignCenter,
-                 QStringLiteral("Weitere Einstellungen …"));
+      p.setPen(ink);
+      p.drawText(c.rect.adjusted(2 * s, 0, -18 * s, 0),
+                 Qt::AlignVCenter | Qt::AlignLeft,
+                 QStringLiteral("Weitere Einstellungen"));
+      p.setPen(QPen(muted, 1.5 * s, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      const QPointF chev(c.rect.right() - 10 * s, c.rect.center().y());
+      p.drawLine(chev + QPointF(-3 * s, -4 * s), chev + QPointF(2 * s, 0));
+      p.drawLine(chev + QPointF(2 * s, 0), chev + QPointF(-3 * s, 4 * s));
       continue;
     }
     const Group &grp = m_model.groups[c.group];
@@ -474,7 +537,13 @@ void NoteSettingsPopup::paintEvent(QPaintEvent *) {
       p.scale(0.94, 0.94);
       p.translate(-c.rect.center());
     }
-    if (isSel) {
+    if (grp.kind == Kind::Color) {
+      if (hover || pressed) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(dark ? QColor(255, 255, 255, 16) : QColor(0, 0, 0, 10));
+        p.drawEllipse(c.rect.adjusted(4 * s, 4 * s, -4 * s, -4 * s));
+      }
+    } else if (isSel) {
       QLinearGradient sg(c.rect.topLeft(), c.rect.bottomLeft());
       sg.setColorAt(0.0, accent.lighter(112));
       sg.setColorAt(1.0, accent.darker(108));
@@ -492,7 +561,12 @@ void NoteSettingsPopup::paintEvent(QPaintEvent *) {
     }
     const QPointF ctr = c.rect.center();
     if (grp.kind == Kind::Color) {
-      const qreal r = 8 * s;
+      const qreal r = 12 * s;
+      if (isSel) {
+        p.setPen(QPen(accent, 2 * s));
+        p.setBrush(Qt::NoBrush);
+        p.drawEllipse(ctr, r + 4 * s, r + 4 * s);
+      }
       if (o.swatch.isValid()) {
         p.setPen(Qt::NoPen);
         p.setBrush(o.swatch);
@@ -511,16 +585,18 @@ void NoteSettingsPopup::paintEvent(QPaintEvent *) {
                    ctr + QPointF(r * 0.72, r * 0.72));
       }
     } else if (grp.kind == Kind::Size) {
-      const qreal dr = qMin<qreal>(1.2 + o.num * 0.30, 8.5) * s;
-      p.setPen(Qt::NoPen);
-      p.setBrush(isSel ? QColor(255, 255, 255) : ink);
-      p.drawEllipse(QPointF(ctr.x(), ctr.y() - 3 * s), dr, dr);
+      const qreal thick = qBound(1.4 * s, o.num * 0.55 * s, 7 * s);
+      const qreal half = qMin(c.rect.width() * 0.28, 11 * s);
+      p.setPen(QPen(isSel ? QColor(255, 255, 255) : ink, thick, Qt::SolidLine,
+                    Qt::RoundCap));
+      p.drawLine(QPointF(ctr.x() - half, ctr.y() - 5 * s),
+                 QPointF(ctr.x() + half, ctr.y() - 5 * s));
       QFont tiny(font());
-      tiny.setPixelSize(int(8 * s));
+      tiny.setPixelSize(int(11 * s));
       p.setFont(tiny);
-      p.setPen(isSel ? QColor(255, 255, 255, 220) : muted);
-      p.drawText(QRectF(c.rect.left(), c.rect.bottom() - 10 * s,
-                        c.rect.width(), 10 * s),
+      p.setPen(isSel ? QColor(255, 255, 255, 230) : muted);
+      p.drawText(QRectF(c.rect.left(), c.rect.bottom() - 16 * s,
+                        c.rect.width(), 14 * s),
                  Qt::AlignHCenter | Qt::AlignTop, o.label);
     } else {
       p.setFont(chipF);

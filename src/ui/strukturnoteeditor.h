@@ -28,6 +28,8 @@ public:
   QString documentPath() const { return m_path; }
   QString displayTitle() const;
   void refreshAllEmbeds();
+  /// Puts the caret in the last paragraph so typing can start immediately.
+  void focusForEditing();
 
   /// Scrolls the block into view and flashes an accent frame on it.
   void revealBlock(int blockIndex);
@@ -74,6 +76,7 @@ private:
   void removeEmptyParagraph(QWidget *row);
   void focusSiblingParagraph(QWidget *row, int direction);
   void focusFirstParagraph();
+  void focusLastParagraph();
   void promptLinkedNoteTitle(int afterBlockIndex, bool forceNewGrid = false);
   void pickExistingNote(int afterBlockIndex, bool appendPage);
   void showBlockMenu(QWidget *row, const QPoint &globalPos);

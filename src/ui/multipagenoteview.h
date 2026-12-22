@@ -242,6 +242,8 @@ private:
     bool m_transformPointerActive{false};
     /// Snapshot before a lasso move/scale so Undo restores positions.
     QVector<NotePage> m_transformUndoBefore;
+    QVector<NotePage> m_eraserUndoBefore;
+    bool m_eraserUndoPending{false};
     bool m_transformUndoPending{false};
     void onTransformInteractionStarted();
     void onTransformInteractionEnded();

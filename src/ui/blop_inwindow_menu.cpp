@@ -10,6 +10,7 @@
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
@@ -17,6 +18,7 @@
 #include <QPropertyAnimation>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QScrollArea>
 #include <QTimer>
 #include <QVariantAnimation>
 #include <QVBoxLayout>
@@ -37,6 +39,7 @@ public:
     scrim.setAlpha(qMin(scrim.alpha(), 64)); // ~25%
     m_scrim = scrim;
     setMouseTracking(true);
+    setFocusPolicy(Qt::StrongFocus);
   }
 
   void setMenuFrame(QWidget *f) { m_frame = f; }
@@ -145,6 +148,15 @@ protected:
     dismissAnimated();
   }
 
+  void keyPressEvent(QKeyEvent *event) override {
+    if (event->key() == Qt::Key_Escape) {
+      dismissAnimated();
+      event->accept();
+      return;
+    }
+    QWidget::keyPressEvent(event);
+  }
+
 private:
   QPointer<QWidget> m_frame;
   std::function<void()> m_onDismiss;
@@ -214,7 +226,13 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
     frame->setGraphicsEffect(shadow);
   }
 
-  auto *vlay = new QVBoxLayout(frame);
+  auto *frameLay = new QVBoxLayout(frame);
+  frameLay->setContentsMargins(0, 0, 0, 0);
+  frameLay->setSpacing(0);
+
+  auto *body = new QWidget(frame);
+  body->setObjectName(QStringLiteral("BlopInWindowMenuBody"));
+  auto *vlay = new QVBoxLayout(body);
   vlay->setContentsMargins(UiScale::dp(6), UiScale::dp(6), UiScale::dp(6),
                            UiScale::dp(6));
   vlay->setSpacing(UiScale::dp(2));
@@ -232,13 +250,13 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
   int totalContentHeight = vlay->contentsMargins().top() +
                            vlay->contentsMargins().bottom();
   const int separatorH = UiScale::dp(1) + UiScale::dp(12); // 1px + 6px oben/unten
-  const int itemH = UiScale::dp(34);
+  const int itemH = UiScale::dp(BlopStyle::touchTargetMinDp());
   const int glyphPx = UiScale::dp(16);
   int filledRows = 0;
 
   for (const Item &it : items) {
     if (it.separator) {
-      auto *sep = new QFrame(frame);
+      auto *sep = new QFrame(body);
       sep->setFrameShape(QFrame::HLine);
       sep->setStyleSheet(
           QStringLiteral("QFrame { background: %1; border: none;"
@@ -252,7 +270,7 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
     }
 
     if (it.header) {
-      auto *hdr = new QLabel(it.label.toUpper(), frame);
+      auto *hdr = new QLabel(it.label.toUpper(), body);
       hdr->setAttribute(Qt::WA_TransparentForMouseEvents, true);
       hdr->setStyleSheet(BlopOverlay::sectionLabelQss() +
                          QStringLiteral("QLabel { padding: %1px %2px %3px; }")
@@ -265,7 +283,7 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
       continue;
     }
 
-    auto *btn = new QPushButton(it.label, frame);
+    auto *btn = new QPushButton(it.label, body);
     // Glyph (Lucide, 16dp) vor QIcon-Field — beides funktioniert.
     QIcon ic;
     if (!it.glyph.isEmpty()) {
@@ -330,14 +348,45 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
     return;
   }
 
-  // Use the natural sizeHint -- Windows QMenu sizes itself tightly to the
-  // longest item, no artificial minimum. The window-rect cap remains so the
-  // menu can't bleed outside the parent on small screens.
-  frame->adjustSize();
-  int targetW = frame->sizeHint().width();
+  // Keep long command lists (slash menu) from covering the sheet. Items stay
+  // 40dp; anything past about eight rows scrolls inside the card.
+  body->adjustSize();
   const int margin = UiScale::dp(12);
+  const int menuCap = qMin(win->height() - 2 * margin, UiScale::dp(360));
+  int targetW = body->sizeHint().width();
   targetW = qMin(targetW, win->width() - 2 * margin);
-  int targetH = qMin(totalContentHeight, win->height() - 2 * margin);
+  int targetH = totalContentHeight;
+  if (totalContentHeight > menuCap) {
+    auto *scroll = new QScrollArea(frame);
+    scroll->setObjectName(QStringLiteral("BlopInWindowMenuScroll"));
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    scroll->setStyleSheet(QStringLiteral(
+        "QScrollArea#BlopInWindowMenuScroll { background: transparent; border: none; }"
+        "QScrollArea#BlopInWindowMenuScroll > QWidget > QWidget { background: transparent; }"
+        "QScrollBar:vertical {"
+        "  background: transparent; width: 8px; margin: 6px 2px 6px 0; border: none;"
+        "}"
+        "QScrollBar::handle:vertical {"
+        "  background: rgba(255,255,255,0.28); border-radius: 4px; min-height: 28px;"
+        "}"
+        "QScrollBar::handle:vertical:hover { background: rgba(255,255,255,0.42); }"
+        "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {"
+        "  height: 0; border: none; background: none;"
+        "}"
+        "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {"
+        "  background: transparent;"
+        "}"));
+    body->setParent(scroll);
+    scroll->setWidget(body);
+    frameLay->addWidget(scroll);
+    targetW += UiScale::dp(10);
+    targetH = menuCap;
+  } else {
+    frameLay->addWidget(body);
+  }
 
   // Anchor: open below-right of anchorGlobal, clamp to window rect.
   QPoint local = win->mapFromGlobal(anchorGlobal);
@@ -359,6 +408,7 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
   backdrop->show();
   backdrop->raise();
   frame->raise();
+  backdrop->setFocus(Qt::OtherFocusReason);
   backdrop->startEnterAnim();
 }
 
