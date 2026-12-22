@@ -3,6 +3,7 @@
 #include "blop_dialogs.h"
 #include "blop_inwindow_menu.h"
 #include "blop_theme.h"
+#include "blopmotionfx.h"
 #include "bloplocale.h"
 #include "blopstyle.h"
 #include "calendardayview.h"
@@ -23,6 +24,7 @@
 #include <QDateTime>
 #include <QEvent>
 #include <QLineEdit>
+#include <QPointer>
 #include <QTimer>
 #include <QFileInfo>
 #include <QFont>
@@ -304,6 +306,15 @@ DashWidget::DashWidget(const QString &id, QWidget *parent)
         QPoint(0, m_calViewBtn->height())));
   });
   hdrLay->addWidget(m_calViewBtn, 0, Qt::AlignVCenter);
+
+  // Skeleton-Handoff: sobald ein Google-Sync endet und die Heute-Kachel
+  // noch einen Platzhalter zeigt, neu aufbauen (Handoff laeuft in setBody).
+  connect(&CalendarService::instance(), &CalendarService::syncStateChanged,
+          this, [this](bool syncing) {
+            if (!syncing && m_id == QLatin1String("today") && m_bodyHost &&
+                m_bodyHost->findChild<BlopSkeleton *>())
+              rebuildBody();
+          });
 
   m_calPrev = makeNavBtn(QStringLiteral("‹"), QStringLiteral("CalPrev"));
   m_calNext = makeNavBtn(QStringLiteral("›"), QStringLiteral("CalNext"));
@@ -784,6 +795,17 @@ void DashWidget::layoutResizeHandle() {
 }
 
 void DashWidget::setBody(QWidget *body) {
+  // Skeleton-Handoff (Heute-Kachel): ein laufendes Skeleton kurz am
+  // m_bodyHost parken, damit der Crossfade auf den echten Inhalt laufen
+  // kann (statt es mit dem alten Body zu loeschen).
+  BlopSkeleton *oldSkel =
+      (m_id == QLatin1String("today"))
+          ? m_bodyHost->findChild<BlopSkeleton *>()
+          : nullptr;
+  if (oldSkel) {
+    oldSkel->setParent(m_bodyHost);
+    oldSkel->hide();
+  }
   // Never delete synchronously: a rebuild can be triggered from a child's
   // own event handler (e.g. FocusDial drag → service → syncFocus). Detach
   // first so findChild can't hit the stale body, then defer the delete.
@@ -800,6 +822,29 @@ void DashWidget::setBody(QWidget *body) {
     // Intro hugs content — stretch would invent empty white under the CTAs.
     const int stretch = (m_id == QLatin1String("intro")) ? 0 : 1;
     m_bodyLay->addWidget(body, stretch);
+  }
+  QWidget *newEvents =
+      body ? body->findChild<QWidget *>(QStringLiteral("DashTodayEvents"))
+           : nullptr;
+  if (oldSkel && newEvents) {
+    newEvents->hide();
+    QPointer<BlopSkeleton> safe(oldSkel);
+    QTimer::singleShot(0, this, [this, safe, newEvents]() {
+      if (!safe || !newEvents || !m_bodyHost)
+        return;
+      const QPoint pos = newEvents->mapTo(m_bodyHost, QPoint(0, 0));
+      safe->setGeometry(QRect(pos, newEvents->size()));
+      safe->show();
+      safe->raise();
+      BlopMotionFx::handoff(safe, newEvents);
+      QTimer::singleShot(BlopMotion::duration(BlopMotion::kStandard) + 60,
+                         safe, [safe]() {
+                           if (safe)
+                             safe->deleteLater();
+                         });
+    });
+  } else if (oldSkel) {
+    oldSkel->deleteLater();
   }
 }
 
@@ -1831,10 +1876,25 @@ QWidget *DashWidget::buildToday() {
                UiScale::dp(140));
 
   // --- Day timeline: all-day first, then timed rows -------------------------
+  auto *eventsHost = new QWidget(body);
+  eventsHost->setObjectName(QStringLiteral("DashTodayEvents"));
+  auto *evLay = new QVBoxLayout(eventsHost);
+  evLay->setContentsMargins(0, 0, 0, 0);
+  evLay->setSpacing(0);
+  lay->addWidget(eventsHost, 0);
+
   const auto events = CalendarService::instance().eventsForDay(today);
-  auto *daybar = new DayTimelineBar(body);
+  const bool showSkeleton =
+      CalendarService::instance().isSyncing() && events.isEmpty();
+  if (showSkeleton) {
+    auto *skel = new BlopSkeleton(eventsHost);
+    skel->setMinimumHeight(UiScale::dp(64));
+    evLay->addWidget(skel);
+  }
+  if (!showSkeleton) {
+  auto *daybar = new DayTimelineBar(eventsHost);
   daybar->setEvents(events);
-  lay->addWidget(daybar, 0);
+  evLay->addWidget(daybar, 0);
   bool nextTagged = false;
   auto tagBadge = [&](const QString &text, QWidget *parent) {
     auto *b = new QLabel(text, parent);
@@ -1845,7 +1905,7 @@ QWidget *DashWidget::buildToday() {
     return b;
   };
   for (const auto &ev : events) {
-    auto *row = new QWidget(body);
+    auto *row = new QWidget(eventsHost);
     auto *rl = new QHBoxLayout(row);
     rl->setContentsMargins(0, UiScale::dp(6), 0, UiScale::dp(6));
     rl->setSpacing(UiScale::dp(12));
@@ -1878,11 +1938,12 @@ QWidget *DashWidget::buildToday() {
       nextTagged = true;
       rl->addWidget(tagBadge(QStringLiteral("ALS NÄCHSTES"), row), 0);
     }
-    lay->addWidget(row, 0);
+    evLay->addWidget(row, 0);
   }
   if (events.isEmpty())
-    lay->addWidget(
-        makeMutedLine(QStringLiteral("Keine Termine heute."), body));
+    evLay->addWidget(
+        makeMutedLine(QStringLiteral("Keine Termine heute."), eventsHost));
+  } // !showSkeleton
 
   // --- Aufgaben --------------------------------------------------------------
   auto *sep = new QLabel(QStringLiteral("AUFGABEN"), body);

@@ -10,6 +10,7 @@
 #include "blop_inwindow_menu.h"
 #include "blop_modal.h"
 #include "blop_dialogs.h"
+#include "blopmotionfx.h"
 #include "blop_theme.h"
 #include "bloplocale.h"
 #include "blopoverlaystyle.h"
@@ -427,6 +428,10 @@ private:
 static void styleBoolToggle(QPushButton *b) {
     if (!b)
         return;
+    if (qobject_cast<BlopToggleSwitch *>(b)) {
+        b->update();
+        return;
+    }
     b->setObjectName(QStringLiteral("SettingsBoolToggle"));
     b->setCheckable(true);
     b->setCursor(Qt::PointingHandCursor);
@@ -447,9 +452,7 @@ static void styleBoolToggle(QPushButton *b) {
 }
 
 static QPushButton *makeBoolToggle(QWidget *parent) {
-    auto *b = new QPushButton(parent);
-    styleBoolToggle(b);
-    return b;
+    return new BlopToggleSwitch(parent);
 }
 
 // v3.18.5: Android-safe text prompt. Replaces QInputDialog::getText which
@@ -2289,9 +2292,22 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
       connect(btnCalConnect, &QPushButton::clicked, this, []() {
         CalendarService::instance().connectGoogle();
       });
-      connect(btnCalSync, &QPushButton::clicked, this, []() {
+      connect(btnCalSync, &QPushButton::clicked, this, [btnCalSync]() {
+        // Button -> Fortschrittspill bis syncFinished.
+        if (!CalendarService::instance().hasGoogleAccess()) {
+          BlopMotionFx::endProgress(btnCalSync, false);
+          return;
+        }
+        BlopMotionFx::beginProgress(btnCalSync);
         CalendarService::instance().refreshGoogle();
+        // Kein Zugriff / kein Start moeglich -> sofort zurueck.
+        if (!CalendarService::instance().isSyncing())
+          BlopMotionFx::endProgress(btnCalSync, false);
       });
+      connect(&CalendarService::instance(), &CalendarService::syncFinished,
+              btnCalSync, [btnCalSync](bool ok) {
+                BlopMotionFx::endProgress(btnCalSync, ok);
+              });
       connect(btnCalDisconnect, &QPushButton::clicked, this,
               [updateCalButtons, calStatusLbl, refreshCalStatusText]() {
                 CalendarService::instance().disconnectGoogle();

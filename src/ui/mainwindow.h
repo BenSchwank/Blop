@@ -343,6 +343,7 @@ private slots:
   /// einmal, speichert dark/light PNGs + index.log nach `rootDir`.
   void runOverlayGallery(const QString &rootDir);
   void runStrukturShot(const QString &rootDir);
+  void runMotionSheet(const QString &rootDir);
   /// Dev-Hook BLOP_UI_TOUR: filmt die eigene UI (H.264 mp4 via Qt
   /// Multimedia + Keyframe-PNGs + tour.log), waehrend eine
   /// automatisierte Klick-Tour durchs Redesign laeuft. _Exit(0).

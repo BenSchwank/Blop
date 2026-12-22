@@ -1,6 +1,7 @@
 #include "dashcanvas.h"
 
 #include "blop_theme.h"
+#include "blopmotionfx.h"
 #include "blopstyle.h"
 #include "dashpagescroll.h"
 #include "dashwidget.h"
@@ -961,6 +962,13 @@ void DashCanvas::beginMove(DashWidget *w, const QPoint &globalPos) {
   w->setLifted(true);
   w->raise();
   w->clearFocus();
+  // Motion FX #9: Tilt-Ghost — Pixmap der Karte folgt dem Cursor (die echte
+  // Karte bleibt liegen — siehe Ghost-only-Anchor in updateGesture).
+  if (!BlopMotion::reduceMotion()) {
+    const QPoint local = mapFromGlobal(globalPos);
+    m_tiltGhost = new BlopTiltGhost(this, w->grab(), local - w->pos());
+    m_tiltGhost->moveTo(local);
+  }
   syncGesturePreview(/*animate=*/false);
   // App-wide filter only — no mouse grab. Grabbing inside a QScrollArea makes
   // the viewport chase the cursor while/after resize.
@@ -1021,6 +1029,8 @@ void DashCanvas::updateGesture(const QPoint &globalPos) {
   if (m_gesture == Gesture::Move) {
     // Ghost-only anchor: never relocate the live card during drag — that made
     // QScrollArea chase the cursor until the next click. Neighbors push-down.
+    if (m_tiltGhost)
+      m_tiltGhost->moveTo(mapFromGlobal(globalPos));
     const QPoint delta = globalPos - m_pressGlobal;
     const QPoint topLeft = m_originTopLeft + delta;
     const int cs = DashboardLayoutStore::colSpanFor(spec->sizeClass);
@@ -1106,6 +1116,19 @@ void DashCanvas::endGesture(bool commit) {
     m_dragWidget->setLifted(false);
   }
   setScrollLocked(false);
+
+  // Tilt-Ghost: bei Commit in die Snap-Zielzelle fliegen, sonst ausblenden.
+  if (m_tiltGhost) {
+    if (commit && finished == Gesture::Move) {
+      const int rs = DashboardLayoutStore::rowSpanFor(m_previewSize);
+      const int cs = DashboardLayoutStore::colSpanFor(m_previewSize);
+      m_tiltGhost->release(
+          cellRect(m_previewRow, m_previewCol, rs, cs));
+    } else {
+      m_tiltGhost->cancel();
+    }
+    m_tiltGhost = nullptr;
+  }
 
   auto *spec = findSpec(dragId);
   if (commit && (finished == Gesture::Move || finished == Gesture::Resize) &&

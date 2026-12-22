@@ -25,6 +25,7 @@ QString settingsInk();
 QString settingsInkMuted();
 QString settingsChipBg();
 QString segmentedControlQss();
+QColor segmentCheckedFill();
 int settingsSegmentMinHeight();
 void styleSegmentTrack(QWidget *track);
 void retintSettingsControls(QWidget *root);

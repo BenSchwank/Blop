@@ -251,6 +251,7 @@
 #include "blop_diag.h"
 #include "blop_inwindow_menu.h"
 #include "blop_modal.h"
+#include "blopmotionfx.h"
 #include "blopoverlaystyle.h"
 #include "blop_theme.h"
 #include "blopripple.h"
@@ -2731,6 +2732,7 @@ MainWindow::MainWindow(QWidget *parent)
   if (qEnvironmentVariableIsSet("BLOP_UI_SNAPSHOT") ||
       qEnvironmentVariableIsSet("BLOP_UI_OVERLAYS") ||
       qEnvironmentVariableIsSet("BLOP_UI_STRUKTUR") ||
+      qEnvironmentVariableIsSet("BLOP_UI_MOTION") ||
       qEnvironmentVariableIsSet("BLOP_UI_TOUR")) {
     m_onboardingOpen = false;
   } else {
@@ -2875,6 +2877,14 @@ MainWindow::MainWindow(QWidget *parent)
     const QString dir = qEnvironmentVariable("BLOP_UI_STRUKTUR");
     QTimer::singleShot(2500, this,
                        [this, dir]() { runStrukturShot(dir); });
+  }
+
+  // Dev-Hook BLOP_UI_MOTION=<dir>: Test-Sheet aller Micro-Transitions,
+  // PNGs pro Zustand. Phase via BLOP_UI_OVERLAYS_PHASE.
+  if (qEnvironmentVariableIsSet("BLOP_UI_MOTION")) {
+    const QString dir = qEnvironmentVariable("BLOP_UI_MOTION");
+    QTimer::singleShot(2500, this,
+                       [this, dir]() { runMotionSheet(dir); });
   }
 
   // Dev-Hook BLOP_UI_TOUR=<dir>: filmt die eigene UI (Qt Multimedia,
@@ -8417,8 +8427,6 @@ void MainWindow::setupUi() {
     auto *frame = new QWidget(m_overviewContainer);
     frame->setObjectName(QStringLiteral("overviewSearchFrame"));
     frame->setFixedHeight(UiScale::dp(36));
-    frame->setMinimumWidth(UiScale::dp(180));
-    frame->setMaximumWidth(UiScale::dp(260));
     frame->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     frame->setStyleSheet(QStringLiteral(
         "QWidget#overviewSearchFrame {"
@@ -8439,6 +8447,10 @@ void MainWindow::setupUi() {
     searchIcon->setFixedSize(UiScale::dp(16), UiScale::dp(16));
     frameLay->addWidget(searchIcon, 0, Qt::AlignVCenter);
     frameLay->addWidget(m_overviewSearchBar, 1);
+    // Motion FX #8: Icon-Pill (40dp) <-> Suchfeld (260dp), Hover/Focus/
+    // Ctrl+F-faehig; expandiert bei Klick auf den Rahmen.
+    BlopMotionFx::attachSearchExpand(frame, m_overviewSearchBar,
+                                     UiScale::dp(40), UiScale::dp(260));
     topBar->addStretch(1);
     topBar->addWidget(frame, 0, Qt::AlignVCenter);
   }
@@ -16471,6 +16483,12 @@ void MainWindow::setupRightSidebar() {
       b->setChecked(true);
     variantLay->addWidget(b);
   }
+  // Gleitende Pill (Tap-Glide) unter der Varianten-Wahl — Fill = die
+  // :checked-Fuellung aus BlopOverlay::segmentQss (Editor-Kontext).
+  BlopSegmentGlide::attach(
+      variantRow,
+      []() { return BlopOverlay::accentSoft(BlopOverlay::Context::Editor); },
+      UiScale::dp(10));
   connect(bgVariant, &QButtonGroup::idClicked, this, [this](int id) {
     setNoteToolbarStyle(static_cast<NoteToolbarStyle>(id));
     if (m_noteToolbars) {
@@ -16542,6 +16560,10 @@ void MainWindow::setupRightSidebar() {
       lay->addWidget(b);
     }
     (on ? bOn : bOff)->setChecked(true);
+    // Gleitende Pill (Tap-Glide) auf der Aus/An-Zeile.
+    BlopSegmentGlide::attach(
+        row, []() { return BlopStyle::paperSegmentCheckedFill(); },
+        UiScale::dp(10));
     toolsLayout->addWidget(row);
     return {bOff, bOn};
   };
@@ -16956,6 +16978,21 @@ void MainWindow::refreshPageSettingsTheme() {
                             " padding-right: 4px; }");
     for (auto *b : variantRow->findChildren<QPushButton *>())
       b->setStyleSheet(toolSegQss);
+  }
+  // Tap-Glide auf den Segment-Zeilen des Sheets (einmalig).
+  for (const char *rowName : {"pageSettingsStyleRow", "pageSettingsPaperRow"}) {
+    if (auto *row = m_pageSettingsCard->findChild<QWidget *>(
+            QString::fromLatin1(rowName))) {
+      if (!row->property("blopGlideAttached").toBool()) {
+        row->setProperty("blopGlideAttached", true);
+        BlopSegmentGlide::attach(
+            row,
+            []() {
+              return BlopOverlay::accentSoft(BlopOverlay::Context::Editor);
+            },
+            UiScale::dp(9));
+      }
+    }
   }
 
   if (m_btnColorWhite && m_btnColorDark) {
@@ -25949,4 +25986,385 @@ void MainWindow::runStrukturShot(const QString &root) {
   QTimer::singleShot(150, qApp, []() { std::_Exit(0); });
 #endif
 }
+
+// ============================================================================
+// BLOP_UI_MOTION — dev hook: Test-Sheet mit allen Motion-FX-Komponenten,
+// PNGs pro Zustand (start/mid/end). Phase via BLOP_UI_OVERLAYS_PHASE.
+// ============================================================================
+void MainWindow::runMotionSheet(const QString &root) {
+#ifdef Q_OS_ANDROID
+  Q_UNUSED(root);
+#else
+  std::thread([] {
+    std::this_thread::sleep_for(std::chrono::seconds(90));
+    std::_Exit(0);
+  }).detach();
+
+  QDir().mkpath(root);
+  QFile lf(QDir(root).filePath(QStringLiteral("motion.log")));
+  lf.open(QIODevice::WriteOnly | QIODevice::Text);
+  QTextStream ts(&lf);
+  ts.setEncoding(QStringConverter::Utf8);
+  auto lg = [&ts](const QString &m) { ts << m << QLatin1Char('\n'); ts.flush(); };
+  auto wait = [](int ms) {
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    loop.exec();
+  };
+
+  const QString savedModeKey =
+      QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+          .value(QStringLiteral("ui/theme_mode"), QStringLiteral("dark"))
+          .toString();
+  const bool savedFollow =
+      QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
+          .value(QStringLiteral("ui/theme_follow_system"), false)
+          .toBool();
+
+  const QString phase =
+      qEnvironmentVariable("BLOP_UI_OVERLAYS_PHASE").toLower();
+  if (phase == QLatin1String("dark"))
+    BlopTheme::instance().setMode(BlopTheme::Mode::Dark);
+  else if (phase == QLatin1String("light"))
+    BlopTheme::instance().setMode(BlopTheme::Mode::Light);
+  wait(700);
+  const QString ph = phase.isEmpty() ? QStringLiteral("current") : phase;
+  auto shot = [&](const QString &name) {
+    wait(30);
+    grab().save(QDir(root).filePath(
+        QStringLiteral("motion_%1_%2.png").arg(ph, name)));
+    lg(QStringLiteral("shot %1").arg(name));
+  };
+
+  // --- Test-Sheet: In-Window-Overlay mit zentrierter Karte. ---------------
+  auto *sheet = new QWidget(this);
+  sheet->setObjectName(QStringLiteral("motionSheetBackdrop"));
+  sheet->setStyleSheet(QStringLiteral("background: rgba(0,0,0,0.30);"));
+  sheet->setGeometry(rect());
+  sheet->show();
+  sheet->raise();
+
+  auto *card = new QWidget(sheet);
+  card->setObjectName(QStringLiteral("motionSheetCard"));
+  card->setAttribute(Qt::WA_StyledBackground, true);
+  card->setStyleSheet(QStringLiteral(
+      "QWidget#motionSheetCard { background: %1; border: 1px solid %2;"
+      " border-radius: 16px; }")
+      .arg(BlopOverlay::cardColor().name(QColor::HexArgb),
+           BlopOverlay::borderColor().name(QColor::HexArgb)));
+  card->setFixedSize(UiScale::dp(640), UiScale::dp(580));
+  card->move((width() - card->width()) / 2,
+             (height() - card->height()) / 2);
+  auto *lay = new QVBoxLayout(card);
+  lay->setContentsMargins(UiScale::dp(24), UiScale::dp(20), UiScale::dp(24),
+                          UiScale::dp(20));
+  lay->setSpacing(UiScale::dp(14));
+
+  const QString labelQss = QStringLiteral(
+      "color: %1; font-size: 10px; font-weight: 700; letter-spacing: 1px;"
+      " background: transparent;")
+      .arg(BlopOverlay::textSecondary().name(QColor::HexRgb));
+  auto section = [&](const QString &t) {
+    auto *l = new QLabel(t, card);
+    l->setStyleSheet(labelQss);
+    lay->addWidget(l);
+  };
+  auto rowWidget = [&]() -> QWidget * {
+    auto *w = new QWidget(card);
+    auto *h = new QHBoxLayout(w);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(UiScale::dp(14));
+    h->addStretch(1);
+    return w;
+  };
+
+  const QString btnQss = BlopOverlay::buttonSecondaryQss();
+  const QString primQss =
+      BlopOverlay::buttonPrimaryQss(BlopOverlay::Context::Shell);
+
+  // #1 Toggle-Switch: aus / mitte (Squash) / an.
+  section(QStringLiteral("TOGGLE SWITCH"));
+  {
+    auto *row = rowWidget();
+    auto *h = row->layout();
+    auto *swOff = new BlopToggleSwitch(row);
+    auto *swMid = new BlopToggleSwitch(row);
+    swMid->setChecked(true);
+    swMid->setProgressForTest(0.5);
+    auto *swOn = new BlopToggleSwitch(row);
+    swOn->setChecked(true);
+    for (QWidget *w : {swOff, swMid, swOn})
+      h->addWidget(w);
+    lay->addWidget(row);
+  }
+
+  // #2 Hold-Button: idle / 55% gefuellt / 100%.
+  section(QStringLiteral("HOLD TO CONFIRM"));
+  {
+    auto *row = rowWidget();
+    auto *h = row->layout();
+    auto *holdIdle = new BlopHoldButton(QStringLiteral("Löschen"), row);
+    auto *holdMid = new BlopHoldButton(QStringLiteral("Löschen"), row);
+    auto *holdFull = new BlopHoldButton(QStringLiteral("Löschen"), row);
+    for (QPushButton *b : {holdIdle, holdMid, holdFull}) {
+      b->setStyleSheet(BlopOverlay::buttonDestructiveQss());
+      b->setFixedHeight(UiScale::dp(36));
+      b->setMinimumWidth(UiScale::dp(120));
+    }
+    holdMid->setProgressForTest(0.55);
+    holdFull->setProgressForTest(1.0);
+    for (QWidget *w : {holdIdle, holdMid, holdFull})
+      h->addWidget(w);
+    lay->addWidget(row);
+  }
+
+  // #1b + #3: Press-Squash + Magnetic (Demo-Buttons, echte Event-Pfade).
+  section(QStringLiteral("PRESS / MAGNETIC"));
+  auto *pressBtn = new QPushButton(QStringLiteral("Drücken"), card);
+  auto *magBtn = new QPushButton(QStringLiteral("Primär-CTA"), card);
+  {
+    auto *row = rowWidget();
+    auto *h = row->layout();
+    pressBtn->setStyleSheet(btnQss);
+    pressBtn->setFixedHeight(UiScale::dp(36));
+    pressBtn->setMinimumWidth(UiScale::dp(120));
+    magBtn->setStyleSheet(primQss);
+    magBtn->setFixedHeight(UiScale::dp(36));
+    magBtn->setMinimumWidth(UiScale::dp(140));
+    magBtn->setProperty("blopMagnetic", true);
+    h->addWidget(pressBtn);
+    h->addWidget(magBtn);
+    lay->addWidget(row);
+  }
+
+  // #4 Segment-Glide (3 Buttons, checked=links; spaeter Klick -> mid).
+  section(QStringLiteral("SEGMENT GLIDE"));
+  QPushButton *segC = nullptr;
+  {
+    auto *row = rowWidget();
+    auto *h = row->layout();
+    auto *segTrack = new QWidget(row);
+    segTrack->setObjectName(QStringLiteral("motionSegTrack"));
+    segTrack->setFixedHeight(UiScale::dp(36));
+    auto *sl = new QHBoxLayout(segTrack);
+    sl->setContentsMargins(0, 0, 0, 0);
+    sl->setSpacing(0);
+    const QString segQss =
+        BlopOverlay::segmentQss(BlopOverlay::Context::Shell);
+    auto *bg = new QButtonGroup(segTrack);
+    bg->setExclusive(true);
+    auto *segA = new QPushButton(QStringLiteral("Tag"), segTrack);
+    auto *segB = new QPushButton(QStringLiteral("Woche"), segTrack);
+    segC = new QPushButton(QStringLiteral("Monat"), segTrack);
+    int i = 0;
+    for (QPushButton *b : {segA, segB, segC}) {
+      b->setCheckable(true);
+      b->setStyleSheet(segQss);
+      b->setFixedHeight(UiScale::dp(36));
+      b->setMinimumWidth(UiScale::dp(88));
+      bg->addButton(b, i++);
+      sl->addWidget(b);
+    }
+    segA->setChecked(true);
+    BlopSegmentGlide::attach(
+        segTrack, []() { return BlopStyle::segmentCheckedFill(); },
+        UiScale::dp(8));
+    h->addWidget(segTrack);
+    lay->addWidget(row);
+  }
+
+  // #5 Skeleton (Shimmer-Phase fixiert) + #6 Progress-Button.
+  section(QStringLiteral("SKELETON / PROGRESS"));
+  auto *progressBtn = new QPushButton(QStringLiteral("Synchronisieren"), card);
+  {
+    auto *row = rowWidget();
+    auto *h = row->layout();
+    auto *skel = new BlopSkeleton(row);
+    skel->setFixedSize(UiScale::dp(220), UiScale::dp(90));
+    skel->setPhaseForTest(0.42);
+    h->addWidget(skel);
+    progressBtn->setStyleSheet(primQss);
+    progressBtn->setFixedHeight(UiScale::dp(36));
+    progressBtn->setMinimumWidth(UiScale::dp(160));
+    h->addWidget(progressBtn);
+    lay->addWidget(row);
+  }
+
+  // #8 Suchfeld collapsed + expanded (zwei Instanzen).
+  section(QStringLiteral("SEARCH EXPAND"));
+  QLineEdit *editExp = nullptr;
+  {
+    auto *row = rowWidget();
+    auto *h = row->layout();
+    auto mkSearch = [&](QLineEdit **outEdit) {
+      auto *frame = new QWidget(row);
+      frame->setFixedHeight(UiScale::dp(36));
+      auto *fl = new QHBoxLayout(frame);
+      fl->setContentsMargins(UiScale::dp(12), 0, UiScale::dp(12), 0);
+      fl->setSpacing(UiScale::dp(8));
+      auto *ic = new QLabel(frame);
+      ic->setPixmap(createModernIcon(QStringLiteral("search"),
+                                     BlopStyle::paperInkMuted())
+                        .pixmap(UiScale::dp(16), UiScale::dp(16)));
+      ic->setFixedSize(UiScale::dp(16), UiScale::dp(16));
+      fl->addWidget(ic);
+      auto *edit = new QLineEdit(frame);
+      edit->setPlaceholderText(QStringLiteral("Suchen…"));
+      edit->setStyleSheet(
+          BlopOverlay::inputQss(BlopOverlay::Context::Shell));
+      fl->addWidget(edit, 1);
+      frame->setStyleSheet(
+          QStringLiteral("background: %1; border-radius: 8px;")
+              .arg(BlopOverlay::inputBg().name(QColor::HexArgb)));
+      BlopMotionFx::attachSearchExpand(frame, edit, UiScale::dp(40),
+                                       UiScale::dp(220));
+      if (outEdit)
+        *outEdit = edit;
+      return frame;
+    };
+    h->addWidget(mkSearch(nullptr));   // collapsed
+    h->addWidget(mkSearch(&editExp));  // wird expanded
+    lay->addWidget(row);
+  }
+
+  // #9 Tilt-Ghost (fixiert) + #7 Menu-Anker.
+  section(QStringLiteral("TILT GHOST / MENU"));
+  auto *menuBtn = new QPushButton(QStringLiteral("Menü öffnen"), card);
+  {
+    auto *row = rowWidget();
+    auto *h = row->layout();
+    auto *ghostHost = new QWidget(row);
+    ghostHost->setFixedSize(UiScale::dp(200), UiScale::dp(64));
+    ghostHost->setStyleSheet(QStringLiteral(
+        "background: transparent; border: 1px dashed %1; border-radius: 8px;")
+        .arg(BlopOverlay::borderColor().name(QColor::HexArgb)));
+    auto *tile = new QLabel(QStringLiteral("Karte"), ghostHost);
+    tile->setAlignment(Qt::AlignCenter);
+    tile->setFixedSize(UiScale::dp(120), UiScale::dp(40));
+    tile->setStyleSheet(QStringLiteral(
+        "background: %1; border: 1px solid %2; border-radius: 8px; color: %3;")
+        .arg(BlopOverlay::cardColor().name(QColor::HexArgb),
+             BlopOverlay::borderColor().name(QColor::HexArgb),
+             BlopOverlay::textPrimary().name(QColor::HexRgb)));
+    tile->move(UiScale::dp(10), UiScale::dp(12));
+    tile->show();
+    h->addWidget(ghostHost);
+    auto *ghost =
+        new BlopTiltGhost(ghostHost, tile->grab(),
+                          QPoint(UiScale::dp(60), UiScale::dp(20)));
+    ghost->moveTo(QPoint(UiScale::dp(130), UiScale::dp(34)));
+    ghost->setRotationForTest(5.0);
+    ghost->show();
+    ghost->raise();
+
+    menuBtn->setStyleSheet(btnQss);
+    menuBtn->setFixedHeight(UiScale::dp(36));
+    menuBtn->setMinimumWidth(UiScale::dp(120));
+    h->addWidget(menuBtn);
+    lay->addWidget(row);
+  }
+  card->show();
+  sheet->show();
+  sheet->raise();
+  wait(400);
+  shot(QStringLiteral("01_start"));
+
+  // --- Deterministische Zwischenzustaende. --------------------------------
+  // Press-Squash mid: echter Press-Event-Pfad (Filter installiert Effekt).
+  {
+    QMouseEvent press(QEvent::MouseButtonPress,
+                      QPointF(pressBtn->rect().center()), Qt::LeftButton,
+                      Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(pressBtn, &press);
+    wait(45);
+    shot(QStringLiteral("02_press_mid"));
+    QMouseEvent rel(QEvent::MouseButtonRelease,
+                    QPointF(pressBtn->rect().center()), Qt::LeftButton,
+                    Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(pressBtn, &rel);
+    wait(80);
+    shot(QStringLiteral("03_press_springback"));
+    wait(150);
+  }
+  // Magnetic: synthetischer HoverMove -> Pull in Richtung Cursor.
+  {
+    magBtn->setAttribute(Qt::WA_Hover, true);
+    QHoverEvent hov(QEvent::HoverMove,
+                    QPointF(magBtn->width() * 0.85, magBtn->height() * 0.3),
+                    QPointF(magBtn->width() * 0.5, magBtn->height() * 0.5));
+    QCoreApplication::sendEvent(magBtn, &hov);
+    wait(60);
+    shot(QStringLiteral("04_magnetic"));
+    QHoverEvent leave(QEvent::HoverLeave, QPointF(-1, -1), QPointF());
+    QCoreApplication::sendEvent(magBtn, &leave);
+    wait(120);
+  }
+
+  // Segment-Glide: Klick auf "Monat" -> Pill mid-flight.
+  if (segC) {
+    segC->click();
+    wait(90);
+    shot(QStringLiteral("05_segment_mid"));
+    wait(260);
+    shot(QStringLiteral("06_segment_end"));
+  }
+
+  // Search expanded: edit fokussieren -> Frame faehrt auf.
+  if (editExp) {
+    editExp->setFocus(Qt::OtherFocusReason);
+    wait(120);
+    shot(QStringLiteral("07_search_mid"));
+    wait(200);
+    editExp->setText(QStringLiteral("notiz"));
+    wait(60);
+    shot(QStringLiteral("08_search_expanded"));
+  }
+
+  // Progress-Button: spin -> haekchen -> rueckmorph.
+  {
+    BlopMotionFx::beginProgress(progressBtn);
+    wait(420); // Pill geschrumpft, Spinner dreht
+    shot(QStringLiteral("09_progress_spin"));
+    BlopMotionFx::endProgress(progressBtn, true);
+    wait(350); // Haken sichtbar
+    shot(QStringLiteral("10_progress_ok"));
+    wait(700); // Rueckmorph + Restore
+    shot(QStringLiteral("11_progress_restored"));
+  }
+
+  // Origin-aware Menu: Enter-Bloom mid + settled.
+  {
+    QList<BlopInWindowMenu::Item> items;
+    BlopInWindowMenu::Item a;
+    a.label = QStringLiteral("Umbenennen");
+    a.glyph = QStringLiteral("pencil");
+    items.append(a);
+    BlopInWindowMenu::Item b;
+    b.label = QStringLiteral("Löschen");
+    b.glyph = QStringLiteral("trash-2");
+    b.destructive = true;
+    items.append(b);
+    const QPoint anchor = menuBtn->mapToGlobal(
+        QPoint(menuBtn->width() / 2, menuBtn->height()));
+    BlopInWindowMenu::show(this, anchor, items);
+    wait(70);
+    shot(QStringLiteral("12_menu_mid"));
+    wait(400);
+    shot(QStringLiteral("13_menu_open"));
+    for (QWidget *b : findChildren<QWidget *>(
+             QStringLiteral("BlopInWindowMenuBackdrop")))
+      b->close();
+    wait(300);
+    shot(QStringLiteral("14_menu_exit"));
+  }
+
+  lg(QStringLiteral("run done"));
+  QSettings s(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
+  s.setValue(QStringLiteral("ui/theme_mode"), savedModeKey);
+  s.setValue(QStringLiteral("ui/theme_follow_system"), savedFollow);
+  s.sync();
+  QTimer::singleShot(150, qApp, []() { std::_Exit(0); });
+#endif
+}
+
 

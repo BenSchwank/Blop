@@ -264,6 +264,8 @@ qt_add_executable(Blop
     src/ui/storageprefs.h
     src/ui/blop_dialogs.cpp
     src/ui/blop_dialogs.h
+    src/ui/blopmotionfx.cpp
+    src/ui/blopmotionfx.h
     src/ui/helpdialog.h
     src/ui/helpdialog.cpp
     src/ui/onboardingwizard.h

@@ -10,6 +10,7 @@
 class DashWidget;
 class QScrollArea;
 class DashSnapGhost;
+class BlopTiltGhost;
 
 /// Discrete 12-col board host. Move + size-class resize with collision reflow.
 class DashCanvas : public QWidget {
@@ -140,6 +141,8 @@ private:
   DashSizeClass m_previewSize{DashSizeClass::M};
   bool m_dragging{false};
   DashSnapGhost *m_ghost{nullptr};
+  // Motion FX #9: Tilt-Ghost der gezogenen Karte (folgt dem Cursor).
+  BlopTiltGhost *m_tiltGhost{nullptr};
   int m_frozenScrollY{0};
   Qt::ScrollBarPolicy m_savedVScrollPolicy{Qt::ScrollBarAsNeeded};
   QMetaObject::Connection m_scrollFreezeConn;

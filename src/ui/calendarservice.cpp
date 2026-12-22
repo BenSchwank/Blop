@@ -464,6 +464,7 @@ void CalendarService::refreshGoogle() {
     }
     m_googleCache.clear();
     emit eventsChanged();
+    emit syncFinished(false);
     return;
   }
 
@@ -490,6 +491,7 @@ void CalendarService::refreshGoogle() {
   req.setRawHeader("Authorization", QByteArray("Bearer ") + token.toUtf8());
   req.setTransferTimeout(20000);
   m_googleInFlight = true;
+  emit syncStateChanged(true);
   const int epoch = ++m_googleEpoch;
   QNetworkReply *reply = nam->get(req);
   connect(reply, &QNetworkReply::finished, this, [this, reply, nam, epoch]() {
@@ -497,9 +499,11 @@ void CalendarService::refreshGoogle() {
     nam->deleteLater();
     if (epoch != m_googleEpoch) {
       m_googleInFlight = false;
+      emit syncStateChanged(false);
       return;
     }
     m_googleInFlight = false;
+    emit syncStateChanged(false);
     if (reply->error() != QNetworkReply::NoError) {
       const int status =
           reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -514,6 +518,7 @@ void CalendarService::refreshGoogle() {
                                   : QStringLiteral("Google Kalender ist "
                                                    "gerade nicht "
                                                    "erreichbar"));
+      emit syncFinished(false);
       return;
     }
     const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
@@ -554,5 +559,6 @@ void CalendarService::refreshGoogle() {
     }
     m_googleCache = cache;
     emit eventsChanged();
+    emit syncFinished(true);
   });
 }

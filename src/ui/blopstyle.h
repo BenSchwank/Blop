@@ -109,6 +109,12 @@ QString noteSegmentQss();
 /// Checked = primary-light fill + accent text/border.
 QString paperSegmentQss();
 
+/// Fill der Checked-Pill aus segmentQss()/noteSegmentQss() — gleiche Farbe
+/// wie die :checked-Regel; BlopSegmentGlide malt damit die gleitende Pill.
+QColor segmentCheckedFill();
+/// Fill der Checked-Pill aus paperSegmentQss() (= paperPrimaryLight).
+QColor paperSegmentCheckedFill();
+
 /// Left-rail nav button for large Seite & Notiz modal (active = 3px left
 /// accent border + primary-light bg + accent text).
 QString paperSideNavQss();

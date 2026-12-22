@@ -4,6 +4,7 @@
 #include "blop_inwindow_menu.h"
 #include "blop_modal.h"
 #include "blop_theme.h"
+#include "blopmotionfx.h"
 #include "notechrome.h"
 #include "notemanager.h"
 #include "notepagerenderer.h"
@@ -2818,6 +2819,33 @@ void StrukturNoteEditor::beginBlockDrag(QWidget *row) {
   }
   m_dropLine->show();
   m_dropLine->raise();
+
+  // Motion FX #9: Tilt-Ghost der gezogenen Zeile; die Zeile selbst wird
+  // gedimmt (transiente Opacity) bis zum Drop.
+  QWidget *ghostHost = m_blocksLay->parentWidget();
+  if (!ghostHost)
+    ghostHost = this;
+  if (!BlopMotion::reduceMotion()) {
+    const QPoint local = ghostHost->mapFromGlobal(QCursor::pos());
+    const QPoint rowTop =
+        ghostHost->mapFromGlobal(row->mapToGlobal(QPoint(0, 0)));
+    m_blockDragGhost = new BlopTiltGhost(ghostHost, row->grab(), local - rowTop);
+    m_blockDragGhost->moveTo(local);
+  }
+  if (!row->findChild<QWidget *>(QStringLiteral("blopDragVeil"))) {
+    // Velo translúcido pintado (sin QGraphicsEffect — rasterizador MinGW).
+    auto *veil = new QWidget(row);
+    veil->setObjectName(QStringLiteral("blopDragVeil"));
+    veil->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    veil->setGeometry(row->rect());
+    QColor veilColor = NoteChrome::canvasBg();
+    veilColor.setAlpha(165); // ~35% de la fila visible = la atenuacion previa
+    veil->setStyleSheet(QStringLiteral(
+        "background: %1; border-radius: 4px;")
+        .arg(veilColor.name(QColor::HexArgb)));
+    veil->show();
+    veil->raise();
+  }
 }
 
 void StrukturNoteEditor::updateBlockDrag(const QPoint &globalPos) {
@@ -2826,6 +2854,8 @@ void StrukturNoteEditor::updateBlockDrag(const QPoint &globalPos) {
   QWidget *host = m_blocksLay->parentWidget();
   if (!host)
     return;
+  if (m_blockDragGhost)
+    m_blockDragGhost->moveTo(host->mapFromGlobal(globalPos));
   const int y = host->mapFromGlobal(globalPos).y();
   // Insertion index in dragRow-free coordinates: first block whose center is
   // below the pointer, else after the last block (before the stretch).
@@ -2876,10 +2906,34 @@ void StrukturNoteEditor::finishBlockDrag() {
   const int to = m_dropIndex;
   m_dragRow = nullptr;
   m_dropIndex = -1;
+
+  // Tilt-Ghost loslassen: in die Drop-Position fliegen, dann verloeschen.
+  if (m_blockDragGhost) {
+    QWidget *host = m_blockDragGhost->parentWidget();
+    if (to >= 0 && to != from && m_dropLine) {
+      const QPoint rowTop =
+          host->mapFromGlobal(row->mapToGlobal(QPoint(0, 0)));
+      m_blockDragGhost->release(
+          QRect(QPoint(rowTop.x(), m_dropLine->y()), row->size()));
+    } else {
+      m_blockDragGhost->cancel();
+    }
+    m_blockDragGhost = nullptr;
+  }
+
   if (from >= 0 && to >= 0 && to != from) {
     m_blocksLay->removeWidget(row);
     m_blocksLay->insertWidget(qBound(0, to, insertIndex(-1)), row);
     scheduleSave();
+  }
+  // Velo solo despues del corto vuelo del Ghost, para que la fila completa
+  // no aparezca bajo el Ghost.
+  if (QWidget *veil = row->findChild<QWidget *>(QStringLiteral("blopDragVeil"))) {
+    QPointer<QWidget> safeRow(row);
+    QTimer::singleShot(190, veil, [safeRow, veil]() {
+      if (safeRow)
+        veil->deleteLater();
+    });
   }
   renumberLists();
 }

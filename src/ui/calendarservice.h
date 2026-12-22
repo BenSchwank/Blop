@@ -45,6 +45,8 @@ public:
   bool removeEvent(const QString &id);
 
   bool hasGoogleAccess() const;
+  /// True waehrend ein Google-Sync laeuft (fuer Skeleton-Handoff).
+  bool isSyncing() const { return m_googleInFlight; }
   void refreshGoogle();
   void connectGoogle(); // triggers OAuth with calendar scopes
   void disconnectGoogle();
@@ -53,6 +55,10 @@ signals:
   void eventsChanged();
   void googleAuthRequired();
   void googleSyncFailed(const QString &error);
+  /// Flankenwechsel von m_googleInFlight.
+  void syncStateChanged(bool syncing);
+  /// Am Ende von refreshGoogle (ok=false bei Fehler/kein Zugriff).
+  void syncFinished(bool ok);
 
 private:
   explicit CalendarService(QObject *parent = nullptr);

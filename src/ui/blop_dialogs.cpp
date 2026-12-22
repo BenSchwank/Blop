@@ -1,6 +1,7 @@
 #include "blop_dialogs.h"
 
 #include "blop_modal.h"
+#include "blopmotionfx.h"
 #include "blop_theme.h"
 #include "blopoverlaystyle.h"
 #include "uiscale.h"
@@ -72,18 +73,30 @@ QHBoxLayout *buttonRow(QDialog *dlg, const QString &rejectLabel,
     QObject::connect(no, &QPushButton::clicked, dlg, &QDialog::reject);
   }
 
-  auto *yes = new QPushButton(
-      acceptLabel.isEmpty() ? QObject::tr("OK") : acceptLabel, dlg);
   static const QRegularExpression kDestructive(
-      QStringLiteral("löschen|entfernen|zurücksetzen|delete|remove"),
+      QStringLiteral("löschen|entfernen|zurücksetzen|leeren|verwerfen|"
+                     "delete|remove"),
       QRegularExpression::CaseInsensitiveOption);
-  yes->setStyleSheet(kDestructive.match(acceptLabel).hasMatch()
-                         ? BlopOverlay::buttonDestructiveQss()
-                         : BlopOverlay::buttonPrimaryQss(kCtx));
+  const bool destructive = kDestructive.match(acceptLabel).hasMatch();
+  QPushButton *yes = nullptr;
+  if (destructive) {
+    // Destruktive Aktionen: Halten-zum-Bestaetigen statt Klick.
+    auto *hold = new BlopHoldButton(
+        acceptLabel.isEmpty() ? QObject::tr("OK") : acceptLabel, dlg);
+    QObject::connect(hold, &BlopHoldButton::confirmed, dlg,
+                     &QDialog::accept);
+    yes = hold;
+  } else {
+    yes = new QPushButton(
+        acceptLabel.isEmpty() ? QObject::tr("OK") : acceptLabel, dlg);
+    yes->setProperty("blopMagnetic", true);
+    QObject::connect(yes, &QPushButton::clicked, dlg, &QDialog::accept);
+  }
+  yes->setStyleSheet(destructive ? BlopOverlay::buttonDestructiveQss()
+                                 : BlopOverlay::buttonPrimaryQss(kCtx));
   yes->setDefault(true);
   yes->setCursor(Qt::PointingHandCursor);
   row->addWidget(yes);
-  QObject::connect(yes, &QPushButton::clicked, dlg, &QDialog::accept);
   return row;
 }
 

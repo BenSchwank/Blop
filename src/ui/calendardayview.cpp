@@ -4,6 +4,7 @@
 #include "blop_dialogs.h"
 #include "blop_inwindow_menu.h"
 #include "blop_theme.h"
+#include "blopmotionfx.h"
 #include "bloplocale.h"
 #include "blopoverlaystyle.h"
 #include "blopstyle.h"
@@ -1030,30 +1031,67 @@ void CalendarDayView::rebuildAll() {
 
 void CalendarDayView::rebuildDay() {
   if (m_dayAgendaLay) {
+    // Laufender Skeleton-Platzhalter ueberlebt den Rebuild kurz, damit das
+    // erste Daten-Arrival per Crossfade uebergeben wird (Skeleton-Handoff).
+    BlopSkeleton *oldSkeleton = nullptr;
     while (QLayoutItem *it = m_dayAgendaLay->takeAt(0)) {
-      if (it->widget())
-        delete it->widget();
+      if (it->widget()) {
+        if (auto *skel = qobject_cast<BlopSkeleton *>(it->widget())) {
+          if (!oldSkeleton)
+            oldSkeleton = skel;
+          else
+            delete skel;
+        } else {
+          delete it->widget();
+        }
+      }
       delete it;
     }
+    QWidget *agendaHost = m_dayAgendaLay->parentWidget();
     const auto dayEvents = CalendarService::instance().eventsForDay(m_date);
     if (dayEvents.isEmpty()) {
-      if (m_compact || m_minimal) {
+      if (CalendarService::instance().isSyncing()) {
+        // Sync laeuft + noch keine Termine: Skeleton statt "Keine Termine".
+        auto *skel = new BlopSkeleton(agendaHost);
+        skel->setMinimumHeight(UiScale::dp(54));
+        m_dayAgendaLay->addWidget(skel);
+        if (oldSkeleton)
+          delete oldSkeleton;
+      } else if (m_compact || m_minimal) {
         auto *empty = new QLabel(QStringLiteral("Keine Termine an diesem Tag."),
-                                 m_dayAgendaLay->parentWidget());
+                                 agendaHost);
         empty->setWordWrap(true);
         empty->setStyleSheet(
             QStringLiteral("color: %1; font-size: 13px; background: transparent;")
                 .arg(muted()));
         m_dayAgendaLay->addWidget(empty);
+        if (oldSkeleton)
+          delete oldSkeleton;
+      } else if (oldSkeleton) {
+        delete oldSkeleton;
       }
     } else {
+      auto *rowsHost = new QWidget(agendaHost);
+      auto *rowsLay = new QVBoxLayout(rowsHost);
+      rowsLay->setContentsMargins(0, 0, 0, 0);
+      rowsLay->setSpacing(m_dayAgendaLay->spacing());
       const int limit = m_minimal ? 4 : 8;
       int n = 0;
       for (const CalendarEvent &e : dayEvents) {
         if (n++ >= limit)
           break;
-        m_dayAgendaLay->addWidget(
-            makeEventRow(e, m_dayAgendaLay->parentWidget()));
+        rowsLay->addWidget(makeEventRow(e, rowsHost));
+      }
+      m_dayAgendaLay->addWidget(rowsHost);
+      if (oldSkeleton) {
+        // Erste echte Daten: Skeleton per Crossfade an den Inhalt
+        // uebergeben (Platzhalter bleibt bis Fade-Ende sichtbar).
+        m_dayAgendaLay->addWidget(oldSkeleton);
+        rowsHost->hide();
+        BlopMotionFx::handoff(oldSkeleton, rowsHost);
+        QTimer::singleShot(BlopMotion::duration(BlopMotion::kStandard) + 50,
+                           oldSkeleton,
+                           [oldSkeleton]() { oldSkeleton->deleteLater(); });
       }
     }
   }

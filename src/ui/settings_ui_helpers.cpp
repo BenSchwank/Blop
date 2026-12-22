@@ -1,6 +1,7 @@
 #include "settings_ui_helpers.h"
 
 #include "blop_theme.h"
+#include "blopmotionfx.h"
 #include "blopripple.h"
 #include "blopstyle.h"
 #include "uiscale.h"
@@ -205,6 +206,9 @@ void setTokenQss(QWidget *w, const char *kind) {
     if (!w)
         return;
     w->setProperty(kTokenQssProp, QByteArray(kind));
+    // Motion FX #3: Primaer-CTAs bekommen den magnetischen Hover-Pull.
+    w->setProperty("blopMagnetic",
+                   QByteArray(kind) == "primary" ? true : false);
     applyStoredQss(w);
 }
 
@@ -272,7 +276,10 @@ QString segmentedControlQss() {
                    "  font-weight: 650;"
                    "}"
                    "QPushButton:hover:!checked { background: rgba(55,53,47,0.05); }"
-                   "QPushButton:pressed { background: %2; }")
+                   "QPushButton:pressed { background: %2; }"
+                   "QPushButton[blopGlide=\"true\"]:checked,"
+                   "QPushButton[blopGlide=\"true\"]:pressed { background: "
+                   "transparent; }")
             .arg(BlopStyle::paperInkMuted().name(QColor::HexRgb),
                  QStringLiteral("rgba(%1,%2,%3,0.16)")
                      .arg(acc.red())
@@ -299,13 +306,26 @@ QString segmentedControlQss() {
                "  font-weight: 650;"
                "}"
                "QPushButton:hover:!checked { background: rgba(255,255,255,0.06); }"
-               "QPushButton:pressed { background: %2; }")
+               "QPushButton:pressed { background: %2; }"
+               "QPushButton[blopGlide=\"true\"]:checked,"
+               "QPushButton[blopGlide=\"true\"]:pressed { background: "
+               "transparent; }")
         .arg(BlopTheme::textSecondary().name(QColor::HexRgb),
              QStringLiteral("rgba(%1,%2,%3,0.22)")
                  .arg(acc.red())
                  .arg(acc.green())
                  .arg(acc.blue()),
              BlopTheme::textPrimary().name(QColor::HexRgb));
+}
+
+/// Fill der gleitenden Segment-Pill (gleiche Farbe wie :checked im
+/// segmentedControlQss des aktuellen Kontexts).
+QColor segmentCheckedFill() {
+    const QColor acc = BlopTheme::accentPrimary();
+    if (UiScale::isAndroidPhoneUi(nullptr))
+        return BlopStyle::segmentCheckedFill();
+    const qreal alpha = useSettingsPaper() ? 0.16 : 0.22;
+    return QColor(acc.red(), acc.green(), acc.blue(), int(alpha * 255));
 }
 
 /// Compact desktop segment height for settings property rows (not phone touch).
@@ -330,6 +350,12 @@ void styleSegmentTrack(QWidget *track) {
                              "  border-radius: 10px;"
                              "}")
                              .arg(trackBg));
+    // Gleitende Pill (Tap-Glide) hinter den Segment-Buttons.
+    if (!track->property("blopGlideAttached").toBool()) {
+        track->setProperty("blopGlideAttached", true);
+        BlopSegmentGlide::attach(
+            track, []() { return segmentCheckedFill(); }, UiScale::dp(8));
+    }
 }
 
 void retintSettingsControls(QWidget *root) {

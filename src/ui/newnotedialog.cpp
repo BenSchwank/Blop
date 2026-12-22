@@ -615,6 +615,7 @@ void NewNoteDialog::setupUi()
     m_btnCreate->setDefault(true);
     m_btnCreate->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
     m_btnCreate->setMinimumWidth(UiScale::dp(120));
+    m_btnCreate->setProperty("blopMagnetic", true);
     connect(m_btnCreate, &QPushButton::clicked, this, &QDialog::accept);
     BlopRipple::attachPressFeedback(m_btnCancel, 0.96);
     BlopRipple::attachPressFeedback(m_btnCreate, 0.96);

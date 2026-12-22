@@ -135,7 +135,11 @@ QString buildSegmentQss(const QColor &acc, const QColor &textIdle,
       "  border: 1px solid %4;"
       "}"
       "QPushButton:hover:!checked { background: %6; }"
-      "QPushButton:pressed { background: %2; }");
+      "QPushButton:pressed { background: %2; }"
+      // BlopSegmentGlide: Pill malt hinter dem Button — eigener
+      // :checked-Background wuerde den Glide doppeln.
+      "QPushButton[blopGlide=\"true\"]:checked,"
+      "QPushButton[blopGlide=\"true\"]:pressed { background: transparent; }");
   qss.replace(QStringLiteral("%1"), textIdle.name(QColor::HexRgb));
   qss.replace(QStringLiteral("%2"), accSoft);
   qss.replace(QStringLiteral("%3"), textActive.name(QColor::HexRgb));
@@ -153,6 +157,14 @@ QString segmentQss() {
                          BlopTheme::textPrimary(),
                          BlopTheme::instance().isDark());
 }
+
+QColor segmentCheckedFill() {
+  // Gleiche Fuellung wie buildSegmentQss():checked (accSoft, alpha 0.20).
+  const QColor acc = BlopTheme::accentPrimary();
+  return QColor(acc.red(), acc.green(), acc.blue(), int(0.20 * 255));
+}
+
+QColor paperSegmentCheckedFill() { return paperPrimaryLight(); }
 
 QString noteSegmentQss() {
   return buildSegmentQss(NoteChrome::accent(), NoteChrome::textSecondary(),
@@ -183,7 +195,10 @@ QString paperSegmentQss() {
              "  border: 1px solid %7;"
              "}"
              "QPushButton:hover:!checked { background: %8; }"
-             "QPushButton:pressed { background: %6; }")
+             "QPushButton:pressed { background: %6; }"
+             "QPushButton[blopGlide=\"true\"]:checked,"
+             "QPushButton[blopGlide=\"true\"]:pressed { background: "
+             "transparent; }")
       .arg(paperSurface().name(QColor::HexRgb), paperInkMuted().name(QColor::HexRgb),
            paperBorder().name(QColor::HexRgb), QString::number(rad), minH,
            paperPrimaryLight().name(QColor::HexRgb), accHex,

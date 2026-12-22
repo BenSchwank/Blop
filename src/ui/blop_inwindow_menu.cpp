@@ -1,6 +1,7 @@
 #include "blop_inwindow_menu.h"
 
 #include "blop_theme.h"
+#include "blopmotionfx.h"
 #include "blopstyle.h"
 #include "notechrome.h"
 #include "uiscale.h"
@@ -26,6 +27,18 @@ namespace BlopInWindowMenu {
 
 namespace {
 
+/// Der weiche Karten-Schatten — beim Enter/Exit wird er gegen den
+/// transienten BlopTransformEffect getauscht und danach identisch
+/// wieder installiert.
+void installShadow(QWidget *frame) {
+  auto *shadow = new QGraphicsDropShadowEffect(frame);
+  shadow->setBlurRadius(UiScale::dp(20));
+  shadow->setOffset(0, UiScale::dp(8));
+  shadow->setColor(BlopTheme::instance().isDark() ? QColor(0, 0, 0, 110)
+                                                  : QColor(15, 23, 42, 40));
+  frame->setGraphicsEffect(shadow);
+}
+
 class Backdrop : public QWidget {
 public:
   explicit Backdrop(QWidget *parent) : QWidget(parent) {
@@ -49,17 +62,22 @@ public:
     return QRectF(pivot + (r.topLeft() - pivot) * k, r.size() * k);
   }
 
+  void setOpenedAboveAnchor(bool above) { m_openedAbove = above; }
+
   QPointF framePivot() const {
     const QRectF t = m_frame->geometry();
     if (m_hasOrigin) {
-      return QPointF(qBound(t.left(), qreal(m_origin.x()), t.right()),
-                     qBound(t.top(), qreal(m_origin.y()), t.bottom()));
+      return QPointF(
+          qBound(t.left(), qreal(m_origin.x()), t.right()),
+          m_openedAbove ? t.bottom()
+                        : qBound(t.top(), qreal(m_origin.y()), t.bottom()));
     }
     return t.topLeft();
   }
 
-  // v3.18.2: backdrop fade-in (kFast) + frame blooms out of the anchor point
-  // (kStandard), exit mirrored -- same vocabulary as BlopModal.
+  // v3.18.2: backdrop fade-in (kFast) + frame blooms out of the anchor
+  // point; Motion-FX-Pass: der Frame behaelt seine Endgeometrie — der Bloom
+  // laeuft als Paint-Transform (keine Reflow-/Squeeze-Artefakte).
   void startEnterAnim() {
     auto *fade = new QVariantAnimation(this);
     fade->setDuration(BlopMotion::kFast);
@@ -74,16 +92,33 @@ public:
     fade->start(QAbstractAnimation::DeleteWhenStopped);
 
     if (m_frame) {
-      const QRectF target = m_frame->geometry();
       const QPointF pivot = framePivot();
-      const QRectF start = scaledAbout(pivot, target, 0.62);
-      m_frame->setGeometry(start.toRect());
-      auto *grow = new QPropertyAnimation(m_frame, "geometry", this);
+      // Schatten temporaer gegen Transform-Effekt tauschen (transient —
+      // wird nach dem Enter identisch wieder installiert).
+      auto *eff = new BlopTransformEffect(m_frame);
+      eff->setRole("menu");
+      // Pivot liegt in Backdrop-Koordinaten -> in Frame-Koordinaten.
+      eff->setPivot(pivot - m_frame->geometry().topLeft());
+      eff->setScale(0.86);
+      eff->setOpacity(0.0);
+      m_frame->setGraphicsEffect(eff);
+      QPointer<QWidget> safeFrame(m_frame);
+      auto *grow = new QPropertyAnimation(eff, "scale", eff);
       grow->setDuration(BlopMotion::kStandard);
-      grow->setStartValue(start);
-      grow->setEndValue(target);
+      grow->setStartValue(0.86);
+      grow->setEndValue(1.0);
       grow->setEasingCurve(BlopMotion::kEaseStandard);
+      auto *fin = new QPropertyAnimation(eff, "opacity", eff);
+      fin->setDuration(BlopMotion::kStandard);
+      fin->setStartValue(0.0);
+      fin->setEndValue(1.0);
+      fin->setEasingCurve(BlopMotion::kEaseStandard);
+      connect(grow, &QVariantAnimation::finished, eff, [safeFrame]() {
+        if (safeFrame)
+          installShadow(safeFrame);
+      });
       grow->start(QAbstractAnimation::DeleteWhenStopped);
+      fin->start(QAbstractAnimation::DeleteWhenStopped);
     }
   }
 
@@ -95,13 +130,24 @@ public:
     setAttribute(Qt::WA_TransparentForMouseEvents, true);
 
     if (m_frame) {
-      const QRectF target = scaledAbout(framePivot(), m_frame->geometry(), 0.8);
-      auto *shrink = new QPropertyAnimation(m_frame, "geometry", this);
+      // Exit als Paint-Transform: 1 -> 0.92 + Fade, InCubic.
+      const QPointF pivot = framePivot();
+      auto *eff = new BlopTransformEffect(m_frame);
+      eff->setRole("menu");
+      eff->setPivot(pivot - m_frame->geometry().topLeft());
+      m_frame->setGraphicsEffect(eff);
+      auto *shrink = new QPropertyAnimation(eff, "scale", eff);
       shrink->setDuration(BlopMotion::kFast);
-      shrink->setStartValue(m_frame->geometry());
-      shrink->setEndValue(target);
+      shrink->setStartValue(1.0);
+      shrink->setEndValue(0.92);
       shrink->setEasingCurve(QEasingCurve::InCubic);
       shrink->start(QAbstractAnimation::DeleteWhenStopped);
+      auto *fout = new QPropertyAnimation(eff, "opacity", eff);
+      fout->setDuration(BlopMotion::kFast);
+      fout->setStartValue(1.0);
+      fout->setEndValue(0.0);
+      fout->setEasingCurve(QEasingCurve::InCubic);
+      fout->start(QAbstractAnimation::DeleteWhenStopped);
     }
 
     auto *fade = new QVariantAnimation(this);
@@ -112,11 +158,6 @@ public:
     connect(fade, &QVariantAnimation::valueChanged, this,
             [this](const QVariant &v) {
               m_progress = v.toReal();
-              if (m_frame) {
-                // Frame is an opaque child; hide it near the end of the
-                // fade so the exit reads as one motion.
-                m_frame->setVisible(m_progress > 0.25);
-              }
               update();
             });
     connect(fade, &QVariantAnimation::finished, this, [this]() { close(); });
@@ -151,6 +192,7 @@ private:
   QColor m_scrim;
   QPoint m_origin;
   bool m_hasOrigin{false};
+  bool m_openedAbove{false};
   qreal m_progress{0.0};
   bool m_dismissing{false};
 };
@@ -205,14 +247,8 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
   frame->setStyleSheet(BlopOverlay::cardQss(
       QStringLiteral("#BlopInWindowMenuFrame"),
       BlopOverlay::kMenuRadiusDp));
-  if (!qobject_cast<QGraphicsDropShadowEffect *>(frame->graphicsEffect())) {
-    auto *shadow = new QGraphicsDropShadowEffect(frame);
-    shadow->setBlurRadius(UiScale::dp(20));
-    shadow->setOffset(0, UiScale::dp(8));
-    shadow->setColor(BlopTheme::instance().isDark() ? QColor(0, 0, 0, 110)
-                                                    : QColor(15, 23, 42, 40));
-    frame->setGraphicsEffect(shadow);
-  }
+  if (!qobject_cast<QGraphicsDropShadowEffect *>(frame->graphicsEffect()))
+    installShadow(frame);
 
   auto *vlay = new QVBoxLayout(frame);
   vlay->setContentsMargins(UiScale::dp(6), UiScale::dp(6), UiScale::dp(6),
@@ -348,11 +384,14 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
     x = win->width() - targetW - margin;
   }
   if (x < margin) x = margin;
+  bool openedAbove = false;
   if (y + targetH > win->height() - margin) {
     // Flip above the anchor if it'd overflow the bottom.
     y = local.y() - targetH;
+    openedAbove = true;
   }
   if (y < margin) y = margin;
+  backdrop->setOpenedAboveAnchor(openedAbove);
 
   frame->setGeometry(x, y, targetW, targetH);
 

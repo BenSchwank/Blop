@@ -16,6 +16,7 @@ class QPlainTextEdit;
 namespace struktur_detail {
 class StrukturEmbedWidget;
 }
+class BlopTiltGhost;
 
 /// Notion-like Struktur document: full-width text blocks plus 4-column A4
 /// embed grids.
@@ -95,6 +96,8 @@ private:
   QLineEdit *m_titleEdit{nullptr};
   QWidget *m_dropLine{nullptr};
   QWidget *m_dragRow{nullptr};
+  // Motion FX #9: Tilt-Ghost der gezogenen Block-Zeile.
+  BlopTiltGhost *m_blockDragGhost{nullptr};
   int m_dropIndex{-1};
   QTimer *m_saveTimer{nullptr};
   bool m_loading{false};

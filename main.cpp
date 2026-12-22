@@ -29,6 +29,7 @@
 #include "blop_scroll.h"
 #include "blop_theme.h"
 #ifndef Q_OS_ANDROID
+#include "src/ui/blopmotionfx.h"
 #include "src/ui/blopoverlaystyle.h"
 #endif
 #include "bloplocale.h"
@@ -279,6 +280,8 @@ int main(int argc, char *argv[]) {
   // App-weites QMenu-Styling (gleiche Tokens wie BlopInWindowMenu);
   // erneuert sich bei themeChanged selbst.
   BlopOverlay::installMenuStyle();
+  // Globale Micro-Transitions: Press-Squash + Magnetic (Desktop only).
+  BlopMotionFx::installGlobal(&a);
 #endif
 
   blopLogObservabilityBootstrap();
