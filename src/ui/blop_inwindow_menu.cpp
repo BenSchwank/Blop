@@ -199,7 +199,7 @@ QString itemStyle(bool destructive, BlopOverlay::Context ctx) {
 } // namespace
 
 void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
-          BlopOverlay::Context ctx) {
+          BlopOverlay::Context ctx, const QRect &avoidGlobal) {
   if (!anchor || items.isEmpty()) {
     return;
   }
@@ -397,11 +397,33 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
     x = win->width() - targetW - margin;
   }
   if (x < margin) x = margin;
-  if (y + targetH > win->height() - margin) {
-    // Flip above the anchor if it'd overflow the bottom.
-    y = local.y() - targetH;
+  const QRect avoidLocal =
+      avoidGlobal.isValid()
+          ? QRect(win->mapFromGlobal(avoidGlobal.topLeft()), avoidGlobal.size())
+          : QRect();
+  auto overlapsAvoid = [&](int top) {
+    if (!avoidLocal.isValid())
+      return false;
+    return QRect(x, top, targetW, targetH).intersects(avoidLocal.adjusted(-2, -2, 2, 2));
+  };
+  const int gap = UiScale::dp(8);
+  if (avoidLocal.isValid() && y < avoidLocal.bottom() + gap)
+    y = avoidLocal.bottom() + gap;
+  if (y + targetH > win->height() - margin || overlapsAvoid(y)) {
+    // Keep the line being edited visible: sit fully above it when the
+    // menu would cover that line or run off the bottom.
+    const int above = avoidLocal.isValid() ? avoidLocal.top() - targetH - gap
+                                           : local.y() - targetH;
+    y = above;
   }
   if (y < margin) y = margin;
+  if (overlapsAvoid(y) && avoidLocal.isValid()) {
+    const int below = avoidLocal.bottom() + gap;
+    if (below + targetH <= win->height() - margin)
+      y = below;
+    else
+      y = qMax(margin, win->height() - margin - targetH);
+  }
 
   frame->setGeometry(x, y, targetW, targetH);
 

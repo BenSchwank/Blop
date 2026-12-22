@@ -6463,6 +6463,11 @@ void MainWindow::applyToolHotkeys() {
       if (MultiPageNoteView *noteView = currentNoteView();
           noteView && noteView->isEditingText())
         return;
+      // First release note surface: pen, eraser, lasso. Hand, text, and
+      // marker stay reachable only outside an open note.
+      if (currentNoteView() && !hk.penPreset && hk.mode != ToolMode::Pen &&
+          hk.mode != ToolMode::Eraser && hk.mode != ToolMode::Lasso)
+        return;
       if (hk.penPreset) {
         ToolConfig cfg = ToolManager::instance().configFor(ToolMode::Pen);
         cfg.penColor = hk.color;

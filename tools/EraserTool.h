@@ -138,6 +138,13 @@ private:
     return false;
   }
 
+  static bool leftoverIsSpeck(const QPainterPath &path) {
+    if (path.isEmpty())
+      return true;
+    const QRectF b = path.boundingRect();
+    return b.width() < 1.6 && b.height() < 1.6;
+  }
+
   void eraseAlong(QPointF pos, QGraphicsScene *scene) {
     if (!m_strokeActive) {
       eraseAt(pos, scene);
@@ -164,12 +171,18 @@ private:
       return;
 
     const double r = eraserRadius();
-    QRectF rect(pos.x() - r, pos.y() - r, 2 * r, 2 * r);
+    // Match the query to the slightly larger erase circle so a stroke the
+    // drag only grazes is still considered.
+    const qreal queryR = r + 1.25;
+    QRectF rect(pos.x() - queryR, pos.y() - queryR, 2 * queryR, 2 * queryR);
     QList<QGraphicsItem *> items =
         scene->items(rect, Qt::IntersectsItemBoundingRect);
 
     QPainterPath eraserShape;
-    eraserShape.addEllipse(pos, r, r);
+    // A hair larger than the preview circle so a drag that crosses a stroke
+    // clears the ink instead of leaving hairline dashes at the edge.
+    const qreal eraseR = r + 1.25;
+    eraserShape.addEllipse(pos, eraseR, eraseR);
 
     QList<QGraphicsItem *> toDelete;
     QSet<QGraphicsItem *> toDeleteSet;
@@ -253,7 +266,7 @@ private:
         }
       }
 
-      if (pathItem->path().isEmpty()) {
+      if (pathItem->path().isEmpty() || leftoverIsSpeck(pathItem->path())) {
         if (auto *strokeItem = dynamic_cast<StrokeItem *>(pathItem))
           strokeItem->setPoints({});
         toDelete.append(item);

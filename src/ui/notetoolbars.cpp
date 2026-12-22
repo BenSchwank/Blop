@@ -796,14 +796,12 @@ void NoteBarToolbar::rebuildTiles() {
     const char *label;
     ToolMode mode;
   };
+  // First release: pen, eraser, lasso. Hand, text, measure, and sticky stay
+  // off the note surface.
   const Spec specs[] = {
-      {"hand", "Hand", ToolMode::Hand},
       {"pen", "Stift", ToolMode::Pen},
       {"eraser", "Radierer", ToolMode::Eraser},
       {"lasso", "Auswahl", ToolMode::Lasso},
-      {"text", "Text", ToolMode::Text},
-      {"ruler", "Messen", ToolMode::Ruler},
-      {"stickynote", "Notiz", ToolMode::StickyNote},
   };
   qreal x = UiScale::dp(kBarPad);
   const qreal y = (height() - UiScale::dp(kBarTileH)) / 2.0;
@@ -1108,12 +1106,9 @@ void NoteFloatToolbar::rebuildTiles() {
     m_tiles.append(t);
   };
 
-  toolTile("hand", ToolMode::Hand);
-  toolTile("lasso", ToolMode::Lasso);
-  separator();
   toolTile("pen", ToolMode::Pen);
-  toolTile("highlighter", ToolMode::Highlighter, -1, kHighlighter);
   toolTile("eraser", ToolMode::Eraser);
+  toolTile("lasso", ToolMode::Lasso);
   separator();
 
   if (showSwatches) {
@@ -1667,13 +1662,9 @@ void NoteRadiantToolbar::rebuildTiles() {
   // Upper half, left -> right (angles run high -> low). 7 Staende: der
   // Radierer gehoert als Kern-Werkzeug ins Rad.
   const Spec tools[] = {
-      {"hand", ToolMode::Hand, -1, NoteToolTile::Tool, QColor()},
-      {"lasso", ToolMode::Lasso, -1, NoteToolTile::Tool, QColor()},
-      {"eraser", ToolMode::Eraser, -1, NoteToolTile::Tool, QColor()},
-      {"highlighter", ToolMode::Highlighter, -1, NoteToolTile::Tool, kHighlighter},
       {"pen", ToolMode::Pen, -1, NoteToolTile::Tool, QColor()},
-      {"text", ToolMode::Text, -1, NoteToolTile::Tool, QColor()},
-      {"stickynote", ToolMode::StickyNote, -1, NoteToolTile::Tool, QColor()},
+      {"eraser", ToolMode::Eraser, -1, NoteToolTile::Tool, QColor()},
+      {"lasso", ToolMode::Lasso, -1, NoteToolTile::Tool, QColor()},
   };
   // Lower half, left -> right (angles run low -> high).
   const Spec ctrls[] = {
@@ -1703,7 +1694,7 @@ void NoteRadiantToolbar::rebuildTiles() {
       m_tiles.append(t);
     }
   };
-  ring(tools, 7, kToolA0, kToolA1, true);
+  ring(tools, 3, kToolA0, kToolA1, true);
   ring(ctrls, 6, kCtrlA0, kCtrlA1, false);
 
   // Swatches unten folgen der Palette des aktiven Werkzeugs (Marker-Farben
@@ -2105,7 +2096,7 @@ constexpr int kRailW = 100;
 constexpr int kRailPad = 10;
 constexpr int kRailTile = 40;
 constexpr int kRailWheel = 72;
-constexpr int kRailRows = 8;
+constexpr int kRailRows = 4;
 } // namespace
 
 NoteScienceToolbar::NoteScienceToolbar(QWidget *parent) : NoteToolbarBase(parent) {
@@ -2133,22 +2124,12 @@ void NoteScienceToolbar::rebuildTiles() {
   };
   const Spec grid[kRailRows][2] = {
       {{"pen", ToolMode::Pen, -1, NoteToolTile::Tool, QColor()},
-       {"", ToolMode::Pen, -1, NoteToolTile::Color, QColor()}},
-      {{"highlighter", ToolMode::Highlighter, -1, NoteToolTile::Tool, kHighlighter},
-       {"settings", ToolMode::Pen, -1, NoteToolTile::Options, QColor()}},
-      {{"pencil", ToolMode::Pencil, -1, NoteToolTile::Tool, QColor()},
        {"eraser", ToolMode::Eraser, -1, NoteToolTile::Tool, QColor()}},
       {{"lasso", ToolMode::Lasso, -1, NoteToolTile::Tool, QColor()},
-       {"text", ToolMode::Text, -1, NoteToolTile::Tool, QColor()}},
-      {{"stickynote", ToolMode::StickyNote, -1, NoteToolTile::Tool, QColor()},
-       {"ruler", ToolMode::Ruler, -1, NoteToolTile::Tool, QColor()}},
-      {{"hand", ToolMode::Hand, -1, NoteToolTile::Tool, QColor()},
-       {"image", ToolMode::Image, -1, NoteToolTile::Tool, QColor()}},
-      {{"line", ToolMode::Shape, static_cast<int>(ShapeToolKind::Line),
-        NoteToolTile::Tool, QColor()},
-       {"circle", ToolMode::Shape, static_cast<int>(ShapeToolKind::Circle),
-        NoteToolTile::Tool, QColor()}},
-      {{"undo", ToolMode::Pen, -1, NoteToolTile::Undo, QColor()},
+       {"", ToolMode::Pen, -1, NoteToolTile::Color, QColor()}},
+      {{"settings", ToolMode::Pen, -1, NoteToolTile::Options, QColor()},
+       {"undo", ToolMode::Pen, -1, NoteToolTile::Undo, QColor()}},
+      {{"redo", ToolMode::Pen, -1, NoteToolTile::Redo, QColor()},
        {"dots_h", ToolMode::Pen, -1, NoteToolTile::More, QColor()}},
   };
   const qreal tile = UiScale::dp(kRailTile);
@@ -2288,10 +2269,11 @@ NoteToolbarHost::NoteToolbarHost(QWidget *surface)
               ToolMode mode = mgr.activeToolMode();
               if (NoteToolSettings::modelFor(mode).empty)
                 mode = ToolMode::Pen;
-              if (m_settingsPopup->open() && m_settingsPopup->mode() == mode) {
-                m_settingsPopup->closePopup();
+              // A second click on the active tool opens settings. Closing is
+              // Escape, the close control, or a click outside — another click
+              // on the same tool must not flash the panel shut.
+              if (m_settingsPopup->open() && m_settingsPopup->mode() == mode)
                 return;
-              }
               m_settingsPopup->openFor(mode, g);
             });
   }
@@ -2357,6 +2339,13 @@ NoteToolbarBase *NoteToolbarHost::activeToolbar() const {
 
 void NoteToolbarHost::setVisible(bool on) {
   m_visible = on;
+  if (on) {
+    auto &mgr = ToolManager::instance();
+    const ToolMode mode = mgr.activeToolMode();
+    if (mode != ToolMode::Pen && mode != ToolMode::Eraser &&
+        mode != ToolMode::Lasso)
+      noteActivateTool(ToolMode::Pen, -1);
+  }
   applyStyle();
 }
 

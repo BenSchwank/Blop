@@ -2,6 +2,7 @@
 
 #include "strukturdocument.h"
 
+#include <QRect>
 #include <QWidget>
 #include <functional>
 
@@ -63,7 +64,8 @@ private:
   void insertEmbed(const StrukturEmbedBlock &embed, int afterIndex = -1,
                  bool forceNewGrid = false);
   void showInsertMenu();
-  void showInsertMenuAt(int afterBlockIndex, const QPoint &globalPos);
+  void showInsertMenuAt(int afterBlockIndex, const QPoint &globalPos,
+                        const QRect &avoidGlobal = QRect());
   int blockIndexOfWidget(QWidget *w) const;
   QWidget *makeParagraphRow(const QString &text, const QString &kind = QString());
   struktur_detail::StrukturEmbedWidget *

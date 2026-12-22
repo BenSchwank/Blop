@@ -145,24 +145,24 @@ void NoteSettingsPopup::rebuild() {
   m_chips.clear();
   const qreal s = UiScale::dp(1);
   const qreal hit = BlopStyle::touchTargetMinDp() * s;
-  const qreal pad = 16 * s;
+  const qreal pad = 20 * s;
   const qreal rowH = hit;
   const qreal chipH = hit;
-  const qreal chipGap = 6 * s;
+  const qreal chipGap = 8 * s;
   const qreal headerH = hit;
-  const qreal labelH = 20 * s;
+  const qreal labelH = 22 * s;
 
   QFont chipF(font());
   chipF.setPixelSize(int(12 * s));
   chipF.setWeight(QFont::Medium);
   QFontMetrics fmChip(chipF);
 
-  // Breite folgt dem Inhalt. Farbe und Staerke stehen zu fuenft in einer
-  // Reihe. Stil-Chips mit mehr als zwei Eintraegen liegen in zwei Spalten,
-  // damit kein einzelner Chip allein in der letzten Reihe steht.
-  const int maxCols = 5;
+  // Width follows the controls that are actually shown. Ten ink colors stay
+  // on one row; a short eraser or lasso panel does not keep an empty column.
+  // Style chips with more than two entries sit in two columns.
+  const int maxCols = 10;
   const qreal maxContent = hit * maxCols + chipGap * (maxCols - 1);
-  qreal contentW = hit * 3;
+  qreal contentW = 0;
   auto choiceUsesGrid = [](const Group &g) {
     return g.kind == Kind::Choice && g.opts.size() > 2;
   };
@@ -172,7 +172,8 @@ void NoteSettingsPopup::rebuild() {
       continue;
     }
     if (g.kind == Kind::Color || g.kind == Kind::Size) {
-      contentW = qMax(contentW, maxContent);
+      const int cols = qBound(1, g.opts.size(), maxCols);
+      contentW = qMax(contentW, hit * cols + chipGap * (cols - 1));
       continue;
     }
     if (choiceUsesGrid(g)) {
@@ -190,9 +191,11 @@ void NoteSettingsPopup::rebuild() {
     contentW = qMax(contentW, row);
   }
   QFont titleF(font());
-  titleF.setPixelSize(int(14 * s));
+  titleF.setPixelSize(int(15 * s));
   titleF.setWeight(QFont::DemiBold);
   contentW = qMax(contentW, qreal(QFontMetrics(titleF).horizontalAdvance(m_model.title) + hit + 8 * s));
+  contentW = qMax(contentW, qreal(fmChip.horizontalAdvance(QStringLiteral("Weitere Einstellungen")) + 28 * s));
+  contentW = qMax(contentW, hit * 4 + chipGap * 3);
 
   const qreal w = pad * 2 + contentW;
   qreal y = kShadowPad * s + pad + headerH + 2 * s;
@@ -224,7 +227,7 @@ void NoteSettingsPopup::rebuild() {
         m_chips.append(c);
       }
       const int rows = (g.opts.size() + 1) / 2;
-      y += rows * rowH + (rows - 1) * 4 * s + 8 * s;
+      y += rows * rowH + (rows - 1) * 6 * s + 14 * s;
       continue;
     }
     qreal x = rowLeft;
@@ -232,7 +235,7 @@ void NoteSettingsPopup::rebuild() {
       const qreal cw = chipWidth(g, g.opts[oi], fmChip, s);
       if (x > rowLeft && x + cw > rowRight + 0.5) {
         x = rowLeft;
-        y += rowH + 4 * s;
+        y += rowH + 6 * s;
       }
       Chip c;
       c.rect = QRectF(x, y + (rowH - chipH) / 2.0, cw, chipH);
@@ -241,7 +244,7 @@ void NoteSettingsPopup::rebuild() {
       m_chips.append(c);
       x += cw + chipGap;
     }
-    y += rowH + 8 * s;
+    y += rowH + 14 * s;
   }
   {
     Chip c;
@@ -275,7 +278,7 @@ int NoteSettingsPopup::chipAt(const QPointF &pos) const {
 
 qreal NoteSettingsPopup::maxScroll() const {
   const qreal s = UiScale::dp(1);
-  const qreal pad = 16 * s;
+  const qreal pad = 20 * s;
   const qreal headerH = BlopStyle::touchTargetMinDp() * s;
   const qreal viewTop = kShadowPad * s + pad + headerH;
   const qreal viewBottom = height() - kShadowPad * s - pad;
@@ -287,7 +290,7 @@ void NoteSettingsPopup::ensureChipVisible(int index) {
   if (index < 0 || index >= m_chips.size() || m_chips[index].close)
     return;
   const qreal s = UiScale::dp(1);
-  const qreal pad = 16 * s;
+  const qreal pad = 20 * s;
   const qreal headerH = BlopStyle::touchTargetMinDp() * s;
   const qreal viewTop = kShadowPad * s + pad + headerH;
   const qreal viewBottom = height() - kShadowPad * s - pad;
@@ -389,10 +392,10 @@ void NoteSettingsPopup::paintEvent(QPaintEvent *) {
   const QColor accent = NoteChrome::accent();
 
   // Header.
-  const qreal pad = 16 * s;
+  const qreal pad = 20 * s;
   const qreal headerH = BlopStyle::touchTargetMinDp() * s;
   QFont titleF(font());
-  titleF.setPixelSize(int(14 * s));
+  titleF.setPixelSize(int(15 * s));
   titleF.setWeight(QFont::DemiBold);
   p.setFont(titleF);
   p.setPen(ink);
@@ -585,8 +588,9 @@ void NoteSettingsPopup::paintEvent(QPaintEvent *) {
                    ctr + QPointF(r * 0.72, r * 0.72));
       }
     } else if (grp.kind == Kind::Size) {
-      const qreal thick = qBound(1.4 * s, o.num * 0.55 * s, 7 * s);
-      const qreal half = qMin(c.rect.width() * 0.28, 11 * s);
+      const qreal thick = qBound(1.4 * s, o.num * 0.42 * s, 9 * s);
+      // Keep the round caps inside the chip, including the largest eraser.
+      const qreal half = qMin(c.rect.width() * 0.5 - thick * 0.5 - 5 * s, 12 * s);
       p.setPen(QPen(isSel ? QColor(255, 255, 255) : ink, thick, Qt::SolidLine,
                     Qt::RoundCap));
       p.drawLine(QPointF(ctr.x() - half, ctr.y() - 5 * s),

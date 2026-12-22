@@ -96,21 +96,18 @@ void NoteToolMenuPopup::rebuild() {
     ToolMode mode;
     int shape;
   };
-  QVector<Spec> specs = {
-      {"shape", "Formen", ToolMode::Shape,
-       static_cast<int>(ShapeToolKind::Line)},
-      {"text", "Text", ToolMode::Text, -1},
-      {"ruler", "Lineal", ToolMode::Ruler, -1},
-      {"laser", "Laser", ToolMode::Laser, -1},
-  };
-  if (noteMintToolsVisible())
-    specs.append({"formula", "Formel", ToolMode::Formula, -1});
+  // First release keeps Formen, Text, Lineal, Laser, and Formel off the
+  // note overflow. The menu remains for tool settings.
+  QVector<Spec> specs;
 
-  const int rows = (specs.size() + kCols - 1) / kCols;
-  const qreal contentW = kCols * tileW + (kCols - 1) * tileGap;
+  const int rows = specs.isEmpty() ? 0 : (specs.size() + kCols - 1) / kCols;
+  const qreal contentW = specs.isEmpty()
+                             ? 220 * s
+                             : kCols * tileW + (kCols - 1) * tileGap;
   const qreal w = pad * 2 + contentW;
-  const qreal h = pad + headerH + rows * tileH + (rows - 1) * tileGap +
-                  6 * s + footerH + pad;
+  const qreal toolsH =
+      rows <= 0 ? 0 : rows * tileH + (rows - 1) * tileGap + 6 * s;
+  const qreal h = pad + headerH + toolsH + footerH + pad;
   setFixedSize(int(w + 2 * kShadowPad * s), int(h + 2 * kShadowPad * s));
 
   qreal y = kShadowPad * s + pad + headerH;
@@ -126,9 +123,7 @@ void NoteToolMenuPopup::rebuild() {
     m_tiles.append(t);
   }
   Tile f;
-  f.rect = QRectF(kShadowPad * s + pad,
-                  y + rows * tileH + (rows - 1) * tileGap + 6 * s,
-                  contentW, footerH);
+  f.rect = QRectF(kShadowPad * s + pad, y + toolsH, contentW, footerH);
   f.footer = true;
   m_tiles.append(f);
   update();
@@ -207,7 +202,7 @@ void NoteToolMenuPopup::paintEvent(QPaintEvent *) {
   p.drawText(QRectF(card.left() + pad, card.top() + pad,
                     card.width() - 2 * pad, 40 * s),
              Qt::AlignVCenter | Qt::AlignLeft,
-             QStringLiteral("Weitere Werkzeuge"));
+             QStringLiteral("Notiz"));
 
   for (int i = 0; i < m_tiles.size(); ++i) {
     const Tile &t = m_tiles[i];

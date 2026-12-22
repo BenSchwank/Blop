@@ -3,6 +3,7 @@
 #include <QIcon>
 #include <QList>
 #include <QPoint>
+#include <QRect>
 #include <QString>
 #include <functional>
 
@@ -43,6 +44,7 @@ struct Item {
 /// backdrop intercepts touches outside the menu rect and closes it.
 /// `ctx` selects the accent (Shell = theme accent, Editor = #5B9DFF).
 void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
-          BlopOverlay::Context ctx = BlopOverlay::Context::Shell);
+          BlopOverlay::Context ctx = BlopOverlay::Context::Shell,
+          const QRect &avoidGlobal = QRect());
 
 } // namespace BlopInWindowMenu
