@@ -25,6 +25,7 @@ public:
   void closePopup();
   bool open() const { return m_open; }
   ToolMode mode() const { return m_mode; }
+  bool moreOpen() const { return m_moreOpen; }
 
   /// Dev harness: Chips zaehlen/lesen/klicken.
   int debugChipCount() const;
@@ -54,6 +55,7 @@ private:
     bool editor{false};
   };
   void rebuild();
+  void placeAtAnchor();
   int chipAt(const QPointF &pos) const;
   void ensureChipVisible(int index);
   qreal maxScroll() const;
@@ -65,6 +67,9 @@ private:
 
   ToolMode m_mode{ToolMode::Pen};
   NoteToolSettings::Model m_model;
+  NoteToolSettings::Model m_more;
+  bool m_moreOpen{false};
+  QPoint m_anchorGlobal;
   QVector<Chip> m_chips;
   bool m_open{false};
   int m_hover{-1};

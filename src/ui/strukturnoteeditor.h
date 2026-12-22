@@ -65,7 +65,7 @@ private:
                  bool forceNewGrid = false);
   void showInsertMenu();
   void showInsertMenuAt(int afterBlockIndex, const QPoint &globalPos,
-                        const QRect &avoidGlobal = QRect());
+                        const QRect &avoidGlobal = QRect(), bool more = false);
   int blockIndexOfWidget(QWidget *w) const;
   QWidget *makeParagraphRow(const QString &text, const QString &kind = QString());
   struktur_detail::StrukturEmbedWidget *

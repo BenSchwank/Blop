@@ -70,7 +70,7 @@ static QString dividerLine() {
                 : QStringLiteral("rgba(15,23,42,0.14)");
 }
 static QColor ink() {
-  return dark() ? QColor(0xE8, 0xEA, 0xEF) : BlopStyle::paperInk();
+  return dark() ? QColor(0xF7, 0xF8, 0xFA) : BlopStyle::paperInk();
 }
 static QColor muted() {
   return dark() ? QColor(0x9A, 0xA1, 0xAE) : BlopStyle::paperInkMuted();
@@ -146,12 +146,12 @@ public:
     // Only touch blocks that do not already carry the reading rhythm.
     // Reapplying on every keystroke would clear or split the undo stack.
     QTextBlockFormat bf;
-    bf.setLineHeight(158, QTextBlockFormat::ProportionalHeight);
+    bf.setLineHeight(172, QTextBlockFormat::ProportionalHeight);
     for (QTextBlock block = document()->begin(); block.isValid();
          block = block.next()) {
       const QTextBlockFormat cur = block.blockFormat();
       if (cur.lineHeightType() == QTextBlockFormat::ProportionalHeight &&
-          qFuzzyCompare(cur.lineHeight(), 158.0))
+          qFuzzyCompare(cur.lineHeight(), 172.0))
         continue;
       QTextCursor cursor(block);
       cursor.mergeBlockFormat(bf);
@@ -220,7 +220,7 @@ public:
     QString padding = QStringLiteral("8px 2px");
     QString radius = QStringLiteral("0");
     QString border = QStringLiteral("none");
-    int px = 17;
+    int px = 20;
     if (kind == QLatin1String("code")) {
       f.setFamily(QStringLiteral("Consolas"));
       px = 14;
@@ -241,7 +241,7 @@ public:
       padding = QStringLiteral("14px 2px 5px 2px");
       setPlaceholderText(QStringLiteral("Überschrift 2"));
     } else if (kind == QLatin1String("h3")) {
-      px = 19;
+      px = 22;
       f.setWeight(QFont::DemiBold);
       padding = QStringLiteral("10px 2px 4px 2px");
       setPlaceholderText(QStringLiteral("Überschrift 3"));
@@ -3014,7 +3014,8 @@ void StrukturNoteEditor::showInsertMenu() {
 
 void StrukturNoteEditor::showInsertMenuAt(int afterBlockIndex,
                                           const QPoint &globalPos,
-                                          const QRect &avoidGlobal) {
+                                          const QRect &avoidGlobal,
+                                          bool more) {
   const int after = afterBlockIndex;
   BlopInWindowMenu::Item sep;
   sep.separator = true;
@@ -3040,22 +3041,33 @@ void StrukturNoteEditor::showInsertMenuAt(int afterBlockIndex,
     return it;
   };
   QList<BlopInWindowMenu::Item> items;
-  items.push_back(mk(QStringLiteral("Text"), QStringLiteral("text"),
-                     QString()));
-  items.push_back(mk(QStringLiteral("Überschrift 1"),
-                     QStringLiteral("heading_1"), QStringLiteral("h1")));
+  if (!more) {
+    items.push_back(mk(QStringLiteral("Text"), QStringLiteral("text"),
+                       QString()));
+    items.push_back(mk(QStringLiteral("Überschrift"),
+                       QStringLiteral("heading_1"), QStringLiteral("h1")));
+    items.push_back(mk(QStringLiteral("Aufzählung"),
+                       QStringLiteral("list_lines"), QStringLiteral("bullet")));
+    items.push_back(mk(QStringLiteral("To-Do"), QStringLiteral("todo"),
+                       QStringLiteral("todo")));
+    items.push_back(mk(QStringLiteral("Zitat"), QStringLiteral("quote"),
+                       QStringLiteral("quote")));
+    items.push_back(sep);
+    BlopInWindowMenu::Item moreItem;
+    moreItem.label = QStringLiteral("Weitere Befehle");
+    moreItem.glyph = QStringLiteral("chevron_right");
+    moreItem.submenu = true;
+    moreItem.handler = [this, after, globalPos, avoidGlobal]() {
+      showInsertMenuAt(after, globalPos, avoidGlobal, true);
+    };
+    items.push_back(moreItem);
+  } else {
   items.push_back(mk(QStringLiteral("Überschrift 2"),
                      QStringLiteral("heading_2"), QStringLiteral("h2")));
   items.push_back(mk(QStringLiteral("Überschrift 3"),
                      QStringLiteral("heading_3"), QStringLiteral("h3")));
-  items.push_back(mk(QStringLiteral("Aufzählung"),
-                     QStringLiteral("list_lines"), QStringLiteral("bullet")));
   items.push_back(mk(QStringLiteral("Nummerierte Liste"),
                      QStringLiteral("num_list"), QStringLiteral("num")));
-  items.push_back(mk(QStringLiteral("To-Do"), QStringLiteral("todo"),
-                     QStringLiteral("todo")));
-  items.push_back(mk(QStringLiteral("Zitat"), QStringLiteral("quote"),
-                     QStringLiteral("quote")));
   items.push_back(mk(QStringLiteral("Code"), QStringLiteral("code"),
                      QStringLiteral("code")));
   BlopInWindowMenu::Item div;
@@ -3088,15 +3100,16 @@ void StrukturNoteEditor::showInsertMenuAt(int afterBlockIndex,
   grid.handler = [this, after]() { promptLinkedNoteTitle(after, true); };
   items.push_back(grid);
   BlopInWindowMenu::Item pick;
-  pick.label = QStringLiteral("Bestehende Notiz wählen…");
+  pick.label = QStringLiteral("Notiz wählen");
   pick.glyph = QStringLiteral("pages");
   pick.handler = [this, after]() { pickExistingNote(after, false); };
   items.push_back(pick);
   BlopInWindowMenu::Item page;
-  page.label = QStringLiteral("Neue Seite in bestehender Notiz…");
+  page.label = QStringLiteral("Neue Seite");
   page.glyph = QStringLiteral("file_output");
   page.handler = [this, after]() { pickExistingNote(after, true); };
   items.push_back(page);
+  }
   QPointer<NotionTextEdit> keepEdit;
   if (QWidget *row = blockWidgetAt(after))
     keepEdit = paragraphEdit(row);
@@ -3112,10 +3125,17 @@ void StrukturNoteEditor::showInsertMenuAt(int afterBlockIndex,
           QStringLiteral("BlopInWindowMenuBackdrop"));
       if (!backdrop)
         return;
-      connect(backdrop, &QObject::destroyed, this, [keepEdit]() {
-        if (!keepEdit)
-          return;
-        keepEdit->setFocus(Qt::OtherFocusReason);
+      connect(backdrop, &QObject::destroyed, this, [this, keepEdit]() {
+        // "Weitere Befehle" öffnet dieselbe Menüfläche erneut. Dann bleibt
+        // der Fokus im Menü, bis Escape oder ein Klick daneben schließt.
+        QTimer::singleShot(0, this, [this, keepEdit]() {
+          if (!keepEdit || !window())
+            return;
+          if (window()->findChild<QWidget *>(
+                  QStringLiteral("BlopInWindowMenuBackdrop")))
+            return;
+          keepEdit->setFocus(Qt::OtherFocusReason);
+        });
       });
     });
   }

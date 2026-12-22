@@ -2280,10 +2280,9 @@ NoteToolbarHost::NoteToolbarHost(QWidget *surface)
   m_settingsPopup = new NoteSettingsPopup(surface);
   connect(m_settingsPopup, &NoteSettingsPopup::fullEditorRequested, this,
           [this]() {
-            if (!m_settingsPopup)
-              return;
-            m_settingsPopup->closePopup();
-            emit penStudioRequested();
+            // Der Fuß der Notiz-Einstellungen bleibt im ruhigen Panel.
+            // Das alte Stift-Studio wird von hier nicht geöffnet.
+            Q_UNUSED(this);
           });
   connect(m_settingsPopup, &NoteSettingsPopup::settingsOverlayRequested, this,
           [this]() {

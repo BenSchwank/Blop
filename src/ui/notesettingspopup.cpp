@@ -51,7 +51,10 @@ NoteSettingsPopup::NoteSettingsPopup(QWidget *parent)
               return;
             }
             m_mode = mode;
+            m_more = NoteToolSettings::panelMoreModelFor(mode);
             m_model = NoteToolSettings::panelModelFor(mode);
+            if (m_moreOpen)
+              m_model.groups += m_more.groups;
             rebuild();
             update();
           });
@@ -59,7 +62,10 @@ NoteSettingsPopup::NoteSettingsPopup(QWidget *parent)
 
 void NoteSettingsPopup::openFor(ToolMode mode, const QPoint &globalAnchor) {
   m_mode = mode;
+  m_moreOpen = false;
+  m_anchorGlobal = globalAnchor;
   m_model = NoteToolSettings::panelModelFor(mode);
+  m_more = NoteToolSettings::panelMoreModelFor(mode);
   m_scrollY = 0.0;
   // Hoehenkappe vom Zielbildschirm: groessere Modelle scrollen statt ueber
   // den Fensterrand zu laufen.
@@ -73,28 +79,7 @@ void NoteSettingsPopup::openFor(ToolMode mode, const QPoint &globalAnchor) {
   }
   rebuild();
   m_open = true;
-  // Horizontal auf den Anker zentrieren, darunter aufklappen, im Bildschirm
-  // halten.
-  QPoint pos(globalAnchor.x() - width() / 2, globalAnchor.y() + UiScale::dp(10));
-  if (scr) {
-    const QRect avail = scr->availableGeometry();
-    pos.setX(qBound(avail.left() + 4, pos.x(), avail.right() - width() - 4));
-    if (pos.y() + height() > avail.bottom() - 4)
-      pos.setY(qMax(avail.top() + 4,
-                    globalAnchor.y() - height() - UiScale::dp(18)));
-    // Nicht ueber die Fensterkanten hinaus: das Panel gehoert optisch
-    // zum Notiz-Fenster, nicht in den Desktop-Bereich daneben.
-    if (QWidget *host = parentWidget() ? parentWidget()->window() : nullptr) {
-      const QPoint hostTL = host->mapToGlobal(QPoint(0, 0));
-      pos.setY(qMax(hostTL.y() + 4, pos.y()));
-      pos.setX(qBound(hostTL.x() + 4, pos.x(),
-                      hostTL.x() + host->width() - width() - 4));
-    }
-  }
-  m_anchor = pos;
-  move(pos);
-  show();
-  raise();
+  placeAtAnchor();
   const int ms = BlopMotion::duration(BlopMotion::kStandard);
   if (ms <= 0) {
     m_progress = 1.0;
@@ -108,6 +93,33 @@ void NoteSettingsPopup::openFor(ToolMode mode, const QPoint &globalAnchor) {
   m_anim->setDuration(ms);
   m_anim->setEasingCurve(QEasingCurve(BlopMotion::kEaseStandard));
   m_anim->start();
+}
+
+void NoteSettingsPopup::placeAtAnchor() {
+  // Horizontal auf den Anker zentrieren, darunter aufklappen, im Bildschirm
+  // halten.
+  QScreen *scr = QApplication::screenAt(m_anchorGlobal);
+  QPoint pos(m_anchorGlobal.x() - width() / 2,
+             m_anchorGlobal.y() + UiScale::dp(10));
+  if (scr) {
+    const QRect avail = scr->availableGeometry();
+    pos.setX(qBound(avail.left() + 4, pos.x(), avail.right() - width() - 4));
+    if (pos.y() + height() > avail.bottom() - 4)
+      pos.setY(qMax(avail.top() + 4,
+                    m_anchorGlobal.y() - height() - UiScale::dp(18)));
+    // Nicht ueber die Fensterkanten hinaus: das Panel gehoert optisch
+    // zum Notiz-Fenster, nicht in den Desktop-Bereich daneben.
+    if (QWidget *host = parentWidget() ? parentWidget()->window() : nullptr) {
+      const QPoint hostTL = host->mapToGlobal(QPoint(0, 0));
+      pos.setY(qMax(hostTL.y() + 4, pos.y()));
+      pos.setX(qBound(hostTL.x() + 4, pos.x(),
+                      hostTL.x() + host->width() - width() - 4));
+    }
+  }
+  m_anchor = pos;
+  move(pos);
+  show();
+  raise();
 }
 
 void NoteSettingsPopup::closePopup() {
@@ -194,7 +206,8 @@ void NoteSettingsPopup::rebuild() {
   titleF.setPixelSize(int(15 * s));
   titleF.setWeight(QFont::DemiBold);
   contentW = qMax(contentW, qreal(QFontMetrics(titleF).horizontalAdvance(m_model.title) + hit + 8 * s));
-  contentW = qMax(contentW, qreal(fmChip.horizontalAdvance(QStringLiteral("Weitere Einstellungen")) + 28 * s));
+  if (!m_more.groups.isEmpty())
+    contentW = qMax(contentW, qreal(fmChip.horizontalAdvance(QStringLiteral("Weitere Einstellungen")) + 28 * s));
   contentW = qMax(contentW, hit * 4 + chipGap * 3);
 
   const qreal w = pad * 2 + contentW;
@@ -246,7 +259,7 @@ void NoteSettingsPopup::rebuild() {
     }
     y += rowH + 14 * s;
   }
-  {
+  if (!m_more.groups.isEmpty()) {
     Chip c;
     c.rect = QRectF(kShadowPad * s + pad, y, contentW, hit);
     c.editor = true;
@@ -472,7 +485,8 @@ void NoteSettingsPopup::paintEvent(QPaintEvent *) {
       p.setPen(ink);
       p.drawText(c.rect.adjusted(2 * s, 0, -18 * s, 0),
                  Qt::AlignVCenter | Qt::AlignLeft,
-                 QStringLiteral("Weitere Einstellungen"));
+                 m_moreOpen ? QStringLiteral("Weniger")
+                            : QStringLiteral("Weitere Einstellungen"));
       p.setPen(QPen(muted, 1.5 * s, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
       const QPointF chev(c.rect.right() - 10 * s, c.rect.center().y());
       p.drawLine(chev + QPointF(-3 * s, -4 * s), chev + QPointF(2 * s, 0));
@@ -670,10 +684,15 @@ void NoteSettingsPopup::mouseReleaseEvent(QMouseEvent *e) {
     if (c.close) {
       closePopup();
     } else if (c.editor) {
-      if (NoteToolSettings::hasFullEditor(m_mode))
-        emit fullEditorRequested();
-      else
-        emit settingsOverlayRequested();
+      // Bleibt in derselben ruhigen Fläche. Das alte Slider-Studio
+      // öffnet dieser Pfad nicht mehr.
+      m_moreOpen = !m_moreOpen;
+      m_model = NoteToolSettings::panelModelFor(m_mode);
+      if (m_moreOpen)
+        m_model.groups += m_more.groups;
+      m_scrollY = 0.0;
+      rebuild();
+      placeAtAnchor();
     } else {
       const Group &g = m_model.groups[c.group];
       if (g.kind == Kind::Toggle)

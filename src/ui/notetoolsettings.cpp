@@ -276,6 +276,64 @@ Model panelModelFor(ToolMode mode) {
   return m;
 }
 
+Model panelMoreModelFor(ToolMode mode) {
+  Model full = modelFor(mode);
+  Model shown = panelModelFor(mode);
+  Model m;
+  m.title = full.title;
+  for (const Group &g : full.groups) {
+    if (g.overlayOnly)
+      continue;
+    bool already = false;
+    for (const Group &s : shown.groups) {
+      if (s.key == g.key) {
+        already = true;
+        break;
+      }
+    }
+    if (!already) {
+      // Dieselbe Chip-Sprache wie Stärke. Die dünnen Regler des alten
+      // Stift-Studios bleiben aus dem Notiz-Panel heraus.
+      if (g.kind == Kind::Slider) {
+        Group chip = g;
+        chip.kind = Kind::Choice;
+        chip.opts.clear();
+        auto add = [&](double v, const QString &label) {
+          Opt o;
+          o.num = v;
+          o.label = label;
+          chip.opts.append(o);
+        };
+        if (g.key == QLatin1String("opacity") ||
+            g.key == QLatin1String("imageOpacity")) {
+          add(40, QStringLiteral("40%"));
+          add(70, QStringLiteral("70%"));
+          add(100, QStringLiteral("100%"));
+        } else if (g.key == QLatin1String("smoothing") ||
+                   g.key == QLatin1String("hardness") ||
+                   g.key == QLatin1String("holdSens")) {
+          add(0, QStringLiteral("Aus"));
+          add(40, QStringLiteral("Mittel"));
+          add(80, QStringLiteral("Stark"));
+        } else if (g.key == QLatin1String("holdDelay")) {
+          add(300, QStringLiteral("Kurz"));
+          add(550, QStringLiteral("Mittel"));
+          add(800, QStringLiteral("Lang"));
+        } else {
+          add(g.minV, QString::number(int(g.minV)));
+          add((g.minV + g.maxV) / 2.0, QStringLiteral("Mitte"));
+          add(g.maxV, QString::number(int(g.maxV)));
+        }
+        m.groups.append(chip);
+      } else {
+        m.groups.append(g);
+      }
+    }
+  }
+  m.empty = m.groups.isEmpty();
+  return m;
+}
+
 QVector<Group> overlayGroupsFor(ToolMode mode) {
   QVector<Group> out;
   for (const Group &g : modelFor(mode).groups)
@@ -454,6 +512,24 @@ int selectedIndex(const Group &g, const ToolConfig &cfg) {
         return i;
     }
   }
+  if (g.key == QLatin1String("opacity") ||
+      g.key == QLatin1String("imageOpacity") ||
+      g.key == QLatin1String("smoothing") ||
+      g.key == QLatin1String("hardness") ||
+      g.key == QLatin1String("holdSens") ||
+      g.key == QLatin1String("holdDelay")) {
+    const double cur = numFor(g.key, cfg);
+    int best = -1;
+    double bestD = 1e9;
+    for (int i = 0; i < g.opts.size(); ++i) {
+      const double d = qAbs(cur - g.opts[i].num);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    return best;
+  }
   return -1;
 }
 
@@ -515,6 +591,18 @@ void apply(ToolMode mode, const Group &g, int optIndex) {
     cfg.textListKind = qBound(0, int(o.num), 2);
   } else if (g.key == QLatin1String("rulerUnit")) {
     cfg.rulerUnit = static_cast<RulerUnit>(int(o.num));
+  } else if (g.key == QLatin1String("opacity")) {
+    cfg.opacity = o.num / 100.0;
+  } else if (g.key == QLatin1String("imageOpacity")) {
+    cfg.imageOpacity = o.num / 100.0;
+  } else if (g.key == QLatin1String("smoothing")) {
+    cfg.smoothing = int(o.num + 0.5);
+  } else if (g.key == QLatin1String("hardness")) {
+    cfg.hardness = int(o.num + 0.5);
+  } else if (g.key == QLatin1String("holdSens")) {
+    cfg.holdShapeSensitivity = int(o.num + 0.5);
+  } else if (g.key == QLatin1String("holdDelay")) {
+    cfg.holdStillDelayMs = int(o.num + 0.5);
   }
   commit(mode, cfg);
 }

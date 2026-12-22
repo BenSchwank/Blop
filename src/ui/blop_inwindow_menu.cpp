@@ -17,6 +17,7 @@
 #include <QPointer>
 #include <QPropertyAnimation>
 #include <QPushButton>
+#include <QSizePolicy>
 #include <QResizeEvent>
 #include <QScrollArea>
 #include <QTimer>
@@ -322,6 +323,12 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
     btn->setMinimumHeight(itemH);
     btn->setMaximumHeight(itemH);
     btn->setStyleSheet(itemStyle(it.destructive, ctx));
+    btn->ensurePolished();
+    const int iconRoom = ic.isNull() ? 0 : glyphPx + UiScale::dp(8);
+    const int markRoom = rightIc.isNull() ? 0 : glyphPx + UiScale::dp(8);
+    btn->setMinimumWidth(btn->fontMetrics().horizontalAdvance(it.label) +
+                         iconRoom + markRoom + UiScale::dp(28));
+    btn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     btn->setFocusPolicy(Qt::NoFocus);
 
     auto handler = it.handler;
@@ -350,11 +357,17 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
 
   // Keep long command lists (slash menu) from covering the sheet. Items stay
   // 40dp; anything past about eight rows scrolls inside the card.
+  body->setMinimumWidth(0);
   body->adjustSize();
   const int margin = UiScale::dp(12);
-  const int menuCap = qMin(win->height() - 2 * margin, UiScale::dp(360));
-  int targetW = body->sizeHint().width();
+  // Short command lists stay fully visible. The cap only protects very long
+  // menus from running past the sheet.
+  const int menuCap = qMin(win->height() - 2 * margin, UiScale::dp(520));
+  int targetW = qMax(body->sizeHint().width(), body->minimumSizeHint().width());
+  for (QPushButton *btn : body->findChildren<QPushButton *>())
+    targetW = qMax(targetW, btn->minimumWidth() + UiScale::dp(12));
   targetW = qMin(targetW, win->width() - 2 * margin);
+  body->setMinimumWidth(targetW);
   int targetH = totalContentHeight;
   if (totalContentHeight > menuCap) {
     auto *scroll = new QScrollArea(frame);
