@@ -21,6 +21,9 @@ static inline void bakeTransform(QGraphicsItem *item) {
     localToParent =
         localToParent * item->parentItem()->sceneTransform().inverted();
   }
+  // Origin sits at the unbaked bounds center. Leaving it set would apply that
+  // offset again on top of the baked matrix (stroke jumps or vanishes).
+  item->setTransformOriginPoint(QPointF(0, 0));
   item->setTransform(localToParent);
   item->setPos(0, 0);
   item->setRotation(0);
@@ -191,35 +194,79 @@ public:
     QPointF rotHandleView = itemToView.map(rotHandleLocal);
     if (QVector2D(mouseP - rotHandleView).length() < rotateThreshold)
       return Rotate;
-    auto check = [&](QPointF localP) {
-      QPointF handleView = itemToView.map(localP);
-      return QVector2D(mouseP - handleView).length() < scaleThreshold;
-    };
-    if (check(r.topLeft()))
-      return TopLeft;
-    if (check(r.topRight()))
-      return TopRight;
-    if (check(r.bottomLeft()))
-      return BottomLeft;
-    if (check(r.bottomRight()))
-      return BottomRight;
-    if (check(QPointF(r.center().x(), r.top())))
-      return Top;
-    if (check(QPointF(r.center().x(), r.bottom())))
-      return Bottom;
-    if (check(QPointF(r.left(), r.center().y())))
-      return Left;
-    if (check(QPointF(r.right(), r.center().y())))
-      return Right;
+
     QPointF localMouse = sceneTransform().inverted().map(scenePos);
-    if (r.contains(localMouse))
-      return Center;
     // Duenne Striche haben eine sehr flache Bounding-Box. Ein Griffband
     // von etwa 20 View-Pixeln macht Verschieben mit Maus und Stift treffbar,
     // ohne die sichtbare Auswahl zu vergroessern.
     const qreal slop = 20.0 / sy;
-    if (r.adjusted(-slop, -slop, slop, slop).contains(localMouse))
+    const QRectF moveBody = r.adjusted(-slop, -slop, slop, slop);
+    const bool inMoveBody = moveBody.contains(localMouse);
+
+    const QPointF viewA = itemToView.map(r.topLeft());
+    const QPointF viewB = itemToView.map(r.bottomRight());
+    const qreal viewW = qAbs(viewB.x() - viewA.x());
+    const qreal viewH = qAbs(viewB.y() - viewA.y());
+    // 40px handle hits otherwise cover the whole body of a thin stroke, so a
+    // drag meant to move becomes a side-scale and the ink collapses.
+    const bool thinX = viewW < scaleThreshold * 1.25;
+    const bool thinY = viewH < scaleThreshold * 1.25;
+    const bool thin = thinX || thinY;
+    const double bodyGrip = thin ? 14.0 : 16.0;
+
+    auto distView = [&](QPointF localP) {
+      return QVector2D(mouseP - itemToView.map(localP)).length();
+    };
+    auto check = [&](QPointF localP, double threshold) {
+      return distView(localP) < threshold;
+    };
+
+    if (inMoveBody) {
+      if (check(r.topLeft(), bodyGrip))
+        return TopLeft;
+      if (check(r.topRight(), bodyGrip))
+        return TopRight;
+      if (check(r.bottomLeft(), bodyGrip))
+        return BottomLeft;
+      if (check(r.bottomRight(), bodyGrip))
+        return BottomRight;
+      // Side handles on the thin axis sit on top of the stroke body and
+      // would turn a move into a collapse. End handles on the long axis
+      // stay available so a tall or wide stroke can still be scaled.
+      if (!thinY) {
+        if (check(QPointF(r.center().x(), r.top()), bodyGrip))
+          return Top;
+        if (check(QPointF(r.center().x(), r.bottom()), bodyGrip))
+          return Bottom;
+      }
+      if (!thinX) {
+        if (check(QPointF(r.left(), r.center().y()), bodyGrip))
+          return Left;
+        if (check(QPointF(r.right(), r.center().y()), bodyGrip))
+          return Right;
+      }
       return Center;
+    }
+
+    auto checkOuter = [&](QPointF localP) {
+      return distView(localP) < scaleThreshold;
+    };
+    if (checkOuter(r.topLeft()))
+      return TopLeft;
+    if (checkOuter(r.topRight()))
+      return TopRight;
+    if (checkOuter(r.bottomLeft()))
+      return BottomLeft;
+    if (checkOuter(r.bottomRight()))
+      return BottomRight;
+    if (checkOuter(QPointF(r.center().x(), r.top())))
+      return Top;
+    if (checkOuter(QPointF(r.center().x(), r.bottom())))
+      return Bottom;
+    if (checkOuter(QPointF(r.left(), r.center().y())))
+      return Left;
+    if (checkOuter(QPointF(r.right(), r.center().y())))
+      return Right;
     return None;
   }
 
