@@ -180,7 +180,12 @@ void BlopToggleSwitch::paintEvent(QPaintEvent *) {
   const qreal inset = UiScale::dp(2);
   const qreal base = th - 2 * inset; // Knob-Durchmesser 18dp
 
-  QColor trackC = mix(BlopOverlay::inputBg(), BlopOverlay::accent(), m_t);
+  // Im Notiz-Chrome (Seite & Notiz) gilt der Editor-Akzent, nicht Blop-Lila.
+  const QColor accentC =
+      property("blopEditorAccent").toBool()
+          ? BlopOverlay::accent(BlopOverlay::Context::Editor)
+          : BlopOverlay::accent();
+  QColor trackC = mix(BlopOverlay::inputBg(), accentC, m_t);
   if (underMouse() && isEnabled()) {
     trackC = trackC.lighter(BlopTheme::instance().isDark() ? 115 : 106);
   }

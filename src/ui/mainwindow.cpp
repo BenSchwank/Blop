@@ -16137,6 +16137,7 @@ void MainWindow::setupRightSidebar() {
             .arg(BlopStyle::paperInk().name(QColor::HexRgb)));
     lay->addWidget(lbl, 1);
     auto *sw = new BlopToggleSwitch(row);
+    sw->setProperty("blopEditorAccent", true);
     sw->setObjectName(objName);
     sw->setChecked(on);
     lay->addWidget(sw, 0);
@@ -16177,7 +16178,8 @@ void MainWindow::setupRightSidebar() {
   });
 
   // Links/Rechts-Wahlen: glide-Segmente statt nativer Radios.
-  const QString optSegQss = BlopStyle::paperSegmentQss();
+  const QString optSegQss =
+      BlopOverlay::segmentQss(BlopOverlay::Context::Editor);
   auto makeSegRow = [&](const QString &caption, const QString &rowName,
                         bool rightChecked) -> QButtonGroup * {
     auto *lbl = new QLabel(caption, optContent);
@@ -16198,8 +16200,9 @@ void MainWindow::setupRightSidebar() {
       auto *b = new QPushButton(labels[i], row);
       b->setCheckable(true);
       b->setCursor(Qt::PointingHandCursor);
-      b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
+      b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
       b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+      b->setObjectName(QStringLiteral("pageSettingsSideSeg"));
       b->setStyleSheet(optSegQss);
       bg->addButton(b, i);
       if ((i == 1) == rightChecked)
@@ -16207,7 +16210,8 @@ void MainWindow::setupRightSidebar() {
       lay->addWidget(b);
     }
     BlopSegmentGlide::attach(
-        row, []() { return BlopStyle::paperSegmentCheckedFill(); },
+        row,
+        []() { return BlopOverlay::accentSoft(BlopOverlay::Context::Editor); },
         UiScale::dp(10));
     optLayout->addWidget(row);
     return bg;
@@ -16265,7 +16269,7 @@ void MainWindow::setupRightSidebar() {
   m_btnColorWhite->setChecked(NoteChrome::isDark() == false);
   m_btnColorWhite->setCursor(Qt::PointingHandCursor);
   m_btnColorWhite->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-  m_btnColorWhite->setFixedHeight(UiScale::dp(60));
+  m_btnColorWhite->setFixedHeight(UiScale::dp(44));
   connect(m_btnColorWhite, &QPushButton::clicked, this, [this]() {
     NoteChrome::setMode(NoteChrome::Mode::Light);
     setPageColor(false);
@@ -16277,7 +16281,7 @@ void MainWindow::setupRightSidebar() {
   m_btnColorDark->setChecked(NoteChrome::isDark());
   m_btnColorDark->setCursor(Qt::PointingHandCursor);
   m_btnColorDark->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-  m_btnColorDark->setFixedHeight(UiScale::dp(60));
+  m_btnColorDark->setFixedHeight(UiScale::dp(44));
   connect(m_btnColorDark, &QPushButton::clicked, this, [this]() {
     NoteChrome::setMode(NoteChrome::Mode::Dark);
     setPageColor(true);
@@ -16576,70 +16580,40 @@ void MainWindow::setupRightSidebar() {
       m_comboToolbarStyle->hide();
   }
 
-  // Aus/An-Segmentzeile (K/J-Sprache wie der Rest des Sheets).
+  // An/Aus-Zeile: Label links, Squash-Switch rechts — gleiche Sprache wie
+  // der Optionen-Tab und die App-Einstellungen (keine Riesen-Segmente).
   auto makeToggleRow = [&](const QString &label, bool on,
-                           QWidget *parent) -> QPair<QPushButton *, QPushButton *> {
-    QLabel *lbl = new QLabel(label, parent);
-    lbl->setStyleSheet(QStringLiteral(
-        "color: %1; font-size: 12px; background: transparent;"
-        "padding-top: 2px;")
-                           .arg(BlopStyle::paperInkMuted().name(
-                               QColor::HexRgb)));
-    toolsLayout->addWidget(lbl);
+                           QWidget *parent) -> BlopToggleSwitch * {
     auto *row = new QWidget(parent);
-    row->setObjectName(QStringLiteral("pageSettingsToggleRow"));
+    row->setObjectName(QStringLiteral("pageSettingsSwitchRow"));
     auto *lay = new QHBoxLayout(row);
     lay->setContentsMargins(0, 0, 0, 0);
-    lay->setSpacing(UiScale::dp(8));
-    auto *bOff = new QPushButton(QStringLiteral("Aus"), row);
-    auto *bOn = new QPushButton(QStringLiteral("An"), row);
-    auto *bg = new QButtonGroup(row);
-    bg->setExclusive(true);
-    bg->addButton(bOff, 0);
-    bg->addButton(bOn, 1);
-    for (QPushButton *b : {bOff, bOn}) {
-      b->setCheckable(true);
-      b->setCursor(Qt::PointingHandCursor);
-      b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
-      b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-      b->setStyleSheet(toolSegQss);
-      lay->addWidget(b);
-    }
-    (on ? bOn : bOff)->setChecked(true);
-    // Gleitende Pill (Tap-Glide) auf der Aus/An-Zeile.
-    BlopSegmentGlide::attach(
-        row, []() { return BlopStyle::paperSegmentCheckedFill(); },
-        UiScale::dp(10));
+    lay->setSpacing(UiScale::dp(BlopStyle::controlGapDp()));
+    auto *lbl = new QLabel(label, row);
+    lbl->setStyleSheet(
+        QStringLiteral("color: %1; font-size: 12px; background: transparent;")
+            .arg(BlopStyle::paperInk().name(QColor::HexRgb)));
+    lay->addWidget(lbl, 1);
+    auto *sw = new BlopToggleSwitch(row);
+    sw->setProperty("blopEditorAccent", true);
+    sw->setChecked(on);
+    lay->addWidget(sw, 0);
     toolsLayout->addWidget(row);
-    return {bOff, bOn};
+    return sw;
   };
 
-  {
-    const auto pair =
-        makeToggleRow(QStringLiteral("MINT-Werkzeuge"),
-                      noteMintToolsVisible(), toolsContent);
-    connect(pair.second, &QPushButton::clicked, this, [this]() {
-      if (m_noteToolbars)
-        m_noteToolbars->setMintToolsVisible(true);
-      else
-        setNoteMintToolsVisible(true);
-    });
-    connect(pair.first, &QPushButton::clicked, this, [this]() {
-      if (m_noteToolbars)
-        m_noteToolbars->setMintToolsVisible(false);
-      else
-        setNoteMintToolsVisible(false);
-    });
-  }
-  {
-    const auto pair =
-        makeToggleRow(QStringLiteral("Eigenschaften-Panel"),
-                      m_toolPropertiesVisible, toolsContent);
-    connect(pair.second, &QPushButton::clicked, this,
-            [this]() { setToolPropertiesVisible(true); });
-    connect(pair.first, &QPushButton::clicked, this,
-            [this]() { setToolPropertiesVisible(false); });
-  }
+  connect(makeToggleRow(QStringLiteral("MINT-Werkzeuge"),
+                        noteMintToolsVisible(), toolsContent),
+          &QAbstractButton::toggled, this, [this](bool on) {
+            if (m_noteToolbars)
+              m_noteToolbars->setMintToolsVisible(on);
+            else
+              setNoteMintToolsVisible(on);
+          });
+  connect(makeToggleRow(QStringLiteral("Eigenschaften-Panel"),
+                        m_toolPropertiesVisible, toolsContent),
+          &QAbstractButton::toggled, this,
+          [this](bool on) { setToolPropertiesVisible(on); });
 
   // Saemtliche Einstellungs-Gruppen pro Werkzeug (volles Modell):
   // Farbe = Swatch-Reihe, Staerke/Choice = Segmente, Toggle = Schalter,
@@ -16716,7 +16690,7 @@ void MainWindow::setupRightSidebar() {
           b->setCheckable(true);
           b->setCursor(Qt::PointingHandCursor);
           b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
-          b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+          b->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
           b->setStyleSheet(toolSegQss);
           b->setChecked(
               NoteToolSettings::optState(g, i, modeCfg) == 1);
@@ -16726,6 +16700,8 @@ void MainWindow::setupRightSidebar() {
                     NoteToolSettings::toggleOpt(mode, g, i);
                   });
         }
+        // Schalter-Chips linksbuendig statt ueber die volle Breite gezogen.
+        lay->addStretch(1);
       } else {
         auto *bg = new QButtonGroup(row);
         bg->setExclusive(true);
@@ -16991,25 +16967,28 @@ void MainWindow::refreshPageSettingsTheme() {
       b->setStyleSheet(segmentBtnQss);
     }
   }
+  for (QPushButton *b : m_pageSettingsCard->findChildren<QPushButton *>(
+           QStringLiteral("pageSettingsSideSeg")))
+    b->setStyleSheet(segmentBtnQss);
   // Theme-Kacheln (Hell/Dunkel): Kartenflaeche + Akzent-Rahmen im Checked.
   const QString themeTileQss = QStringLiteral(
       "QPushButton {"
       "  background: %1; color: %2; border: 2px solid %3;"
-      "  border-radius: %4px; padding: 10px 12px; min-height: %5px;"
-      "  max-height: %5px; font-size: 14px; font-weight: 700;"
+      "  border-radius: %4px; padding: 4px 12px; min-height: %5px;"
+      "  max-height: %5px; font-size: 13px; font-weight: 600;"
       "  text-align: center; }"
       "QPushButton:checked {"
       "  background: %6; color: %7; border: 2px solid %7; }"
       "QPushButton:hover:!checked { background: %8; border-color: %7; }")
       .arg(surfaceMuted, textPrimary, border, QString::number(radLg),
-           QString::number(UiScale::dp(60)), accentSoft, accent,
+           QString::number(UiScale::dp(44)), accentSoft, accent,
            BlopOverlay::css(BlopOverlay::hoverFill()));
   if (m_btnColorWhite) {
-    m_btnColorWhite->setFixedHeight(UiScale::dp(60));
+    m_btnColorWhite->setFixedHeight(UiScale::dp(44));
     m_btnColorWhite->setStyleSheet(themeTileQss);
   }
   if (m_btnColorDark) {
-    m_btnColorDark->setFixedHeight(UiScale::dp(60));
+    m_btnColorDark->setFixedHeight(UiScale::dp(44));
     m_btnColorDark->setStyleSheet(themeTileQss);
   }
   const QString inputBtnQss =
@@ -17062,11 +17041,11 @@ void MainWindow::refreshPageSettingsTheme() {
   if (m_comboProfiles) m_comboProfiles->setStyleSheet(comboQss);
 
   const QString sliderQss = QStringLiteral(
-      "QSlider::groove:horizontal { border: 1px solid %1; height: 8px;"
-      "  background: %2; margin: 2px 0; border-radius: 4px; }"
-      "QSlider::sub-page:horizontal { background: %3; border-radius: 4px; }"
+      "QSlider::groove:horizontal { border: 0px solid %1; height: 4px;"
+      "  background: %2; margin: 2px 0; border-radius: 2px; }"
+      "QSlider::sub-page:horizontal { background: %3; border-radius: 2px; }"
       "QSlider::handle:horizontal { background: #FFFFFF; border: 2px solid %3;"
-      "  width: 18px; height: 18px; margin: -7px 0; border-radius: 9px; }")
+      "  width: 12px; height: 12px; margin: -6px 0; border-radius: 8px; }")
       .arg(border, surfaceMuted, accent);
   if (m_sliderGridSpacing) m_sliderGridSpacing->setStyleSheet(sliderQss);
   if (m_sliderToolbarScale) m_sliderToolbarScale->setStyleSheet(sliderQss);
@@ -17078,14 +17057,14 @@ void MainWindow::refreshPageSettingsTheme() {
   const QString toolChipQss =
       segmentBtnQss + QStringLiteral(
                           "QPushButton {"
-                          "  padding: 8px 16px;"
+                          "  padding: 4px 14px;"
                           "  border-radius: %1px;"
                           "  font-size: 13px;"
                           "  min-height: %2px;"
                           "}")
-                          .arg(QString::number(UiScale::dp(11)),
+                          .arg(QString::number(UiScale::dp(9)),
                                QString::number(UiScale::dp(
-                                   BlopStyle::touchTargetMinDp())));
+                                   BlopStyle::touchTargetMinDp() - 12)));
   if (m_pageSettingsTabTools) {
     for (QPushButton *b :
          m_pageSettingsTabTools->findChildren<QPushButton *>()) {
@@ -18162,13 +18141,13 @@ void MainWindow::setPageSettingsOverlayVisible(bool show) {
     // ein setPreferredCardWidth() danach verliert gegen die laufende
     // Start-Animation, die die alte 420dp-Geometrie als Endwert haelt.
     const int targetW = qBound(UiScale::dp(520),
-                               int(width() * 0.64),
+                               qMin(int(width() * 0.80), UiScale::dp(1100)),
                                qMax(1, width() - 2 * UiScale::dp(24)));
     m_pageSettingsCard->setMinimumWidth(qMin(UiScale::dp(560), targetW));
     m_pageSettingsCard->setMinimumHeight(0);
     m_pageSettingsModal = BlopModal::present(
         this, m_pageSettingsCard, BlopModal::Mode::Card,
-        QStringLiteral("Seite & Notiz"), targetW);
+        QStringLiteral("Seite & Notiz"), targetW, 0.90);
     if (m_pageSettingsModal) {
 #else
     m_pageSettingsModal = BlopModal::present(this, m_pageSettingsCard,

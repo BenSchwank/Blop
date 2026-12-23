@@ -297,8 +297,8 @@ const SatinPal &satinPal() {
       QColor(255, 255, 255, 235), QColor(0, 0, 0, 26), QColor(0x26, 0x28, 0x2E),
       QColor(0x7C, 0x80, 0x8A), QColor(0, 0, 0, 12)};
   static const SatinPal dark{
-      QColor(0x3A, 0x3B, 0x40), QColor(0x27, 0x28, 0x2C), QColor(0, 0, 0, 130),
-      QColor(255, 255, 255, 44), QColor(255, 255, 255, 22),
+      QColor(0x30, 0x31, 0x35), QColor(0x2A, 0x2B, 0x2F), QColor(255, 255, 255, 24),
+      QColor(255, 255, 255, 10), QColor(255, 255, 255, 22),
       QColor(0xEC, 0xED, 0xF0), QColor(0x8E, 0x93, 0x9E),
       QColor(255, 255, 255, 16)};
   return NoteChrome::isDark() ? dark : light;
@@ -309,11 +309,11 @@ void paintSatinPlate(QPainter &p, const QRectF &plate, qreal rad) {
   // Mehrschichtiger weicher Schatten.
   p.setPen(Qt::NoPen);
   for (int i = 5; i >= 1; --i) {
-    p.setBrush(QColor(0, 0, 0, NoteChrome::isDark() ? 10 : 5));
+    p.setBrush(QColor(0, 0, 0, NoteChrome::isDark() ? 7 : 4));
     p.drawRoundedRect(plate.translated(0, i * 0.9), rad + i * 0.5, rad + i * 0.5);
   }
-  p.setBrush(QColor(0, 0, 0, NoteChrome::isDark() ? 70 : 34));
-  p.drawRoundedRect(plate.translated(0, 2), rad, rad);
+  p.setBrush(QColor(0, 0, 0, NoteChrome::isDark() ? 36 : 18));
+  p.drawRoundedRect(plate.translated(0, 1.5), rad, rad);
   QLinearGradient g(plate.topLeft(), plate.bottomLeft());
   g.setColorAt(0.0, P.body0);
   g.setColorAt(1.0, P.body1);
@@ -329,13 +329,13 @@ void paintSatinPlate(QPainter &p, const QRectF &plate, qreal rad) {
 /// Aktiv-Pille wie im Rad: Akzent-Verlauf mit zartem Halo.
 void paintAccentPill(QPainter &p, const QRectF &r, qreal rad) {
   QColor halo = kAccent();
-  halo.setAlpha(46);
+  halo.setAlpha(0);
   p.setPen(Qt::NoPen);
   p.setBrush(halo);
   p.drawRoundedRect(r.adjusted(-2.5, -2.5, 2.5, 2.5), rad + 2.5, rad + 2.5);
   QLinearGradient g(r.topLeft(), r.bottomLeft());
-  g.setColorAt(0.0, kAccent().lighter(112));
-  g.setColorAt(1.0, kAccent().darker(108));
+  g.setColorAt(0.0, kAccent().lighter(104));
+  g.setColorAt(1.0, kAccent().darker(102));
   p.setBrush(g);
   p.drawRoundedRect(r, rad, rad);
 }
@@ -999,10 +999,10 @@ QPoint NoteFloatToolbar::studioAnchorGlobal() const {
 
 void NoteFloatToolbar::rebuildTiles() {
   m_tiles.clear();
-  const qreal tool = UiScale::dp(36);
-  const qreal swatch = UiScale::dp(22);
-  const qreal widthBtn = UiScale::dp(96);
-  const qreal shadow = UiScale::dp(6);
+  const qreal tool = UiScale::dp(32);
+  const qreal swatch = UiScale::dp(20);
+  const qreal widthBtn = UiScale::dp(86);
+  const qreal shadow = UiScale::dp(5);
   const int surfaceW = parentWidget() ? parentWidget()->width() : 1600;
   const int hudReserve = UiScale::dp(220); // PageHud + margins
   const int maxDockW = qMax(UiScale::dp(280), surfaceW - hudReserve);
@@ -1013,7 +1013,7 @@ void NoteFloatToolbar::rebuildTiles() {
   qreal swatchGap = UiScale::dp(8);
   qreal sep = UiScale::dp(12);
   qreal padX = UiScale::dp(6);
-  const qreal padY = UiScale::dp(6);
+  const qreal padY = UiScale::dp(5);
 
   auto estimate = [&](bool withSwatches, qreal g, qreal sg, qreal s,
                       qreal px) {
@@ -1058,7 +1058,7 @@ void NoteFloatToolbar::rebuildTiles() {
     showSwatches = false;
 
   qreal x = padX;
-  const qreal y = shadow + padY;
+  const qreal y = 1 + padY;
 
   auto push = [&](NoteToolTile t, qreal w, qreal h) {
     t.rect = QRectF(x, y + (tool - h) / 2.0, w, h);
@@ -1110,7 +1110,7 @@ void NoteFloatToolbar::rebuildTiles() {
     NoteToolTile t;
     t.action = NoteToolTile::Width;
     t.icon = QStringLiteral("pen");
-    push(t, widthBtn, UiScale::dp(32));
+    push(t, widthBtn, UiScale::dp(28));
   }
   separator();
   toolTile("undo", ToolMode::Pen);
@@ -1121,7 +1121,7 @@ void NoteFloatToolbar::rebuildTiles() {
   m_tiles.last().action = NoteToolTile::More;
 
   const int w = int(std::ceil(x + padX - gap + shadow));
-  const int h = int(shadow + padY + tool + padY + shadow);
+  const int h = int(std::ceil(1 + padY + tool + padY + shadow));
   if (width() != w || height() != h)
     setFixedSize(w, h);
   if (QWidget *p = parentWidget()) {
@@ -1133,13 +1133,13 @@ void NoteFloatToolbar::rebuildTiles() {
 }
 
 void NoteFloatToolbar::paintSkin(QPainter &p) {
-  const QRectF plate = QRectF(rect()).adjusted(1, 1, -7, -7);
-  paintSatinPlate(p, plate, UiScale::dp(15));
+  const QRectF plate = QRectF(rect()).adjusted(1, 1, -UiScale::dp(5), -UiScale::dp(5));
+  paintSatinPlate(p, plate, UiScale::dp(13));
   p.setPen(QPen(satinPal().hairline, 1));
   for (const NoteToolTile &t : m_tiles) {
     if (t.action == NoteToolTile::Gap)
-      p.drawLine(QPointF(t.rect.center().x(), plate.top() + 12),
-                 QPointF(t.rect.center().x(), plate.bottom() - 12));
+      p.drawLine(QPointF(t.rect.center().x(), plate.top() + UiScale::dp(10)),
+                 QPointF(t.rect.center().x(), plate.bottom() - UiScale::dp(10)));
   }
 }
 
@@ -1153,7 +1153,7 @@ void NoteFloatToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index) 
         t.tint.isValid() && cur.isValid() && t.tint.rgb() == cur.rgb();
     QRectF r = t.rect;
     if (on)
-      r = QRectF(r.center().x() - 12, r.center().y() - 12, 24, 24);
+      r = QRectF(r.center().x() - 11, r.center().y() - 11, 22, 22);
     p.setBrush(t.tint);
     if (on) {
       // Offset ring: plate gap then contrasting outer.
@@ -1193,7 +1193,7 @@ void NoteFloatToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index) 
     p.setBrush(hoverW ? (dark ? QColor(255, 255, 255, 26) : QColor(0, 0, 0, 16))
                       : (dark ? QColor(255, 255, 255, 14) : QColor(0, 0, 0, 7)));
     p.drawRoundedRect(t.rect, UiScale::dp(9), UiScale::dp(9));
-    const QPointF dc(t.rect.left() + UiScale::dp(17), t.rect.center().y());
+    const QPointF dc(t.rect.left() + UiScale::dp(15), t.rect.center().y());
     const qreal dr = qMin<qreal>(3.0 + sizeVal * 0.35, 9.0);
     p.setPen(Qt::NoPen);
     p.setBrush(ink.isValid() ? ink : QColor(0x9A, 0x9E, 0xA8));
@@ -1206,7 +1206,7 @@ void NoteFloatToolbar::paintTile(QPainter &p, const NoteToolTile &t, int index) 
     f.setPixelSize(UiScale::dp(12));
     f.setWeight(QFont::DemiBold);
     p.setFont(f);
-    p.drawText(t.rect.adjusted(UiScale::dp(30), 0, -UiScale::dp(18), 0),
+    p.drawText(t.rect.adjusted(UiScale::dp(27), 0, -UiScale::dp(18), 0),
                Qt::AlignVCenter | Qt::AlignLeft,
                QStringLiteral("%1 pt").arg(w));
     // Chevron.
