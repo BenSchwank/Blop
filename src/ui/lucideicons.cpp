@@ -29,6 +29,10 @@ const char *const kChartSpline[] = {
     nullptr};
 const char *const kCircle[] = {
     "<circle cx=\"12\" cy=\"12\" r=\"10\" />", nullptr};
+const char *const kEllipsis[] = {
+    "<circle cx=\"12\" cy=\"12\" r=\"1\" />",
+    "<circle cx=\"19\" cy=\"12\" r=\"1\" />",
+    "<circle cx=\"5\" cy=\"12\" r=\"1\" />", nullptr};
 const char *const kEllipsisVertical[] = {
     "<circle cx=\"12\" cy=\"12\" r=\"1\" />",
     "<circle cx=\"12\" cy=\"5\" r=\"1\" />",
@@ -423,6 +427,7 @@ const LucideIcon kIcons[] = {
     {"code", kCode},
     {"copy", kCopy},
     {"download", kDownload},
+    {"ellipsis", kEllipsis},
     {"ellipsis-vertical", kEllipsisVertical},
     {"eraser", kEraser},
     {"external-link", kExternalLink},
@@ -879,8 +884,11 @@ const QHash<QString, QString> &lucideMap() {
       {QStringLiteral("undo"), QStringLiteral("undo-2")},
       {QStringLiteral("redo"), QStringLiteral("redo-2")},
       {QStringLiteral("settings"), QStringLiteral("sliders-horizontal")},
-      {QStringLiteral("more"), QStringLiteral("ellipsis-vertical")},
+      {QStringLiteral("more"), QStringLiteral("ellipsis")},
       {QStringLiteral("more_pill"), QStringLiteral("ellipsis-vertical")},
+      {QStringLiteral("ellipsis"), QStringLiteral("ellipsis")},
+      {QStringLiteral("gear"), QStringLiteral("settings")},
+      {QStringLiteral("sliders_horizontal"), QStringLiteral("sliders-horizontal")},
       {QStringLiteral("add"), QStringLiteral("plus")},
       {QStringLiteral("plus"), QStringLiteral("plus")},
       {QStringLiteral("zoom_in"), QStringLiteral("zoom-in")},

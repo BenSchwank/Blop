@@ -4956,9 +4956,47 @@ void MainWindow::setupTitleBar() {
   navLayout->addSpacing(4);
 #endif
 
+#ifndef Q_OS_ANDROID
+  // Lesezeichen + Notiz-Einstellungen — echte Titelleisten-Aktionen statt
+  // versteckt im Notiz-⋯ / linker Leiste.
+  m_btnNoteBookmark = new ModernButton(m_topNavControls);
+  m_btnNoteBookmark->setIcon(
+      createModernIcon(QStringLiteral("bookmark"), BlopTheme::textSecondary()));
+  m_btnNoteBookmark->setText(QString());
+  m_btnNoteBookmark->setToolButtonStyle(Qt::ToolButtonIconOnly);
+  m_btnNoteBookmark->setFixedSize(kTitleBarNavH, kTitleBarNavH);
+  m_btnNoteBookmark->setIconSize(
+      QSize(kTitleBarNavH - 6, kTitleBarNavH - 6));
+  m_btnNoteBookmark->setToolTip(QStringLiteral("Lesezeichen der Notiz"));
+  m_btnNoteBookmark->setCursor(Qt::PointingHandCursor);
+  m_btnNoteBookmark->setStyleSheet(
+      BlopStyle::quietIconButtonQss(BlopStyle::radiusMdDp()));
+  connect(m_btnNoteBookmark, &QAbstractButton::clicked, this,
+          &MainWindow::showNoteBookmarksMenu);
+  m_btnNoteBookmark->hide();
+  navLayout->addWidget(m_btnNoteBookmark);
+
+  m_btnNoteSettings = new ModernButton(m_topNavControls);
+  m_btnNoteSettings->setIcon(
+      createModernIcon(QStringLiteral("gear"), BlopTheme::textSecondary()));
+  m_btnNoteSettings->setText(QString());
+  m_btnNoteSettings->setToolButtonStyle(Qt::ToolButtonIconOnly);
+  m_btnNoteSettings->setFixedSize(kTitleBarNavH, kTitleBarNavH);
+  m_btnNoteSettings->setIconSize(
+      QSize(kTitleBarNavH - 6, kTitleBarNavH - 6));
+  m_btnNoteSettings->setToolTip(QStringLiteral("Seite & Notiz — Einstellungen"));
+  m_btnNoteSettings->setCursor(Qt::PointingHandCursor);
+  m_btnNoteSettings->setStyleSheet(
+      BlopStyle::quietIconButtonQss(BlopStyle::radiusMdDp()));
+  connect(m_btnNoteSettings, &QAbstractButton::clicked, this,
+          [this]() { showPageSettingsTab(0); });
+  m_btnNoteSettings->hide();
+  navLayout->addWidget(m_btnNoteSettings);
+#endif
+
   m_btnEditorNoteOverflow = new ModernButton(m_topNavControls);
   m_btnEditorNoteOverflow->setIcon(
-      createModernIcon(QStringLiteral("more_pill"), BlopTheme::textSecondary()));
+      createModernIcon(QStringLiteral("more"), BlopTheme::textSecondary()));
   m_btnEditorNoteOverflow->setText(QString());
   m_btnEditorNoteOverflow->setToolButtonStyle(Qt::ToolButtonIconOnly);
   m_btnEditorNoteOverflow->setFixedSize(kTitleBarNavH, kTitleBarNavH);
@@ -7414,7 +7452,8 @@ void MainWindow::applyProfile(const UiProfile &profile) {
 #ifndef Q_OS_ANDROID
     // Desktop-Titelleiste: ⋯ + Seitenmanager — feste Maße aus setupTitleBar(),
     // nicht durch Profil-„Button-Größe“ überschreiben (war immer wieder winzig).
-    if (btn == m_btnEditorNoteOverflow || btn == m_btnTitleBarPageManager) {
+    if (btn == m_btnEditorNoteOverflow || btn == m_btnTitleBarPageManager ||
+        btn == m_btnNoteBookmark || btn == m_btnNoteSettings) {
       continue;
     }
 #endif
@@ -16077,28 +16116,39 @@ void MainWindow::setupRightSidebar() {
   // --- Seitenleisten-Layout (hide / move) ---
   optLayout->addWidget(
       sectionLabel(QStringLiteral("SEITENLEISTE"), optContent));
-  auto *cbLeftRail = new QCheckBox(
-      QStringLiteral("Linke Werkzeugleiste anzeigen"), optContent);
-  cbLeftRail->setObjectName(QStringLiteral("pageSettingsLeftRailVisible"));
-  cbLeftRail->setChecked(m_noteLeftRailPrefVisible);
-  cbLeftRail->setStyleSheet(
-      QStringLiteral("QCheckBox { color: %1; background: transparent; "
-                     "spacing: 8px; font-size: 12px; min-height: %2px; }"
-                     "QCheckBox::indicator { width: 16px; height: 16px; }")
-          .arg(BlopStyle::paperInk().name(QColor::HexRgb),
-               QString::number(UiScale::dp(BlopStyle::touchTargetMinDp() - 8))));
-  connect(cbLeftRail, &QCheckBox::toggled, this, [this](bool on) {
+
+  // An/Aus-Zeilen: Label links, Squash-Switch rechts (gleiche Sprache
+  // wie die App-Einstellungen — kein nativer Checkbox-Look).
+  auto makeSwitchRow = [&](const QString &label, const QString &objName,
+                           bool on) -> BlopToggleSwitch * {
+    auto *row = new QWidget(optContent);
+    auto *lay = new QHBoxLayout(row);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(UiScale::dp(BlopStyle::controlGapDp()));
+    auto *lbl = new QLabel(label, row);
+    lbl->setStyleSheet(
+        QStringLiteral("color: %1; font-size: 12px; background: transparent;")
+            .arg(BlopStyle::paperInk().name(QColor::HexRgb)));
+    lay->addWidget(lbl, 1);
+    auto *sw = new BlopToggleSwitch(row);
+    sw->setObjectName(objName);
+    sw->setChecked(on);
+    lay->addWidget(sw, 0);
+    optLayout->addWidget(row);
+    return sw;
+  };
+  auto *cbLeftRail = makeSwitchRow(
+      QStringLiteral("Linke Werkzeugleiste anzeigen"),
+      QStringLiteral("pageSettingsLeftRailVisible"), m_noteLeftRailPrefVisible);
+  connect(cbLeftRail, &QAbstractButton::toggled, this, [this](bool on) {
     m_noteLeftRailPrefVisible = on;
     persistPageChromePrefs();
     applyPageChromePrefs();
   });
-  optLayout->addWidget(cbLeftRail);
-
-  auto *cbPages = new QCheckBox(
-      QStringLiteral("Seiten-Reiter anzeigen"), optContent);
-  cbPages->setObjectName(QStringLiteral("pageSettingsPagesVisible"));
-  cbPages->setChecked(m_pageBookmarkRailPref);
-  connect(cbPages, &QCheckBox::toggled, this, [this](bool on) {
+  auto *cbPages = makeSwitchRow(
+      QStringLiteral("Seiten-Reiter anzeigen"),
+      QStringLiteral("pageSettingsPagesVisible"), m_pageBookmarkRailPref);
+  connect(cbPages, &QAbstractButton::toggled, this, [this](bool on) {
     if (m_pageBookmarkRail) {
       setPageBookmarkRailPref(on);
       return;
@@ -16119,68 +16169,62 @@ void MainWindow::setupRightSidebar() {
     }
     positionNoteChrome();
   });
-  optLayout->addWidget(cbPages);
 
-  auto *lblEdge = new QLabel(QStringLiteral("Position:"), optContent);
-  lblEdge->setObjectName(QStringLiteral("pageSettingsRailEdgeLabel"));
-  lblEdge->setStyleSheet(
-      QStringLiteral("color: %1; font-size: 11px; background: transparent;")
-          .arg(BlopStyle::paperInkMuted().name(QColor::HexRgb)));
-  optLayout->addWidget(lblEdge);
-  auto *edgeRow = new QWidget(optContent);
-  auto *edgeLay = new QHBoxLayout(edgeRow);
-  edgeLay->setContentsMargins(0, 0, 0, 0);
-  edgeLay->setSpacing(12);
-  auto *rLeft = new QRadioButton(QStringLiteral("Links"), edgeRow);
-  auto *rRight = new QRadioButton(QStringLiteral("Rechts"), edgeRow);
-  const QString radioCss = QStringLiteral(
-      "QRadioButton { color: %1; background: transparent; "
-      "font-size: 12px; spacing: 6px; min-height: %2px; }")
-      .arg(BlopStyle::paperInk().name(QColor::HexRgb),
-           QString::number(UiScale::dp(BlopStyle::touchTargetMinDp() - 8)));
-  rLeft->setStyleSheet(radioCss);
-  rRight->setStyleSheet(radioCss);
-  rLeft->setChecked(!m_pageRailOnRight);
-  rRight->setChecked(m_pageRailOnRight);
-  auto *edgeGroup = new QButtonGroup(edgeRow);
-  edgeGroup->addButton(rLeft, 0);
-  edgeGroup->addButton(rRight, 1);
+  // Links/Rechts-Wahlen: glide-Segmente statt nativer Radios.
+  const QString optSegQss = BlopStyle::paperSegmentQss();
+  auto makeSegRow = [&](const QString &caption, const QString &rowName,
+                        bool rightChecked) -> QButtonGroup * {
+    auto *lbl = new QLabel(caption, optContent);
+    lbl->setStyleSheet(
+        QStringLiteral("color: %1; font-size: 11px; background: transparent;")
+            .arg(BlopStyle::paperInkMuted().name(QColor::HexRgb)));
+    optLayout->addWidget(lbl);
+    auto *row = new QWidget(optContent);
+    row->setObjectName(rowName);
+    auto *lay = new QHBoxLayout(row);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(UiScale::dp(8));
+    auto *bg = new QButtonGroup(row);
+    bg->setExclusive(true);
+    const QStringList labels = {QStringLiteral("Links"),
+                                QStringLiteral("Rechts")};
+    for (int i = 0; i < labels.size(); ++i) {
+      auto *b = new QPushButton(labels[i], row);
+      b->setCheckable(true);
+      b->setCursor(Qt::PointingHandCursor);
+      b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
+      b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+      b->setStyleSheet(optSegQss);
+      bg->addButton(b, i);
+      if ((i == 1) == rightChecked)
+        b->setChecked(true);
+      lay->addWidget(b);
+    }
+    BlopSegmentGlide::attach(
+        row, []() { return BlopStyle::paperSegmentCheckedFill(); },
+        UiScale::dp(10));
+    optLayout->addWidget(row);
+    return bg;
+  };
+
+  auto *edgeGroup = makeSegRow(QStringLiteral("Position:"),
+                               QStringLiteral("pageSettingsEdgeRow"),
+                               m_pageRailOnRight);
   connect(edgeGroup, &QButtonGroup::idClicked, this, [this](int id) {
     m_pageRailOnRight = (id == 1);
     persistPageChromePrefs();
     positionNoteChrome();
   });
-  edgeLay->addWidget(rLeft);
-  edgeLay->addWidget(rRight);
-  edgeLay->addStretch();
-  optLayout->addWidget(edgeRow);
 
   // HUD-Pille (Undo/Zoom) — Seite waehlbar.
-  auto *lblHud = new QLabel(QStringLiteral("HUD-Position:"), optContent);
-  lblHud->setObjectName(QStringLiteral("pageSettingsHudLabel"));
-  lblHud->setStyleSheet(
-      QStringLiteral("color: %1; font-size: 11px; background: transparent;")
-          .arg(BlopStyle::paperInkMuted().name(QColor::HexRgb)));
-  optLayout->addWidget(lblHud);
-  auto *hudRow = new QWidget(optContent);
-  hudRow->setObjectName(QStringLiteral("pageSettingsHudRow"));
-  auto *hudLay = new QHBoxLayout(hudRow);
-  hudLay->setContentsMargins(0, 0, 0, 0);
-  hudLay->setSpacing(12);
-  auto *rHudLeft = new QRadioButton(QStringLiteral("Links"), hudRow);
-  auto *rHudRight = new QRadioButton(QStringLiteral("Rechts"), hudRow);
-  rHudLeft->setStyleSheet(radioCss);
-  rHudRight->setStyleSheet(radioCss);
   const bool hudRightNow =
       QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
           .value(QStringLiteral("ui/zoom_hud_side"),
                  QStringLiteral("left"))
           .toString() == QLatin1String("right");
-  rHudLeft->setChecked(!hudRightNow);
-  rHudRight->setChecked(hudRightNow);
-  auto *hudGroup = new QButtonGroup(hudRow);
-  hudGroup->addButton(rHudLeft, 0);
-  hudGroup->addButton(rHudRight, 1);
+  auto *hudGroup = makeSegRow(QStringLiteral("HUD-Position:"),
+                              QStringLiteral("pageSettingsHudRow"),
+                              hudRightNow);
   connect(hudGroup, &QButtonGroup::idClicked, this, [this](int id) {
     QSettings(QStringLiteral("Blop"), QStringLiteral("BlopApp"))
         .setValue(QStringLiteral("ui/zoom_hud_side"),
@@ -16188,10 +16232,6 @@ void MainWindow::setupRightSidebar() {
                           : QStringLiteral("left"));
     positionNoteChrome();
   });
-  hudLay->addWidget(rHudLeft);
-  hudLay->addWidget(rHudRight);
-  hudLay->addStretch();
-  optLayout->addWidget(hudRow);
 #endif
 
   QLabel *lblGrid = new QLabel(QStringLiteral("Rasterabstand (px):"), optContent);
@@ -17825,6 +17865,15 @@ void MainWindow::updateSidebarState() {
     if (m_btnEditorNoteOverflow)
       m_btnEditorNoteOverflow->setVisible(inNotesMode && showNoteOverflow);
 #ifndef Q_OS_ANDROID
+    // Lesezeichen = Seiten-Lesezeichen → nur A4-MultiPage; Settings für
+    // jeden Editor mit Seite-&-Notiz-Overlay.
+    if (m_btnNoteBookmark)
+      m_btnNoteBookmark->setVisible(inNotesMode && showNoteOverflow &&
+                                    currentNoteView() != nullptr);
+    if (m_btnNoteSettings)
+      m_btnNoteSettings->setVisible(inNotesMode && showNoteOverflow);
+#endif
+#ifndef Q_OS_ANDROID
     // Stub bell stays hidden until real notifications exist.
     if (m_btnTitleBarBell)
       m_btnTitleBarBell->hide();
@@ -18484,12 +18533,12 @@ void MainWindow::syncPageSettingsPanelFromEditor() {
 
 #ifndef Q_OS_ANDROID
   if (m_pageSettingsCard) {
-    if (auto *cb = m_pageSettingsCard->findChild<QCheckBox *>(
+    if (auto *cb = m_pageSettingsCard->findChild<QAbstractButton *>(
             QStringLiteral("pageSettingsLeftRailVisible"))) {
       QSignalBlocker b(cb);
       cb->setChecked(m_noteLeftRailPrefVisible);
     }
-    if (auto *cb = m_pageSettingsCard->findChild<QCheckBox *>(
+    if (auto *cb = m_pageSettingsCard->findChild<QAbstractButton *>(
             QStringLiteral("pageSettingsPagesVisible"))) {
       QSignalBlocker b(cb);
       cb->setChecked(m_pageBookmarkRailPref);
@@ -23089,6 +23138,10 @@ void MainWindow::refreshNoteTitleChrome(bool noteChrome) {
     if (m_btnEditorNoteOverflow)
       m_btnEditorNoteOverflow->hide();
 #ifndef Q_OS_ANDROID
+    if (m_btnNoteBookmark)
+      m_btnNoteBookmark->hide();
+    if (m_btnNoteSettings)
+      m_btnNoteSettings->hide();
     if (m_btnTitleBarBell)
       m_btnTitleBarBell->hide();
     if (m_btnTitleBarPageManager)
@@ -23335,10 +23388,28 @@ void MainWindow::refreshNoteTitleChrome(bool noteChrome) {
     const QColor ic = noteChrome ? NoteChrome::textSecondary()
                                  : chromeMuted;
     m_btnEditorNoteOverflow->setIcon(
-        createModernIcon(QStringLiteral("more_pill"), ic));
+        createModernIcon(QStringLiteral("more"), ic));
     m_btnEditorNoteOverflow->setStyleSheet(
       BlopStyle::quietIconButtonQss(BlopStyle::radiusMdDp()));
   }
+#ifndef Q_OS_ANDROID
+  if (m_btnNoteBookmark) {
+    const QColor ic = noteChrome ? NoteChrome::textSecondary()
+                                 : chromeMuted;
+    m_btnNoteBookmark->setIcon(
+        createModernIcon(QStringLiteral("bookmark"), ic));
+    m_btnNoteBookmark->setStyleSheet(
+        BlopStyle::quietIconButtonQss(BlopStyle::radiusMdDp()));
+  }
+  if (m_btnNoteSettings) {
+    const QColor ic = noteChrome ? NoteChrome::textSecondary()
+                                 : chromeMuted;
+    m_btnNoteSettings->setIcon(
+        createModernIcon(QStringLiteral("gear"), ic));
+    m_btnNoteSettings->setStyleSheet(
+        BlopStyle::quietIconButtonQss(BlopStyle::radiusMdDp()));
+  }
+#endif
 
 #ifndef Q_OS_ANDROID
   if (m_btnTitleBarBell) {
@@ -23464,6 +23535,10 @@ void MainWindow::showNoteBookmarksMenu() {
   if (m_noteLeftRail)
     anchor = m_noteLeftRail->mapToGlobal(
         QPoint(m_noteLeftRail->width(), UiScale::dp(80)));
+  // Vom Titelleisten-Button aus geblüht — sonst wie gehabt an der Leiste.
+  if (sender() == m_btnNoteBookmark && m_btnNoteBookmark)
+    anchor = m_btnNoteBookmark->mapToGlobal(
+        QPoint(m_btnNoteBookmark->width() / 2, m_btnNoteBookmark->height()));
   BlopInWindowMenu::show(this, anchor, items, BlopOverlay::Context::Editor);
 }
 

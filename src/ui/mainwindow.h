@@ -981,6 +981,9 @@ private:
 
   /// A4-Notiz: ⋯-Menü in der Desktop-Titelleiste (kein Floating-Button)
   ModernButton *m_btnEditorNoteOverflow{nullptr};
+  /// Titelleiste: Lesezeichen-Menü + Notiz-Einstellungen (Desktop-Notechrome).
+  ModernButton *m_btnNoteBookmark{nullptr};
+  ModernButton *m_btnNoteSettings{nullptr};
   ModernButton *m_btnTitleBarBell{nullptr};
   /// A4-Notiz: Seitenmanager (gleiche Rolle wie Android-Topbar-Button)
   ModernButton *m_btnTitleBarPageManager{nullptr};
