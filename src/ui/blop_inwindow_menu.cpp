@@ -268,8 +268,8 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
   int totalContentHeight = vlay->contentsMargins().top() +
                            vlay->contentsMargins().bottom();
   const int separatorH = UiScale::dp(1) + UiScale::dp(12); // 1px + 6px oben/unten
-  const int itemH = UiScale::dp(34);
-  const int glyphPx = UiScale::dp(16);
+  const int itemH = UiScale::dp(36);
+  const int glyphPx = UiScale::dp(17);
   int filledRows = 0;
 
   for (const Item &it : items) {
@@ -308,7 +308,7 @@ void show(QWidget *anchor, const QPoint &anchorGlobal, const QList<Item> &items,
       ic = BlopOverlay::glyphIcon(
           it.glyph,
           it.destructive ? BlopOverlay::destructive()
-                         : BlopOverlay::textSecondary(),
+                         : BlopOverlay::textPrimary(),
           glyphPx);
     }
     if (ic.isNull() && !it.icon.isNull())

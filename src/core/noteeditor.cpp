@@ -203,66 +203,57 @@ void NoteEditor::showOverflowMenuFromAnchor(QWidget *anchor) {
     }
 #endif
 
-    // Heap-allocated menu so popup() (used on Android to avoid a nested event
-    // loop on the single-window surface) can outlive this function. Actions
-    // are wired via QAction::triggered lambdas, NOT a single exec() return
-    // value, so the same code path works for both popup() and exec().
-    QMenu *menu = new QMenu(this);
-    menu->setAttribute(Qt::WA_DeleteOnClose);
-    menu->setStyleSheet(BlopOverlay::menuQss());
-
+    // Desktop: dasselbe In-Window-Menue wie ueberall sonst — Karte mit
+    // Lucide-Glyphen, Sektions-Headern, Origin-Bloom vom Ankerpunkt.
+    // (Das fruehere native QMenu wirkte flach und ungestylt.)
     QPointer<NoteEditor> safe(this);
-    const QColor iconFg = SelectionMenuIcons::menuIconFg();
 
-    QAction *actLayout =
-        menu->addAction(QStringLiteral("Seitenlayout…"));
-    actLayout->setIcon(SelectionMenuIcons::pageLayoutIcon(iconFg));
-    QObject::connect(actLayout, &QAction::triggered, this, [safe]() {
-        if (safe && safe->canvas_)
-            safe->canvas_->openPageLayoutForVisiblePage();
-    });
+    QList<BlopInWindowMenu::Item> items;
+    auto addItem = [&items](const QString &label, const QString &glyph,
+                            std::function<void()> handler) {
+        BlopInWindowMenu::Item it;
+        it.label = label;
+        it.glyph = glyph;
+        it.handler = std::move(handler);
+        items.append(it);
+    };
+    auto addSep = [&items]() {
+        BlopInWindowMenu::Item it;
+        it.separator = true;
+        items.append(it);
+    };
 
-    QAction *actPages =
-        menu->addAction(QStringLiteral("Seiten verwalten…"));
-    actPages->setIcon(SelectionMenuIcons::pageLayoutIcon(iconFg));
-    QObject::connect(actPages, &QAction::triggered, this, [safe]() {
-        if (safe && safe->onOpenPageManagerRequested)
-            safe->onOpenPageManagerRequested();
-    });
+    addItem(QStringLiteral("Seitenlayout…"), QStringLiteral("file"),
+            [safe]() {
+                if (safe && safe->canvas_)
+                    safe->canvas_->openPageLayoutForVisiblePage();
+            });
+    addItem(QStringLiteral("Seiten verwalten…"), QStringLiteral("pages"),
+            [safe]() {
+                if (safe && safe->onOpenPageManagerRequested)
+                    safe->onOpenPageManagerRequested();
+            });
+    addItem(QStringLiteral("Optionen & Tags…"), QStringLiteral("gear"),
+            [safe]() {
+                if (safe && safe->onOpenNoteOptionsRequested)
+                    safe->onOpenNoteOptionsRequested();
+            });
 
-    QAction *actNoteOptions =
-        menu->addAction(QStringLiteral("Optionen && Tags…"));
-    actNoteOptions->setIcon(SelectionMenuIcons::gearIcon(iconFg));
-    QObject::connect(actNoteOptions, &QAction::triggered, this, [safe]() {
-        if (safe && safe->onOpenNoteOptionsRequested)
-            safe->onOpenNoteOptionsRequested();
-    });
+    addSep();
+    addItem(QStringLiteral("An Breite anpassen"), QStringLiteral("fit_width"),
+            [safe]() {
+                if (safe && safe->canvas_)
+                    safe->canvas_->fitToWidth();
+            });
+    addItem(QStringLiteral("Ganze Seite / Inhalt"), QStringLiteral("fit_page"),
+            [safe]() {
+                if (safe && safe->canvas_)
+                    safe->canvas_->fitPage();
+            });
 
-    menu->addSeparator();
-    QAction *actFitWidth =
-        menu->addAction(QStringLiteral("An Breite anpassen"));
-    actFitWidth->setIcon(SelectionMenuIcons::fitWidthIcon(iconFg));
-    QObject::connect(actFitWidth, &QAction::triggered, this, [safe]() {
-        if (safe && safe->canvas_)
-            safe->canvas_->fitToWidth();
-    });
-    QAction *actFitPage =
-        menu->addAction(QStringLiteral("Ganze Seite / Inhalt"));
-    actFitPage->setIcon(SelectionMenuIcons::fitPageIcon(iconFg));
-    QObject::connect(actFitPage, &QAction::triggered, this, [safe]() {
-        if (safe && safe->canvas_)
-            safe->canvas_->fitPage();
-    });
-
-#ifndef Q_OS_ANDROID
-    // QFileDialog and QMessageBox are top-level QDialog subclasses; on Android
-    // they crash the single-window surface (same crash family as QMenu::exec).
-    // Until we have in-window equivalents, hide these items on Android.
-    menu->addSeparator();
-    QAction *actExportPdf =
-        menu->addAction(QStringLiteral("Als PDF exportieren"));
-    actExportPdf->setIcon(SelectionMenuIcons::pdfDocIcon());
-    QObject::connect(actExportPdf, &QAction::triggered, this, [safe]() {
+    addSep();
+    addItem(QStringLiteral("Als PDF exportieren"),
+            QStringLiteral("file_output"), [safe]() {
         if (!safe)
             return;
         QString path = QFileDialog::getSaveFileName(
@@ -271,19 +262,15 @@ void NoteEditor::showOverflowMenuFromAnchor(QWidget *anchor) {
             QStringLiteral("PDF Dokument (*.pdf)"));
         if (path.isEmpty() || !safe || !safe->canvas_)
             return;
-        bool ok = safe->canvas_->exportNoteToPdf(path);
-        if (ok)
-            BlopDialogs::notify(safe, QStringLiteral("Exportiert"),
-                                     QStringLiteral("PDF wurde gespeichert!"));
-        else
-            BlopDialogs::notify(safe, QStringLiteral("Fehler"),
-                                 QStringLiteral("PDF konnte nicht gespeichert werden."));
+        const bool ok = safe->canvas_->exportNoteToPdf(path);
+        BlopDialogs::notify(
+            safe, ok ? QStringLiteral("Exportiert")
+                     : QStringLiteral("Fehler"),
+            ok ? QStringLiteral("PDF wurde gespeichert!")
+               : QStringLiteral("PDF konnte nicht gespeichert werden."));
     });
-
-    QAction *actExportMd =
-        menu->addAction(QStringLiteral("Als Markdown exportieren"));
-    actExportMd->setIcon(SelectionMenuIcons::pdfDocIcon());
-    QObject::connect(actExportMd, &QAction::triggered, this, [safe]() {
+    addItem(QStringLiteral("Als Markdown exportieren"),
+            QStringLiteral("file"), [safe]() {
         if (!safe)
             return;
         QString path = QFileDialog::getSaveFileName(
@@ -293,18 +280,14 @@ void NoteEditor::showOverflowMenuFromAnchor(QWidget *anchor) {
         if (path.isEmpty() || !safe || !safe->canvas_)
             return;
         const bool ok = safe->canvas_->exportNoteToMarkdown(path);
-        if (ok)
-            BlopDialogs::notify(safe, QStringLiteral("Exportiert"),
-                                     QStringLiteral("Markdown wurde gespeichert!"));
-        else
-            BlopDialogs::notify(safe, QStringLiteral("Fehler"),
-                                 QStringLiteral("Markdown konnte nicht gespeichert werden."));
+        BlopDialogs::notify(
+            safe, ok ? QStringLiteral("Exportiert")
+                     : QStringLiteral("Fehler"),
+            ok ? QStringLiteral("Markdown wurde gespeichert!")
+               : QStringLiteral("Markdown konnte nicht gespeichert werden."));
     });
-
-    QAction *actExportImg =
-        menu->addAction(QStringLiteral("Als Bild exportieren"));
-    actExportImg->setIcon(SelectionMenuIcons::screenshotIcon());
-    QObject::connect(actExportImg, &QAction::triggered, this, [safe]() {
+    addItem(QStringLiteral("Als Bild exportieren"), QStringLiteral("image"),
+            [safe]() {
         if (!safe)
             return;
         QString path = QFileDialog::getSaveFileName(
@@ -313,20 +296,17 @@ void NoteEditor::showOverflowMenuFromAnchor(QWidget *anchor) {
             QStringLiteral("Bilder (*.png *.jpg)"));
         if (path.isEmpty() || !safe || !safe->canvas_)
             return;
-        bool ok = safe->canvas_->exportNoteToPng(path);
-        if (ok)
-            BlopDialogs::notify(safe, QStringLiteral("Exportiert"),
-                                     QStringLiteral("Bild wurde gespeichert!"));
-        else
-            BlopDialogs::notify(safe, QStringLiteral("Fehler"),
-                                 QStringLiteral("Bild konnte nicht gespeichert werden."));
+        const bool ok = safe->canvas_->exportNoteToPng(path);
+        BlopDialogs::notify(
+            safe, ok ? QStringLiteral("Exportiert")
+                     : QStringLiteral("Fehler"),
+            ok ? QStringLiteral("Bild wurde gespeichert!")
+               : QStringLiteral("Bild konnte nicht gespeichert werden."));
     });
 
-    menu->addSeparator();
-    QAction *actImportPdf =
-        menu->addAction(QStringLiteral("PDF importieren"));
-    actImportPdf->setIcon(SelectionMenuIcons::importIcon());
-    QObject::connect(actImportPdf, &QAction::triggered, this, [safe]() {
+    addSep();
+    addItem(QStringLiteral("PDF importieren"), QStringLiteral("file_input"),
+            [safe]() {
         if (!safe)
             return;
         QString path = QFileDialog::getOpenFileName(
@@ -334,45 +314,26 @@ void NoteEditor::showOverflowMenuFromAnchor(QWidget *anchor) {
             QStringLiteral("PDF Dokument (*.pdf)"));
         if (path.isEmpty() || !safe || !safe->canvas_)
             return;
-        bool ok = safe->canvas_->importPdfPages(path);
-        if (ok)
-            BlopDialogs::notify(
-                safe, QStringLiteral("Importiert"),
-                QStringLiteral(
-                    "PDF wurde seitenweise importiert.\nJede PDF-Seite erscheint als "
-                    "eigene Notizseite."));
-        else
-            BlopDialogs::notify(
-                safe, QStringLiteral("Fehler"),
-                QStringLiteral(
+        const bool ok = safe->canvas_->importPdfPages(path);
+        BlopDialogs::notify(
+            safe, ok ? QStringLiteral("Importiert")
+                     : QStringLiteral("Fehler"),
+            ok ? QStringLiteral(
+                    "PDF wurde seitenweise importiert.\nJede PDF-Seite "
+                    "erscheint als eigene Notizseite.")
+               : QStringLiteral(
                     "PDF konnte nicht importiert werden.\n"
-                    "Bitte stelle sicher, dass Qt mit PDF-Unterstützung kompiliert ist."));
+                    "Bitte stelle sicher, dass Qt mit PDF-Unterstützung "
+                    "kompiliert ist."));
     });
-#endif // !Q_OS_ANDROID
 
     QPoint pos;
     if (anchor && anchor->isVisible())
-        pos = anchor->mapToGlobal(QPoint(0, anchor->height() + 6));
+        pos = anchor->mapToGlobal(
+            QPoint(anchor->width(), anchor->height() + 4));
     else
         pos = QCursor::pos();
-
-    // Clamp so the menu keeps ≥12px from the right window edge.
-    if (QWidget *win = window()) {
-        menu->ensurePolished();
-        const QSize hint = menu->sizeHint();
-        const QPoint local = win->mapFromGlobal(pos);
-        int x = local.x();
-        const int margin = 12;
-        if (x + hint.width() > win->width() - margin)
-            x = qMax(margin, win->width() - hint.width() - margin);
-        if (x < margin)
-            x = margin;
-        pos = win->mapToGlobal(QPoint(x, local.y()));
-    }
-
-    // Desktop only -- the Android path returned early above through the
-    // BlopInWindowMenu helper to dodge the EGL/QWindow deadlock.
-    menu->exec(pos);
+    BlopInWindowMenu::show(this, pos, items, BlopOverlay::Context::Editor);
 }
 
 void NoteEditor::resizeEvent(QResizeEvent *event) {
