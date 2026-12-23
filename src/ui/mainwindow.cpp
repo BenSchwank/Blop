@@ -15832,6 +15832,187 @@ void MainWindow::updateOverviewBackButton() {
   updateLibraryHeader();
 }
 
+// ─── Seite & Notiz: Desktop-Formular ────────────────────────────────────────
+// Auf dem Desktop wird jede Einstellung eine kompakte Zeile (Beschriftung
+// links, Control rechts in natuerlicher Breite) — wie die App-Einstellungen,
+// nicht wie ein Touch-Sheet. Android behaelt das gestapelte Layout.
+namespace {
+#ifdef Q_OS_ANDROID
+constexpr bool kPsDesktop = false;
+#else
+constexpr bool kPsDesktop = true;
+#endif
+constexpr int kPsSwatchDp = kPsDesktop ? 28 : 36;
+constexpr int kPsToolSwatchDp = kPsDesktop ? 28 : 40;
+
+/// Haelt eine Formular-Zeile unsichtbar, solange ihr Control versteckt ist
+/// (der Sync blendet Controls je nach Notiztyp per setVisible ein/aus).
+class PsRowVisibility : public QObject {
+public:
+  PsRowVisibility(QWidget *row, QWidget *control)
+      : QObject(row), m_row(row), m_control(control) {
+    control->installEventFilter(this);
+  }
+
+protected:
+  bool eventFilter(QObject *o, QEvent *e) override {
+    if (o == m_control && (e->type() == QEvent::ShowToParent ||
+                           e->type() == QEvent::HideToParent))
+      m_row->setVisible(e->type() == QEvent::ShowToParent);
+    return QObject::eventFilter(o, e);
+  }
+
+private:
+  QWidget *m_row;
+  QObject *m_control;
+};
+
+QString psRowQss() {
+  return QStringLiteral(
+             "QFrame#psRow { background: %1; border: 1px solid %2;"
+             "  border-radius: %3px; }")
+      .arg(BlopOverlay::css(BlopOverlay::inputBg()),
+           BlopOverlay::css(BlopOverlay::borderColor()),
+           QString::number(UiScale::dp(6)));
+}
+
+/// Die Werkzeug-Modelle kuerzen Titel fuer das schmale Schnell-Panel ab
+/// ("Empfindl.", ASCII-Umlaute). In den Desktop-Zeilen ist Platz fuer
+/// die ausgeschriebene Form.
+QString psNiceLabel(const QString &s) {
+  static const QHash<QString, QString> map = {
+      {QStringLiteral("Staerke"), QStringLiteral("St\u00e4rke")},
+      {QStringLiteral("Groesse"), QStringLiteral("Gr\u00f6\u00dfe")},
+      {QStringLiteral("Glaettung"), QStringLiteral("Gl\u00e4ttung")},
+      {QStringLiteral("Fuellung"), QStringLiteral("F\u00fcllung")},
+      {QStringLiteral("Fueller"), QStringLiteral("F\u00fcller")},
+      {QStringLiteral("Empfindl."), QStringLiteral("Empfindlichkeit")},
+      {QStringLiteral("Verzoeger."), QStringLiteral("Verz\u00f6gerung")},
+      {QStringLiteral("Halten -> Form"),
+       QStringLiteral("Halten f\u00fcr Form")},
+  };
+  return map.value(s, s);
+}
+
+/// Baut ein flaches "Label, Control, Label, Control"-Layout in Zeilen um.
+/// Properties: psSection = Abschnittstitel, psRowText = Abschnittstitel, der
+/// als Zeilen-Beschriftung dient, psFull = fertige Zeile (Label + Switch),
+/// psRaw = unveraendert uebernehmen.
+void psBuildRows(QVBoxLayout *lay, QWidget *host) {
+  QList<QWidget *> ws;
+  while (lay->count() > 0) {
+    QLayoutItem *it = lay->takeAt(0);
+    if (QWidget *w = it->widget())
+      ws.append(w);
+    delete it;
+  }
+  lay->setSpacing(UiScale::dp(4));
+
+  auto explicitlyHidden = [](QWidget *w) {
+    return w->testAttribute(Qt::WA_WState_ExplicitShowHide) && w->isHidden();
+  };
+  auto makeRow = [&](QLabel *label, QWidget *control) {
+    auto *row = new QFrame(host);
+    row->setObjectName(QStringLiteral("psRow"));
+    row->setAttribute(Qt::WA_StyledBackground, true);
+    row->setStyleSheet(psRowQss());
+    const bool hidden = control && explicitlyHidden(control);
+    if (label) {
+      QString text = label->text().trimmed();
+      if (text.endsWith(QLatin1Char(':')))
+        text.chop(1);
+      label->setText(text);
+      label->setStyleSheet(QStringLiteral(
+          "color: %1; background: transparent; font-size: 12px;")
+                               .arg(BlopOverlay::css(
+                                   BlopOverlay::textPrimary())));
+    }
+    const bool full = control && control->property("psFull").toBool();
+    bool wide = false;
+    if (control && !full) {
+      if (auto *s = qobject_cast<QSlider *>(control))
+        s->setFixedWidth(UiScale::dp(200));
+      else if (auto *c = qobject_cast<QComboBox *>(control))
+        c->setFixedWidth(UiScale::dp(200));
+      for (QSlider *s : control->findChildren<QSlider *>())
+        s->setFixedWidth(UiScale::dp(200));
+      // Touch-Mindesthoehen der Chips aufheben — die Hoehe kommt aus dem QSS.
+      for (QPushButton *b : control->findChildren<QPushButton *>())
+        if (b->maximumHeight() == QWIDGETSIZE_MAX)
+          b->setMinimumHeight(0);
+      wide = control->sizeHint().width() > UiScale::dp(380);
+      control->setSizePolicy(wide ? QSizePolicy::Preferred
+                                  : QSizePolicy::Maximum,
+                             QSizePolicy::Preferred);
+    }
+    const int padX = UiScale::dp(12);
+    if (wide) {
+      // Breite Controls (viele Chips): Beschriftung oben, Control darunter.
+      auto *v = new QVBoxLayout(row);
+      v->setContentsMargins(padX, UiScale::dp(7), padX, UiScale::dp(8));
+      v->setSpacing(UiScale::dp(6));
+      if (label)
+        v->addWidget(label);
+      auto *h = new QHBoxLayout();
+      h->setContentsMargins(0, 0, 0, 0);
+      h->addWidget(control, 0);
+      h->addStretch(1);
+      v->addLayout(h);
+    } else {
+      auto *h = new QHBoxLayout(row);
+      h->setContentsMargins(padX, UiScale::dp(3), padX, UiScale::dp(3));
+      h->setSpacing(UiScale::dp(12));
+      row->setMinimumHeight(UiScale::dp(40));
+      if (label)
+        h->addWidget(label, 0);
+      if (control && full) {
+        h->addWidget(control, 1);
+      } else {
+        h->addStretch(1);
+        if (control)
+          h->addWidget(control, 0);
+      }
+    }
+    if (control) {
+      new PsRowVisibility(row, control);
+      if (hidden)
+        row->hide();
+    }
+    lay->addWidget(row);
+  };
+
+  bool first = true;
+  for (int i = 0; i < ws.size(); ++i) {
+    QWidget *w = ws[i];
+    QWidget *next = i + 1 < ws.size() ? ws[i + 1] : nullptr;
+    auto *lbl = qobject_cast<QLabel *>(w);
+    const QString rowText = w->property("psRowText").toString();
+    if (w->property("psRaw").toBool()) {
+      lay->addWidget(w);
+    } else if (lbl && w->property("psSection").toBool() && rowText.isEmpty()) {
+      lbl->setContentsMargins(UiScale::dp(2), first ? 0 : UiScale::dp(12), 0,
+                              UiScale::dp(2));
+      lay->addWidget(lbl);
+    } else if (lbl && lbl->wordWrap()) {
+      lay->addWidget(lbl); // Hinweistext, volle Breite
+    } else if (lbl) {
+      if (!rowText.isEmpty())
+        lbl->setText(rowText);
+      const bool nextIsControl =
+          next && !qobject_cast<QLabel *>(next) &&
+          !next->property("psRaw").toBool();
+      makeRow(lbl, nextIsControl ? next : nullptr);
+      if (nextIsControl)
+        ++i;
+    } else {
+      makeRow(nullptr, w);
+    }
+    first = false;
+  }
+  lay->addStretch(1);
+}
+} // namespace
+
 void MainWindow::setupRightSidebar() {
   m_pageSettingsOverlay = new QWidget(m_editorCenterWidget);
   m_pageSettingsOverlay->setObjectName(QStringLiteral("PageSettingsOverlay"));
@@ -15874,7 +16055,7 @@ void MainWindow::setupRightSidebar() {
   QWidget *headerWidget = new QWidget(m_pageSettingsCard);
   headerWidget->setObjectName(QStringLiteral("PageSettingsHeader"));
   headerWidget->setAttribute(Qt::WA_StyledBackground, true);
-  headerWidget->setFixedHeight(UiScale::dp(52));
+  headerWidget->setFixedHeight(UiScale::dp(kPsDesktop ? 44 : 52));
   QHBoxLayout *header = new QHBoxLayout(headerWidget);
   header->setContentsMargins(UiScale::dp(BlopStyle::edgeInsetDp()), 0,
                               UiScale::dp(BlopStyle::controlGapDp()), 0);
@@ -15989,6 +16170,7 @@ void MainWindow::setupRightSidebar() {
 
   auto sectionLabel = [&](const QString &text, QWidget *sectionParent) -> QLabel * {
     QLabel *lbl = new QLabel(text, sectionParent);
+    lbl->setProperty("psSection", true);
     lbl->setStyleSheet(QStringLiteral(
         "color: %1; font-size: 10px; font-weight: 700;"
         "letter-spacing: 0.5px; background: transparent;")
@@ -16026,7 +16208,10 @@ void MainWindow::setupRightSidebar() {
 
   QLabel *lblLayout = new QLabel(QStringLiteral("Layout:"), optContent);
   lblLayout->setObjectName(QStringLiteral("pageSettingsLayoutLabel"));
-  lblLayout->hide(); // section SEITE is enough; chips speak for themselves
+  if (kPsDesktop)
+    lblLayout->setText(QStringLiteral("Linierung"));
+  else
+    lblLayout->hide(); // section SEITE is enough; chips speak for themselves
   optLayout->addWidget(lblLayout);
   m_btnStyleBlank = new QPushButton(QStringLiteral("Leer"));
   m_btnStyleLined = new QPushButton(QStringLiteral("Liniert"));
@@ -16066,8 +16251,12 @@ void MainWindow::setupRightSidebar() {
   optLayout->addWidget(styleBtnsContainer);
 
   // --- Papierfarbe der aktuellen Seite (A4-Notizen) ---
-  optLayout->addWidget(
-      sectionLabel(QStringLiteral("PAPIERFARBE"), optContent));
+  {
+    QLabel *l = sectionLabel(QStringLiteral("PAPIERFARBE"), optContent);
+    if (kPsDesktop)
+      l->setProperty("psRowText", QStringLiteral("Papierfarbe"));
+    optLayout->addWidget(l);
+  }
   auto *paperRow = new QWidget(optContent);
   paperRow->setObjectName(QStringLiteral("pageSettingsPaperRow"));
   auto *paperLay = new QHBoxLayout(paperRow);
@@ -16089,7 +16278,7 @@ void MainWindow::setupRightSidebar() {
     b->setCheckable(true);
     b->setCursor(Qt::PointingHandCursor);
     b->setToolTip(paperTones[i].first);
-    b->setFixedSize(UiScale::dp(36), UiScale::dp(36));
+    b->setFixedSize(UiScale::dp(kPsSwatchDp), UiScale::dp(kPsSwatchDp));
     const QColor c = paperTones[i].second;
     const int d = UiScale::dp(22);
     QPixmap pm(d, d);
@@ -16131,6 +16320,7 @@ void MainWindow::setupRightSidebar() {
     auto *lay = new QHBoxLayout(row);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(UiScale::dp(BlopStyle::controlGapDp()));
+    row->setProperty("psFull", true);
     auto *lbl = new QLabel(label, row);
     lbl->setStyleSheet(
         QStringLiteral("color: %1; font-size: 12px; background: transparent;")
@@ -16244,6 +16434,9 @@ void MainWindow::setupRightSidebar() {
   });
 #endif
 
+  if (kPsDesktop)
+    optLayout->addWidget(
+        sectionLabel(QStringLiteral("DARSTELLUNG"), optContent));
   QLabel *lblGrid = new QLabel(QStringLiteral("Rasterabstand (px):"), optContent);
   lblGrid->setObjectName(QStringLiteral("pageSettingsGridLabel"));
   optLayout->addWidget(lblGrid);
@@ -16258,6 +16451,8 @@ void MainWindow::setupRightSidebar() {
 
   QLabel *lblPageColor = new QLabel(QStringLiteral("THEMA"), optContent);
   lblPageColor->setObjectName(QStringLiteral("pageSettingsColorLabel"));
+  if (kPsDesktop)
+    lblPageColor->setProperty("psRowText", QStringLiteral("Thema"));
   lblPageColor->setStyleSheet(QStringLiteral(
       "color: %1; font-size: 10px; font-weight: 700;"
       "letter-spacing: 0.5px; background: transparent;")
@@ -16302,8 +16497,12 @@ void MainWindow::setupRightSidebar() {
   optLayout->addWidget(themeRow);
 
   // --- Akzentfarbe des Editors (persoenlich) — faerbt gesamtes Note-Chrome.
-  optLayout->addWidget(
-      sectionLabel(QStringLiteral("AKZENTFARBE"), optContent));
+  {
+    QLabel *l = sectionLabel(QStringLiteral("AKZENTFARBE"), optContent);
+    if (kPsDesktop)
+      l->setProperty("psRowText", QStringLiteral("Akzentfarbe"));
+    optLayout->addWidget(l);
+  }
   auto *accentRow = new QWidget(optContent);
   accentRow->setObjectName(QStringLiteral("pageSettingsAccentRow"));
   auto *accentLay = new QHBoxLayout(accentRow);
@@ -16329,7 +16528,7 @@ void MainWindow::setupRightSidebar() {
       b->setCheckable(true);
       b->setCursor(Qt::PointingHandCursor);
       b->setToolTip(accentTones[i].first);
-      b->setFixedSize(UiScale::dp(36), UiScale::dp(36));
+      b->setFixedSize(UiScale::dp(kPsSwatchDp), UiScale::dp(kPsSwatchDp));
       const QColor c = accentTones[i].second;
       const int d = UiScale::dp(20);
       QPixmap pm(d, d);
@@ -16360,7 +16559,10 @@ void MainWindow::setupRightSidebar() {
   }
 
   optLayout->addWidget(sectionLabel(QStringLiteral("EINGABE"), optContent));
-  m_btnInputPen = new QPushButton(QStringLiteral("Nur Stift\n(1 Finger scrollt)"));
+  m_btnInputPen = new QPushButton(
+      kPsDesktop ? QStringLiteral("Nur Stift")
+                 : QStringLiteral("Nur Stift\n(1 Finger scrollt)"));
+  m_btnInputPen->setToolTip(QStringLiteral("1 Finger scrollt"));
   m_btnInputPen->setCheckable(true);
   m_btnInputPen->setChecked(true);
   m_btnInputPen->setCursor(Qt::PointingHandCursor);
@@ -16368,7 +16570,10 @@ void MainWindow::setupRightSidebar() {
   m_btnInputPen->setMinimumHeight(UiScale::dp(48));
   connect(m_btnInputPen, &QPushButton::clicked,
           [this]() { updateInputMode(true); });
-  m_btnInputTouch = new QPushButton(QStringLiteral("Touch & Stift\n(2 Finger scrollen)"));
+  m_btnInputTouch = new QPushButton(
+      kPsDesktop ? QStringLiteral("Touch && Stift")
+                 : QStringLiteral("Touch & Stift\n(2 Finger scrollen)"));
+  m_btnInputTouch->setToolTip(QStringLiteral("2 Finger scrollen"));
   m_btnInputTouch->setCheckable(true);
   m_btnInputTouch->setCursor(Qt::PointingHandCursor);
   m_btnInputTouch->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -16386,6 +16591,9 @@ void MainWindow::setupRightSidebar() {
   inputLay->setSpacing(UiScale::dp(8));
   inputLay->addWidget(m_btnInputPen);
   inputLay->addWidget(m_btnInputTouch);
+  if (kPsDesktop)
+    optLayout->addWidget(
+        new QLabel(QStringLiteral("Eingabemodus"), optContent));
   optLayout->addWidget(inputRow);
 
   optLayout->addWidget(
@@ -16438,6 +16646,8 @@ void MainWindow::setupRightSidebar() {
 
   if (!phoneToolbarActive)
     optLayout->addStretch();
+  if (kPsDesktop)
+    psBuildRows(optLayout, optContent);
   optScroll->setWidget(optContent);
   optLayoutMain->addWidget(optScroll);
   BlopScroll::enableFingerScroll(optScroll);
@@ -16586,6 +16796,7 @@ void MainWindow::setupRightSidebar() {
                            QWidget *parent) -> BlopToggleSwitch * {
     auto *row = new QWidget(parent);
     row->setObjectName(QStringLiteral("pageSettingsSwitchRow"));
+    row->setProperty("psFull", true);
     auto *lay = new QHBoxLayout(row);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(UiScale::dp(BlopStyle::controlGapDp()));
@@ -16642,22 +16853,53 @@ void MainWindow::setupRightSidebar() {
     pp.end();
     return QIcon(pm);
   };
+  // Werkzeug-Auswahl: ein Chip je Werkzeug, darunter nur dessen
+  // Einstellungen — statt zehn Werkzeuge untereinander zu stapeln.
+  toolsLayout->addWidget(
+      sectionLabel(QStringLiteral("WERKZEUG-EINSTELLUNGEN"), toolsContent));
+  auto *pickRow = new QWidget(toolsContent);
+  pickRow->setObjectName(QStringLiteral("pageSettingsToolPickerRow"));
+  pickRow->setProperty("psRaw", true);
+  auto *pickGrid = new QGridLayout(pickRow);
+  pickGrid->setContentsMargins(0, 0, 0, UiScale::dp(4));
+  pickGrid->setSpacing(UiScale::dp(6));
+  auto *pickGroup = new QButtonGroup(toolsContent);
+  pickGroup->setObjectName(QStringLiteral("pageSettingsToolPicker"));
+  pickGroup->setExclusive(true);
+  toolsLayout->addWidget(pickRow);
+  QList<QPair<int, QWidget *>> toolPages;
   for (const ToolMode mode : toolModes) {
     const QVector<NoteToolSettings::Group> groups =
         NoteToolSettings::modelFor(mode).groups;
     if (groups.isEmpty())
       continue;
-    toolsLayout->addWidget(sectionLabel(
-        NoteToolSettings::modelFor(mode).title.toUpper(), toolsContent));
+    auto *page = new QWidget(toolsContent);
+    page->setProperty("psRaw", true);
+    auto *pageLay = new QVBoxLayout(page);
+    pageLay->setContentsMargins(0, 0, 0, 0);
+    pageLay->setSpacing(toolsLayout->spacing());
+    {
+      auto *chip = new QPushButton(NoteToolSettings::modelFor(mode).title,
+                                   pickRow);
+      chip->setObjectName(QStringLiteral("toolPick:%1").arg(int(mode)));
+      chip->setCheckable(true);
+      chip->setCursor(Qt::PointingHandCursor);
+      chip->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+      chip->setChecked(toolPages.isEmpty());
+      pickGroup->addButton(chip, int(mode));
+      const int idx = toolPages.size();
+      pickGrid->addWidget(chip, idx / 5, idx % 5);
+    }
     const ToolConfig modeCfg = ToolManager::instance().configFor(mode);
     for (const NoteToolSettings::Group &g : groups) {
-      QLabel *lbl = new QLabel(g.title, toolsContent);
+      QLabel *lbl = new QLabel(
+          kPsDesktop ? psNiceLabel(g.title) : g.title, toolsContent);
       lbl->setStyleSheet(QStringLiteral(
           "color: %1; font-size: 12px; background: transparent;"
           "padding-top: 2px;")
                              .arg(BlopStyle::paperInkMuted().name(
                                  QColor::HexRgb)));
-      toolsLayout->addWidget(lbl);
+      pageLay->addWidget(lbl);
       auto *row = new QWidget(toolsContent);
       auto *lay = new QHBoxLayout(row);
       lay->setContentsMargins(0, 0, 0, 0);
@@ -16679,7 +16921,9 @@ void MainWindow::setupRightSidebar() {
       } else if (g.kind == NoteToolSettings::Kind::Toggle) {
         // Schalter: je Option ein checkbarer Chip (an = Akzent).
         for (int i = 0; i < g.opts.size(); ++i) {
-          auto *b = new QPushButton(g.opts[i].label, row);
+          auto *b = new QPushButton(
+              kPsDesktop ? psNiceLabel(g.opts[i].label) : g.opts[i].label,
+              row);
           const QString optKey = g.opts[i].key.isEmpty()
                                      ? g.key
                                      : g.opts[i].key;
@@ -16720,9 +16964,10 @@ void MainWindow::setupRightSidebar() {
           if (colorRow) {
             b->setIcon(swatchIcon(g.opts[i].swatch));
             b->setToolTip(g.opts[i].label);
-            b->setFixedWidth(UiScale::dp(BlopStyle::touchTargetMinDp()));
+            b->setFixedWidth(UiScale::dp(kPsToolSwatchDp));
           } else {
-            b->setText(g.opts[i].label);
+            b->setText(kPsDesktop ? psNiceLabel(g.opts[i].label)
+                                  : g.opts[i].label);
             b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
           }
           bg->addButton(b, i);
@@ -16733,9 +16978,23 @@ void MainWindow::setupRightSidebar() {
                   [mode, g, i]() { NoteToolSettings::apply(mode, g, i); });
         }
       }
-      toolsLayout->addWidget(row);
+      pageLay->addWidget(row);
     }
+    if (kPsDesktop)
+      psBuildRows(pageLay, page);
+    else
+      pageLay->addStretch();
+    page->setVisible(toolPages.isEmpty());
+    toolsLayout->addWidget(page);
+    toolPages.append({int(mode), page});
   }
+  connect(pickGroup, &QButtonGroup::idClicked, toolsContent,
+          [toolPages](int id) {
+            for (const auto &pg : toolPages)
+              pg.second->setVisible(pg.first == id);
+          });
+  if (kPsDesktop)
+    psBuildRows(toolsLayout, toolsContent);
 
   toolsLayout->addStretch();
   toolsScroll->setWidget(toolsContent);
@@ -16921,7 +17180,7 @@ void MainWindow::refreshPageSettingsTheme() {
   }
 
   // Nav-Auswahl: weiche Akzent-Fuellung + Akzent-Randleiste (Editor-Kontext).
-  const QString navQss = QStringLiteral(
+  QString navQss = QStringLiteral(
       "QPushButton {"
       "  background: transparent; color: %1; border: none;"
       "  border-left: 3px solid transparent; border-radius: %2px;"
@@ -16935,6 +17194,10 @@ void MainWindow::refreshPageSettingsTheme() {
            QString::number(UiScale::dp(BlopStyle::touchTargetMinDp())),
            accentSoft, accent,
            BlopOverlay::css(BlopOverlay::hoverFill()), textPrimary);
+  if (kPsDesktop)
+    navQss += QStringLiteral("QPushButton { padding: 5px 10px;"
+                             "  min-height: %1px; font-weight: 500; }")
+                  .arg(QString::number(UiScale::dp(26)));
   if (m_pageSettingsNavOptions)
     m_pageSettingsNavOptions->setStyleSheet(navQss);
   if (m_pageSettingsNavTools)
@@ -16959,11 +17222,20 @@ void MainWindow::refreshPageSettingsTheme() {
         .arg(textSecondary));
   }
 
-  const QString segmentBtnQss = BlopOverlay::segmentQss(kCtx);
+  const QString segmentBtnQss =
+      BlopOverlay::segmentQss(kCtx) +
+      (kPsDesktop
+           ? QStringLiteral("QPushButton { padding: 2px 12px;"
+                            "  min-height: %1px; font-size: 12px;"
+                            "  font-weight: 500; border-radius: %2px; }")
+                 .arg(QString::number(UiScale::dp(24)),
+                      QString::number(UiScale::dp(6)))
+           : QString());
   for (QPushButton *b : {m_btnFormatInfinite, m_btnFormatA4, m_btnStyleBlank,
                           m_btnStyleLined, m_btnStyleSquared, m_btnStyleDotted}) {
     if (b) {
-      b->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
+      b->setMinimumHeight(
+          kPsDesktop ? 0 : UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
       b->setStyleSheet(segmentBtnQss);
     }
   }
@@ -16990,6 +17262,15 @@ void MainWindow::refreshPageSettingsTheme() {
   if (m_btnColorDark) {
     m_btnColorDark->setFixedHeight(UiScale::dp(44));
     m_btnColorDark->setStyleSheet(themeTileQss);
+  }
+  if (kPsDesktop) {
+    for (QPushButton *b : {m_btnColorWhite, m_btnColorDark}) {
+      if (!b)
+        continue;
+      b->setFixedHeight(UiScale::dp(30));
+      b->setMinimumWidth(UiScale::dp(76));
+      b->setStyleSheet(segmentBtnQss);
+    }
   }
   const QString inputBtnQss =
       segmentBtnQss + QStringLiteral("QPushButton { text-align: left; }");
@@ -17027,7 +17308,7 @@ void MainWindow::refreshPageSettingsTheme() {
     m_btnColorDark->setChecked(NoteChrome::isDark());
   }
 
-  const QString comboQss = QStringLiteral(
+  QString comboQss = QStringLiteral(
       "QComboBox { background: %1; color: %2; border: 1px solid %3;"
       "  padding: 8px 10px; border-radius: %5px; font-size: 12px;"
       "  min-height: %6px; }"
@@ -17037,12 +17318,16 @@ void MainWindow::refreshPageSettingsTheme() {
       .arg(surfaceBg, textPrimary, border, accentSoft,
            QString::number(UiScale::dp(BlopStyle::radiusMdDp())),
            QString::number(UiScale::dp(BlopStyle::touchTargetMinDp() - 8)));
+  if (kPsDesktop)
+    comboQss += QStringLiteral("QComboBox { padding: 3px 8px;"
+                               "  min-height: %1px; }")
+                    .arg(QString::number(UiScale::dp(22)));
   if (m_comboToolbarStyle) m_comboToolbarStyle->setStyleSheet(comboQss);
   if (m_comboProfiles) m_comboProfiles->setStyleSheet(comboQss);
 
   const QString sliderQss = QStringLiteral(
-      "QSlider::groove:horizontal { border: 0px solid %1; height: 4px;"
-      "  background: %2; margin: 2px 0; border-radius: 2px; }"
+      "QSlider::groove:horizontal { border: 0px solid %2; height: 4px;"
+      "  background: %1; margin: 2px 0; border-radius: 2px; }"
       "QSlider::sub-page:horizontal { background: %3; border-radius: 2px; }"
       "QSlider::handle:horizontal { background: #FFFFFF; border: 2px solid %3;"
       "  width: 12px; height: 12px; margin: -6px 0; border-radius: 8px; }")
@@ -17071,10 +17356,11 @@ void MainWindow::refreshPageSettingsTheme() {
       const QString n = b->objectName();
       if (n.startsWith(QLatin1String("toolOpt:")) ||
           n.startsWith(QLatin1String("toolTgl:")) ||
+          n.startsWith(QLatin1String("toolPick:")) ||
           (b->parentWidget() &&
            b->parentWidget()->objectName() ==
                QStringLiteral("pageSettingsToggleRow"))) {
-        b->setStyleSheet(toolChipQss);
+        b->setStyleSheet(kPsDesktop ? segmentBtnQss : toolChipQss);
       }
     }
     for (QSlider *sl : m_pageSettingsTabTools->findChildren<QSlider *>())
@@ -17145,6 +17431,10 @@ void MainWindow::refreshPageSettingsTheme() {
              QString::number(UiScale::dp(BlopStyle::radiusMdDp())),
              QString::number(UiScale::dp(BlopStyle::touchTargetMinDp() - 4)),
              accentSoft, accent));
+
+  for (QFrame *r : m_pageSettingsCard->findChildren<QFrame *>(
+           QStringLiteral("psRow")))
+    r->setStyleSheet(psRowQss());
 
   for (QLabel *lbl : m_pageSettingsCard->findChildren<QLabel *>()) {
     if (lbl == m_lblActiveNote)
@@ -18124,6 +18414,15 @@ void MainWindow::setPageSettingsOverlayVisible(bool show) {
     syncPageSettingsPanelFromEditor();
     rebuildPageSettingsTags();
     refreshToolOptionButtons();
+    // Werkzeuge-Tab zeigt die Einstellungen des gerade aktiven Werkzeugs.
+    if (m_pageSettingsTabTools) {
+      if (auto *pick = m_pageSettingsTabTools->findChild<QButtonGroup *>(
+              QStringLiteral("pageSettingsToolPicker"))) {
+        if (QAbstractButton *b = pick->button(
+                int(ToolManager::instance().activeToolMode())))
+          b->click();
+      }
+    }
     // BlopModal sizes the card; keep a 660dp floor so content does not clip.
     m_pageSettingsCard->setMinimumWidth(UiScale::dp(660));
     m_pageSettingsCard->setMaximumWidth(QWIDGETSIZE_MAX);

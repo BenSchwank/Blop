@@ -185,7 +185,12 @@ void BlopToggleSwitch::paintEvent(QPaintEvent *) {
       property("blopEditorAccent").toBool()
           ? BlopOverlay::accent(BlopOverlay::Context::Editor)
           : BlopOverlay::accent();
-  QColor trackC = mix(BlopOverlay::inputBg(), accentC, m_t);
+  // Aus-Zustand: im Notiz-Sheet liegt der Switch auf einer Zeile in
+  // inputBg — dort braucht die Spur einen eigenen, sichtbaren Grauton.
+  const QColor offC = property("blopEditorAccent").toBool()
+                          ? QColor(128, 134, 150, 120)
+                          : BlopOverlay::inputBg();
+  QColor trackC = mix(offC, accentC, m_t);
   if (underMouse() && isEnabled()) {
     trackC = trackC.lighter(BlopTheme::instance().isDark() ? 115 : 106);
   }
