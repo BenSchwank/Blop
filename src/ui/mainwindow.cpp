@@ -4958,15 +4958,17 @@ void MainWindow::setupTitleBar() {
 
 #ifndef Q_OS_ANDROID
   // Lesezeichen + Notiz-Einstellungen — echte Titelleisten-Aktionen statt
-  // versteckt im Notiz-⋯ / linker Leiste.
+  // versteckt im Notiz-⋯ / linker Leiste. Kompakt (30dp / 15px-Icons),
+  // gleiche Groessenordnung wie der +Tab-Button.
+  const int kNoteBtnH = UiScale::dp(30);
+  const int kNoteIconPx = UiScale::dp(15);
   m_btnNoteBookmark = new ModernButton(m_topNavControls);
   m_btnNoteBookmark->setIcon(
       createModernIcon(QStringLiteral("bookmark"), BlopTheme::textSecondary()));
   m_btnNoteBookmark->setText(QString());
   m_btnNoteBookmark->setToolButtonStyle(Qt::ToolButtonIconOnly);
-  m_btnNoteBookmark->setFixedSize(kTitleBarNavH, kTitleBarNavH);
-  m_btnNoteBookmark->setIconSize(
-      QSize(kTitleBarNavH - 6, kTitleBarNavH - 6));
+  m_btnNoteBookmark->setFixedSize(kNoteBtnH, kNoteBtnH);
+  m_btnNoteBookmark->setIconSize(QSize(kNoteIconPx, kNoteIconPx));
   m_btnNoteBookmark->setToolTip(QStringLiteral("Lesezeichen der Notiz"));
   m_btnNoteBookmark->setCursor(Qt::PointingHandCursor);
   m_btnNoteBookmark->setStyleSheet(
@@ -4981,9 +4983,8 @@ void MainWindow::setupTitleBar() {
       createModernIcon(QStringLiteral("gear"), BlopTheme::textSecondary()));
   m_btnNoteSettings->setText(QString());
   m_btnNoteSettings->setToolButtonStyle(Qt::ToolButtonIconOnly);
-  m_btnNoteSettings->setFixedSize(kTitleBarNavH, kTitleBarNavH);
-  m_btnNoteSettings->setIconSize(
-      QSize(kTitleBarNavH - 6, kTitleBarNavH - 6));
+  m_btnNoteSettings->setFixedSize(kNoteBtnH, kNoteBtnH);
+  m_btnNoteSettings->setIconSize(QSize(kNoteIconPx, kNoteIconPx));
   m_btnNoteSettings->setToolTip(QStringLiteral("Seite & Notiz — Einstellungen"));
   m_btnNoteSettings->setCursor(Qt::PointingHandCursor);
   m_btnNoteSettings->setStyleSheet(
@@ -4999,9 +5000,14 @@ void MainWindow::setupTitleBar() {
       createModernIcon(QStringLiteral("more"), BlopTheme::textSecondary()));
   m_btnEditorNoteOverflow->setText(QString());
   m_btnEditorNoteOverflow->setToolButtonStyle(Qt::ToolButtonIconOnly);
+#ifndef Q_OS_ANDROID
+  m_btnEditorNoteOverflow->setFixedSize(kNoteBtnH, kNoteBtnH);
+  m_btnEditorNoteOverflow->setIconSize(QSize(kNoteIconPx, kNoteIconPx));
+#else
   m_btnEditorNoteOverflow->setFixedSize(kTitleBarNavH, kTitleBarNavH);
   m_btnEditorNoteOverflow->setIconSize(
       QSize(kTitleBarNavH - 4, kTitleBarNavH - 4));
+#endif
   m_btnEditorNoteOverflow->setToolTip(QStringLiteral("Notiz-Menü"));
   m_btnEditorNoteOverflow->setCursor(Qt::PointingHandCursor);
   m_btnEditorNoteOverflow->setStyleSheet(
