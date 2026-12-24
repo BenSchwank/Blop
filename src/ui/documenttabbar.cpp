@@ -3,6 +3,7 @@
 #include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMouseEvent>
@@ -158,10 +159,25 @@ DocumentTab::DocumentTab(const QString &title, const QString &iconName,
   refreshChromeStyle();
 }
 
+void DocumentTab::syncJoinedHeight() {
+  if (m_readingMarkMode && m_noteChromeMode)
+    setFixedHeight(UiScale::dp(44));
+  else if (m_readingMarkMode)
+    setFixedHeight(UiScale::dp(32));
+  else
+    setFixedHeight(UiScale::dp(36));
+  if (QLayout *lay = layout()) {
+    const bool joined = m_readingMarkMode && m_noteChromeMode && m_active;
+    const int ear = joined ? UiScale::dp(8) : 0;
+    lay->setContentsMargins(UiScale::dp(12) + ear, 0, UiScale::dp(8) + ear, 0);
+  }
+}
+
 void DocumentTab::setNoteChromeMode(bool on) {
   if (m_noteChromeMode == on)
     return;
   m_noteChromeMode = on;
+  syncJoinedHeight();
   refreshChromeStyle();
   update();
 }
@@ -170,9 +186,8 @@ void DocumentTab::setReadingMarkMode(bool on) {
   if (m_readingMarkMode == on)
     return;
   m_readingMarkMode = on;
-  // Reading-mark tabs sit flush on the bar bottom so concave ears morph in.
-  const int tabH = UiScale::dp(on ? 32 : 36);
-  setFixedHeight(tabH);
+  // Joined note tabs fill the title bar so the active bookmark meets the note.
+  syncJoinedHeight();
   if (auto *iconLbl = findChild<QLabel *>(QStringLiteral("DocumentTabIcon"))) {
     if (on) {
       iconLbl->show();
@@ -194,16 +209,19 @@ void DocumentTab::setReadingMarkMode(bool on) {
 
 void DocumentTab::refreshChromeStyle() {
   const bool darkBar = m_readingMarkMode && readingMarkUsesDarkBar();
+  const bool joined = m_readingMarkMode && m_noteChromeMode && m_active;
+  const bool joinedDark = joined && NoteChrome::canvasBg().lightness() < 148;
   const bool studioActive =
       m_readingMarkMode && m_noteChromeMode && m_active && darkBar;
   const QColor fg =
-      m_readingMarkMode
-          ? (m_active ? (studioActive || darkBar ? QColor(0xF8, 0xFA, 0xFC)
-                                                 : QColor(0x1C, 0x1E, 0x24))
-                      : (darkBar ? QColor(0xB0, 0xB6, 0xC2)
-                                 : QColor(0x6B, 0x72, 0x80)))
-          : (m_noteChromeMode ? NoteChrome::textPrimary()
-                              : BlopTheme::textPrimary());
+      joined ? (joinedDark ? QColor(0xF8, 0xFA, 0xFC) : QColor(0x1C, 0x1E, 0x24))
+             : m_readingMarkMode
+                   ? (m_active ? (studioActive || darkBar ? QColor(0xF8, 0xFA, 0xFC)
+                                                          : QColor(0x1C, 0x1E, 0x24))
+                               : (darkBar ? QColor(0xB0, 0xB6, 0xC2)
+                                          : QColor(0x6B, 0x72, 0x80)))
+                   : (m_noteChromeMode ? NoteChrome::textPrimary()
+                                       : BlopTheme::textPrimary());
   if (auto *iconLbl = findChild<QLabel *>(QStringLiteral("DocumentTabIcon"))) {
     const QColor accent =
         m_accentColor.isValid()
@@ -232,11 +250,14 @@ void DocumentTab::refreshChromeStyle() {
   }
   if (auto *closeBtn =
           findChild<QPushButton *>(QStringLiteral("DocumentTabClose"))) {
-    const QString idle = m_readingMarkMode
-                             ? QStringLiteral("#9CA3AF")
-                             : (m_noteChromeMode
-                                    ? NoteChrome::textSecondary().name(QColor::HexRgb)
-                                    : BlopTheme::textTertiary().name(QColor::HexRgb));
+    const QString idle =
+        joined && !joinedDark
+            ? QStringLiteral("#5C6370")
+            : (m_readingMarkMode
+                   ? QStringLiteral("#9CA3AF")
+                   : (m_noteChromeMode
+                          ? NoteChrome::textSecondary().name(QColor::HexRgb)
+                          : BlopTheme::textTertiary().name(QColor::HexRgb)));
     const QString hoverFg =
         m_readingMarkMode
             ? QStringLiteral("#F87171")
@@ -305,7 +326,9 @@ void DocumentTab::setActive(bool active, const QColor &accent) {
     return;
   m_active = active;
   m_accentColor = accent;
+  syncJoinedHeight();
   refreshChromeStyle();
+  setFixedWidth(sizeHint().width());
   update();
 }
 
@@ -336,7 +359,8 @@ QSize DocumentTab::sizeHint() const {
           w += UiScale::dp(8) + UiScale::dp(16);
       }
     }
-    return QSize(qMin(w, tabMaxWidthPx()), UiScale::dp(32));
+    const int h = m_noteChromeMode ? UiScale::dp(44) : UiScale::dp(32);
+    return QSize(qMin(w, tabMaxWidthPx()), h);
   }
   QFontMetrics fm(font());
   const QString shown = m_textLbl ? m_textLbl->text() : m_title;
@@ -357,20 +381,24 @@ void DocumentTab::paintEvent(QPaintEvent *) {
   p.setRenderHint(QPainter::Antialiasing);
 
   if (m_readingMarkMode && m_noteChromeMode) {
-    // Drawboard PDF title-bar tab: rounded pill, active fill a step lighter.
-    const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    QPainterPath path;
-    path.addRoundedRect(r, 7, 7);
     const bool darkBar = readingMarkUsesDarkBar();
     p.setPen(Qt::NoPen);
     if (m_active) {
-      p.setBrush(darkBar ? QColor(0x3A, 0x3A, 0x3E) : QColor(0xE8, 0xEA, 0xEE));
-      p.drawPath(path);
-    } else if (m_hovered) {
-      p.setBrush(darkBar ? QColor(255, 255, 255, 22) : QColor(0xF3, 0xF4, 0xF6));
-      p.drawPath(path);
+      // Bookmark of the open note: same fill as the canvas, flush to the
+      // bottom so the tab joins the note with no title-bar gap.
+      const QRectF r = QRectF(rect());
+      p.fillPath(chromeTabPath(r, UiScale::dp(8), UiScale::dp(9)),
+                 NoteChrome::canvasBg());
     } else {
-      p.setBrush(darkBar ? QColor(255, 255, 255, 10) : QColor(0xF7, 0xF8, 0xFA));
+      // Inactive notes stay Drawboard pills, inset above the canvas join.
+      const QRectF r =
+          QRectF(rect()).adjusted(0.5, UiScale::dp(7), -0.5, -UiScale::dp(7));
+      QPainterPath path;
+      path.addRoundedRect(r, 7, 7);
+      p.setBrush(m_hovered ? (darkBar ? QColor(255, 255, 255, 22)
+                                      : QColor(0xF3, 0xF4, 0xF6))
+                           : (darkBar ? QColor(255, 255, 255, 10)
+                                      : QColor(0xF7, 0xF8, 0xFA)));
       p.drawPath(path);
     }
     return;
@@ -773,6 +801,35 @@ void DocumentTabBar::setTabTitle(int index, const QString &title) {
     syncScrollToContent();
 }
 
+void DocumentTabBar::syncJoinedChrome() {
+  const int h = UiScale::dp((m_readingMarkMode && m_noteChromeMode) ? 44 : 40);
+  setFixedHeight(h);
+  if (m_scroll)
+    m_scroll->setFixedHeight(h);
+  if (m_scrollContent)
+    m_scrollContent->setFixedHeight(h);
+  if (m_homeTab)
+    m_homeTab->syncJoinedHeight();
+  for (DocumentTab *tab : m_tabs) {
+    if (tab)
+      tab->syncJoinedHeight();
+  }
+  if (m_tabsLayout) {
+    if (m_readingMarkMode && m_noteChromeMode) {
+      // Active bookmark reaches the bar bottom; inactive pills stay inset.
+      m_tabsLayout->setContentsMargins(UiScale::dp(2), 0, UiScale::dp(2), 0);
+      m_tabsLayout->setSpacing(UiScale::dp(4));
+      m_tabsLayout->setAlignment(Qt::AlignBottom);
+    } else {
+      m_tabsLayout->setContentsMargins(0, UiScale::dp(m_readingMarkMode ? 4 : 2),
+                                       0, UiScale::dp(m_readingMarkMode ? 4 : 2));
+      m_tabsLayout->setSpacing(UiScale::dp(m_readingMarkMode ? 8 : 6));
+      m_tabsLayout->setAlignment(Qt::Alignment());
+    }
+  }
+  syncScrollToContent();
+}
+
 void DocumentTabBar::setNoteChromeMode(bool on) {
   if (m_noteChromeMode == on)
     return;
@@ -783,6 +840,7 @@ void DocumentTabBar::setNoteChromeMode(bool on) {
     m_homeTab->setNoteChromeMode(on);
   for (DocumentTab *tab : m_tabs)
     tab->setNoteChromeMode(on);
+  syncJoinedChrome();
   updateIndicator(false);
 }
 
@@ -790,21 +848,11 @@ void DocumentTabBar::setReadingMarkMode(bool on) {
   if (m_readingMarkMode == on)
     return;
   m_readingMarkMode = on;
-  setFixedHeight(UiScale::dp(40));
-  if (m_scroll)
-    m_scroll->setFixedHeight(UiScale::dp(40));
-  if (m_scrollContent)
-    m_scrollContent->setFixedHeight(UiScale::dp(40));
   if (m_homeTab)
     m_homeTab->setReadingMarkMode(on);
   for (DocumentTab *tab : m_tabs)
     tab->setReadingMarkMode(on);
-  if (m_tabsLayout) {
-    // Center Drawboard-style pills in the title bar instead of hanging them.
-    m_tabsLayout->setContentsMargins(0, UiScale::dp(on ? 4 : 2), 0,
-                                     UiScale::dp(on ? 4 : 2));
-    m_tabsLayout->setSpacing(UiScale::dp(on ? 8 : 6));
-  }
+  syncJoinedChrome();
   if (m_indicator)
     m_indicator->setVisible(!on);
   updateIndicator(false);
@@ -835,6 +883,7 @@ void DocumentTabBar::setCurrentIndex(int index) {
   m_currentIndex = index;
   if (m_currentIndex >= 0)
     m_tabs[m_currentIndex]->setActive(true, m_accentColor);
+  syncScrollToContent();
   updateIndicator(true);
   ensureTabVisible(m_currentIndex);
   if (m_paperSlipMode)

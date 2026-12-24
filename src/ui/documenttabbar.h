@@ -44,7 +44,7 @@ public:
   bool readingMarkMode() const { return m_readingMarkMode; }
   void refreshTheme();
   /// Desktop note: optional legacy slip slot. Off keeps Drawboard-style tabs
-  /// visible in the title bar.
+  /// visible in the title bar. The active tab joins the note surface.
   void setPaperSlipMode(bool on);
   bool paperSlipMode() const { return m_paperSlipMode; }
   QString tabTitle(int index) const;
@@ -68,6 +68,7 @@ private:
   void ensureTabVisible(int index);
   void rebindTabSignals();
   void syncScrollToContent();
+  void syncJoinedChrome();
   DocumentTab *tabAt(int index) const;
 
   QHBoxLayout *m_outerLayout{nullptr};
@@ -139,6 +140,7 @@ public:
   void setReadingMarkMode(bool on);
   void refreshChromeStyle();
   bool isActive() const { return m_active; }
+  void syncJoinedHeight();
 
   QSize sizeHint() const override;
   QSize minimumSizeHint() const override;

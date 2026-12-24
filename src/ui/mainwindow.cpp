@@ -4861,7 +4861,7 @@ void MainWindow::setupTitleBar() {
   navLayout->addWidget(editorBack, 0, Qt::AlignVCenter);
 
   // ── TABS ──────────────────────────────────────────────────────────────────
-  // Drawboard PDF title-bar tabs: rounded pills, title + close on the tab.
+  // Drawboard tabs: title + close. The active tab joins the note surface.
   m_documentTabBar = new DocumentTabBar(m_topNavControls);
   m_documentTabBar->setAccentColor(m_currentAccentColor);
 #ifndef Q_OS_ANDROID
