@@ -15518,11 +15518,10 @@ void MainWindow::positionNotePaperSlip() {
                       : this;
   const QSize slip = m_notePaperSlip->slipSize();
   const QPoint tabPos = m_documentTabBar->mapTo(host, QPoint(0, 0));
-  const int hang = UiScale::dp(22);
+  // Book sits in the title bar; the slip continues below it into the note.
   const int y =
-      m_titleBarWidget->mapTo(host, QPoint(0, 0)).y() + UiScale::dp(4);
-  const int h = m_titleBarWidget->height() - UiScale::dp(4) + hang;
-  m_notePaperSlip->setGeometry(tabPos.x(), y, slip.width(), h);
+      m_titleBarWidget->mapTo(host, QPoint(0, 0)).y() + UiScale::dp(5);
+  m_notePaperSlip->setGeometry(tabPos.x(), y, slip.width(), slip.height());
   m_notePaperSlip->raise();
   if (m_documentTabBar->paperSlipMode())
     m_documentTabBar->setFixedWidth(slip.width());

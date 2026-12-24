@@ -112,8 +112,13 @@ protected:
   void leaveEvent(QEvent *event) override;
 
 private:
+  int bookHeight() const;
+  int hangHeight() const;
+  QRectF bookRect() const;
+  QRectF slipRect() const;
   QRect closeRect() const;
   QPainterPath slipPath() const;
+  QPainterPath maskPath() const;
   void updateSlipMask();
   QString m_title;
   int m_openCount{1};

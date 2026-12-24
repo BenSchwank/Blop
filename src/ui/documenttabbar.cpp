@@ -693,17 +693,28 @@ QString DocumentTabBar::tabTitle(int index) const {
   return m_tabs[index]->title();
 }
 
+namespace {
+int paperSlipOuterWidth(const QString &title) {
+  QFont f;
+  f.setPixelSize(UiScale::dp(13));
+  f.setWeight(QFont::DemiBold);
+  const QString shown =
+      title.isEmpty() ? QStringLiteral("Notiz") : title;
+  const int textW =
+      qMin(QFontMetrics(f).horizontalAdvance(shown), UiScale::dp(180));
+  // Spine plus a book wider than the slip, so the page block stays visible
+  // on both sides of the hanging paper.
+  return qBound(UiScale::dp(156),
+                UiScale::dp(10) + UiScale::dp(20) + textW + UiScale::dp(44),
+                UiScale::dp(280));
+}
+} // namespace
+
 int DocumentTabBar::paperSlipWidth() const {
   QString title = QStringLiteral("Notiz");
   if (m_currentIndex >= 0 && m_currentIndex < m_tabs.size() && m_tabs[m_currentIndex])
     title = m_tabs[m_currentIndex]->title();
-  QFont f;
-  f.setPixelSize(UiScale::dp(13));
-  f.setWeight(QFont::DemiBold);
-  const int textW = QFontMetrics(f).horizontalAdvance(title);
-  const int edges = m_tabs.size() > 1 ? UiScale::dp(10) : 0;
-  return qBound(UiScale::dp(132), edges + UiScale::dp(28) + textW + UiScale::dp(36),
-                UiScale::dp(280));
+  return paperSlipOuterWidth(title);
 }
 
 void DocumentTabBar::setPaperSlipMode(bool on) {
@@ -975,59 +986,73 @@ void NotePaperSlip::setOpenCount(int count) {
   update();
 }
 
+int NotePaperSlip::bookHeight() const { return UiScale::dp(34); }
+
+int NotePaperSlip::hangHeight() const { return UiScale::dp(72); }
+
 QSize NotePaperSlip::slipSize() const {
-  QFont f = font();
-  f.setPixelSize(UiScale::dp(13));
-  f.setWeight(QFont::DemiBold);
-  const QString shown =
-      m_title.isEmpty() ? QStringLiteral("Notiz") : m_title;
-  const int textW = QFontMetrics(f).horizontalAdvance(shown);
-  const int edges = m_openCount > 1 ? UiScale::dp(10) : 0;
-  const int w = qBound(UiScale::dp(132),
-                       edges + UiScale::dp(28) + qMin(textW, UiScale::dp(180)) +
-                           UiScale::dp(36),
-                       UiScale::dp(280));
-  return QSize(w, UiScale::dp(64));
+  return QSize(paperSlipOuterWidth(m_title), bookHeight() + hangHeight());
+}
+
+QRectF NotePaperSlip::bookRect() const {
+  return QRectF(0, 0, width() - UiScale::dp(2), bookHeight());
+}
+
+QRectF NotePaperSlip::slipRect() const {
+  const qreal left = UiScale::dp(18);
+  const qreal right = width() - UiScale::dp(12);
+  // Tucked into the page block, then hanging well below the book.
+  return QRectF(left, UiScale::dp(8), right - left,
+                height() - UiScale::dp(8) - UiScale::dp(2));
 }
 
 QRect NotePaperSlip::closeRect() const {
-  const int s = UiScale::dp(22);
-  return QRect(width() - s - UiScale::dp(8), UiScale::dp(10), s, s);
+  const QRectF slip = slipRect();
+  const int s = UiScale::dp(20);
+  const int hangTop = bookHeight() - UiScale::dp(2);
+  return QRect(int(slip.right()) - s - UiScale::dp(6),
+               hangTop + (hangHeight() - s) / 2, s, s);
 }
 
 QPainterPath NotePaperSlip::slipPath() const {
-  const int hang = UiScale::dp(22);
-  const int top = UiScale::dp(6);
-  const QRectF body(UiScale::dp(m_openCount > 1 ? 10 : 2), top,
-                    width() - UiScale::dp(m_openCount > 1 ? 12 : 4),
-                    height() - top - 1);
+  const QRectF body = slipRect();
   QPainterPath slip;
-  const qreal r = UiScale::dp(4);
+  const qreal r = UiScale::dp(3);
   slip.moveTo(body.left(), body.top() + r);
   slip.quadTo(body.left(), body.top(), body.left() + r, body.top());
   slip.lineTo(body.right() - r, body.top());
   slip.quadTo(body.right(), body.top(), body.right(), body.top() + r);
-  slip.lineTo(body.right(), body.bottom() - hang * 0.15);
-  slip.quadTo(body.right(), body.bottom(), body.right() - UiScale::dp(8),
+  slip.lineTo(body.right(), body.bottom() - UiScale::dp(7));
+  // Uneven paper tip, so the hang reads as a pulled slip rather than a chip.
+  slip.quadTo(body.right(), body.bottom(), body.right() - UiScale::dp(10),
               body.bottom());
-  slip.lineTo(body.left() + UiScale::dp(6), body.bottom());
-  slip.quadTo(body.left(), body.bottom(), body.left(),
-              body.bottom() - UiScale::dp(6));
+  slip.lineTo(body.left() + UiScale::dp(8), body.bottom() - UiScale::dp(2));
+  slip.quadTo(body.left(), body.bottom() - UiScale::dp(2), body.left(),
+              body.bottom() - UiScale::dp(9));
   slip.closeSubpath();
-  if (m_openCount > 1) {
-    QPainterPath stack;
-    stack.addRoundedRect(QRectF(0, top + UiScale::dp(4), UiScale::dp(18),
-                                body.height() - UiScale::dp(6)),
-                         UiScale::dp(3), UiScale::dp(3));
-    slip = slip.united(stack);
-  }
   return slip;
+}
+
+QPainterPath NotePaperSlip::maskPath() const {
+  QPainterPath mask;
+  mask.addRoundedRect(bookRect(), UiScale::dp(3), UiScale::dp(3));
+  mask.addPath(slipPath());
+  // Soft shadow falls just outside the paper.
+  mask.addRect(slipRect().adjusted(UiScale::dp(2), UiScale::dp(2),
+                                   UiScale::dp(4), UiScale::dp(4)));
+  return mask;
 }
 
 void NotePaperSlip::updateSlipMask() {
   if (width() <= 0 || height() <= 0)
     return;
-  setMask(QRegion(slipPath().toFillPolygon().toPolygon()));
+  // Unite the shapes as regions. A single fill polygon of several subpaths
+  // can drop the slip interior, which left only an empty outline.
+  QRegion mask(bookRect().toAlignedRect());
+  mask += QRegion(slipPath().toFillPolygon().toPolygon());
+  mask += QRegion(slipRect().adjusted(0, 0, UiScale::dp(4), UiScale::dp(4))
+                      .toAlignedRect());
+  setMask(mask);
 }
 
 void NotePaperSlip::resizeEvent(QResizeEvent *event) {
@@ -1039,51 +1064,75 @@ void NotePaperSlip::paintEvent(QPaintEvent *) {
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing, true);
 
-  const bool dark = NoteChrome::isDark();
-  const QColor paper = dark ? QColor(0xF4, 0xF0, 0xE6) : QColor(0xFF, 0xFC, 0xF6);
-  const QColor ink = QColor(0x2A, 0x28, 0x24);
-  const QColor edge = QColor(0xC8, 0xBE, 0xAE);
-  const int hang = UiScale::dp(22);
-  const int top = UiScale::dp(6);
-  const QRectF body(UiScale::dp(m_openCount > 1 ? 10 : 2), top,
-                    width() - UiScale::dp(m_openCount > 1 ? 12 : 4),
-                    height() - top - 1);
+  const QColor paper(0xF7, 0xF1, 0xE4);
+  const QColor ink(0x2A, 0x28, 0x24);
+  const QColor edge(0xC4, 0xB6, 0xA2);
+  const QRectF book = bookRect();
+  const QRectF slip = slipRect();
+  const QPainterPath paperPath = slipPath();
 
-  p.fillRect(rect(), NoteChrome::isDark() ? QColor(0x1C, 0x1C, 0x1E)
-                                          : QColor(0xF4, 0xF1, 0xEA));
+  // Shadow on the note surface, under the hanging paper.
+  p.setPen(Qt::NoPen);
+  p.setBrush(QColor(0, 0, 0, 70));
+  p.drawPath(paperPath.translated(UiScale::dp(2), UiScale::dp(3)));
 
-  if (m_openCount > 1) {
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0xE7, 0xDF, 0xD0));
-    p.drawRoundedRect(QRectF(0, top + UiScale::dp(4), UiScale::dp(18),
-                             body.height() - UiScale::dp(6)),
-                      UiScale::dp(3), UiScale::dp(3));
-  }
-
-  const QPainterPath slip = slipPath();
   p.setBrush(paper);
   p.setPen(QPen(edge, 1));
-  p.drawPath(slip);
+  p.drawPath(paperPath);
 
-  // Fold line where the slip leaves the book / title bar.
-  const qreal foldY = height() - hang;
+  // Book seen from the fore-edge: spine, cover, and a stack of pages.
+  // Painted after the slip so the paper looks pulled out of the pages.
+  const qreal spineW = UiScale::dp(9);
+  p.setPen(Qt::NoPen);
+  p.setBrush(QColor(0x3A, 0x2A, 0x22));
+  p.drawRoundedRect(QRectF(book.left(), book.top(), book.width(), book.height()),
+                    UiScale::dp(3), UiScale::dp(3));
+  p.setBrush(QColor(0x5A, 0x3E, 0x30));
+  p.drawRect(QRectF(book.left(), book.top() + 1, spineW, book.height() - 2));
+  p.setPen(QPen(QColor(0xC9, 0xB0, 0x8A), 1));
+  p.drawLine(QPointF(book.left() + spineW - 1, book.top() + 3),
+             QPointF(book.left() + spineW - 1, book.bottom() - 3));
+
+  const QRectF pages(book.left() + spineW + UiScale::dp(3),
+                     book.top() + UiScale::dp(4),
+                     book.width() - spineW - UiScale::dp(7),
+                     book.height() - UiScale::dp(8));
+  p.setPen(Qt::NoPen);
+  p.setBrush(QColor(0xE7, 0xDC, 0xC8));
+  p.drawRoundedRect(pages, UiScale::dp(2), UiScale::dp(2));
+  p.setPen(QPen(QColor(0xC2, 0xB3, 0x9A), 1));
+  for (int i = 1; i <= 4; ++i) {
+    const qreal y = pages.top() + pages.height() * i / 5.0;
+    p.drawLine(QPointF(pages.left() + 2, y), QPointF(pages.right() - 2, y));
+  }
+
+  // The slip stays visible where it leaves the page block.
+  p.setClipPath(paperPath);
+  p.setPen(Qt::NoPen);
+  p.setBrush(paper);
+  const qreal emerge = book.bottom() - UiScale::dp(7);
+  p.drawRect(QRectF(slip.left(), emerge, slip.width(), book.bottom() - emerge + 1));
+  p.setClipping(false);
+
+  // Fold where the paper clears the book and hangs into the note.
   p.setPen(QPen(QColor(0xB7, 0xAB, 0x98), 1));
-  p.drawLine(QPointF(body.left() + 1, foldY), QPointF(body.right() - 1, foldY));
+  p.drawLine(QPointF(slip.left() + 1, book.bottom()),
+             QPointF(slip.right() - 1, book.bottom()));
 
   QFont f = font();
   f.setPixelSize(UiScale::dp(13));
   f.setWeight(QFont::DemiBold);
   p.setFont(f);
   p.setPen(ink);
-  const QRect textR(int(body.left()) + UiScale::dp(12), int(body.top()),
-                    int(body.width()) - UiScale::dp(40),
-                    int(foldY - body.top()));
+  const QRect cr = closeRect();
+  const QRect textR(int(slip.left()) + UiScale::dp(8), bookHeight(),
+                    cr.left() - int(slip.left()) - UiScale::dp(12),
+                    hangHeight() - UiScale::dp(8));
   const QString shown = QFontMetrics(f).elidedText(
       m_title.isEmpty() ? QStringLiteral("Notiz") : m_title, Qt::ElideRight,
       textR.width());
   p.drawText(textR, Qt::AlignVCenter | Qt::AlignLeft, shown);
 
-  const QRect cr = closeRect();
   if (m_closeHot) {
     p.setPen(Qt::NoPen);
     p.setBrush(QColor(0, 0, 0, 22));
