@@ -51,6 +51,7 @@
 #include "overlayscrollindicator.h"
 #include "profileeditordialog.h"
 #include "settingsdialog.h"
+#include "settings_ui_helpers.h"
 #include "phonelibrarynav.h"
 #include "phoneshell.h"
 #include "phonechrome.h"
@@ -3343,7 +3344,7 @@ void MainWindow::applyThemeRefresh() {
   if (m_settingsShellPage) {
     m_settingsShellPage->setStyleSheet(QStringLiteral(
         "QWidget#SettingsShellPage { background: %1; }")
-                                           .arg(libraryPageBackground().name(
+                                           .arg(SettingsUi::settingsContentBg().name(
                                                QColor::HexRgb)));
   }
 
@@ -5754,7 +5755,7 @@ void MainWindow::openSettingsShell() {
                                        QSizePolicy::Expanding);
     m_settingsShellPage->setStyleSheet(QStringLiteral(
         "QWidget#SettingsShellPage { background: %1; }")
-                                           .arg(libraryPageBackground().name(
+                                           .arg(SettingsUi::settingsContentBg().name(
                                                QColor::HexRgb)));
     auto *lay = new QVBoxLayout(m_settingsShellPage);
     lay->setContentsMargins(0, 0, 0, 0);
@@ -10386,7 +10387,7 @@ void MainWindow::setupUi() {
   const auto deskQss = [] {
     return QStringLiteral(
                "QWidget#BlopShellDesk { background: %1; border: none; }")
-        .arg(BlopShell::frameColor().name(QColor::HexRgb));
+        .arg(BlopShell::gapColor().name(QColor::HexRgb));
   };
   desktopContentRow->setStyleSheet(deskQss());
   connect(&BlopTheme::instance(), &BlopTheme::themeChanged, desktopContentRow,
@@ -12093,7 +12094,7 @@ void MainWindow::setupSidebar() {
   m_sidebarNavPanel->setAttribute(Qt::WA_StyledBackground, true);
   m_sidebarNavPanel->setStyleSheet(QStringLiteral(
       "QWidget#SidebarNavPanel { background: %1; border: none; }")
-      .arg(BlopShell::frameColor().name(QColor::HexRgb)));
+      .arg(BlopShell::gapColor().name(QColor::HexRgb)));
   shellLay->addWidget(m_sidebarNavPanel, 1);
 #ifndef Q_OS_ANDROID
   // Panel = chrome frame; the nav body floats inside it as a rounded card.
@@ -23353,7 +23354,7 @@ void MainWindow::applyLibraryNoteFrame(bool on) {
     m_sidebarNavPanel->setStyleSheet(
         QStringLiteral(
             "QWidget#SidebarNavPanel { background: %1; border: none; }")
-            .arg(BlopShell::frameColor().name(QColor::HexRgb)));
+            .arg(BlopShell::gapColor().name(QColor::HexRgb)));
   }
   if (m_sidebarNavCard) {
     m_sidebarNavCard->setStyleSheet(
@@ -23396,6 +23397,21 @@ void MainWindow::applyLibraryNoteFrame(bool on) {
   }
   if (m_libraryExplorer)
     fill(m_libraryExplorer);
+  if (m_settingsNavList) {
+    fill(m_settingsNavList);
+    fill(m_settingsNavList->viewport());
+    if (m_settingsNavList->viewport())
+      m_settingsNavList->viewport()->setStyleSheet(wellCss);
+    m_settingsNavList->setStyleSheet(QStringLiteral(
+        "QListWidget { background-color: %1; border: none; outline: "
+        "0; margin-left: 4px; margin-right: 4px; padding: 2px 1px; }"
+        "QListWidget::item { border: none; color: %2; }")
+                                        .arg(well.name(QColor::HexRgb),
+                                             (BlopTheme::instance().isDark()
+                                                  ? BlopStyle::obsidianText()
+                                                  : BlopStyle::paperInk())
+                                                 .name(QColor::HexRgb)));
+  }
   // Header controls follow title-bar luminance (charcoal strip in Light).
   if (m_sidebarModeBtn) {
     const bool darkHeader =

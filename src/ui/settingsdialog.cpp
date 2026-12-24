@@ -303,7 +303,7 @@ public:
                     "color: %1; font-size: %2px; font-weight: 700;"
                     "letter-spacing: -0.3px; background: transparent;")
                                               .arg(settingsInk())
-                                              .arg(UiScale::dp(18)));
+                                              .arg(UiScale::dp(22)));
             }
             if (m_subtitleLbl) {
                 m_subtitleLbl->setProperty("blopRawQss", QVariant());
@@ -311,7 +311,7 @@ public:
                     "color: %1; font-size: %2px; font-weight: 500;"
                     "background: transparent; padding-top: 2px;")
                                                  .arg(settingsInkMuted())
-                                                 .arg(UiScale::dp(13)));
+                                                 .arg(UiScale::dp(15)));
             }
         } else {
             setProperty("blopNavPaper", false);
@@ -520,8 +520,8 @@ private:
     }
 
     QWidget *m_column{nullptr};
-    int m_maxWidthDp{680};
-    int m_sidePadDp{24};
+    int m_maxWidthDp{1040};
+    int m_sidePadDp{48};
     bool m_syncingCard{false};
 };
 
@@ -544,13 +544,13 @@ public:
 
 QString settingsSectionCardFill() {
     if (useSettingsPaper())
-        return QStringLiteral("#F7F7F5");
+        return QStringLiteral("#FFFFFF");
     return QStringLiteral("#2A2A2A");
 }
 
 QString settingsSectionCardQss() {
     const QString border = useSettingsPaper()
-                               ? QStringLiteral("rgba(55,53,47,0.08)")
+                               ? BlopStyle::paperBorder().name(QColor::HexRgb)
                                : QStringLiteral("rgba(255,255,255,0.08)");
     return QStringLiteral(
                "QFrame#SettingsSectionCard {"
@@ -560,6 +560,37 @@ QString settingsSectionCardQss() {
                "}")
         .arg(settingsSectionCardFill(), border,
              QString::number(UiScale::dp(14)));
+}
+
+QString settingsSearchQss() {
+    const QColor accFocus = BlopTheme::accentPrimary();
+    const QString searchBg = useSettingsPaper()
+                                 ? QStringLiteral("#FFFFFF")
+                                 : QStringLiteral("rgba(255,255,255,0.07)");
+    const QString searchFocus = useSettingsPaper()
+                                    ? QStringLiteral("#FFFFFF")
+                                    : QStringLiteral("rgba(255,255,255,0.10)");
+    const QString searchBorder = useSettingsPaper()
+                                     ? BlopStyle::paperBorder().name(QColor::HexRgb)
+                                     : QStringLiteral("transparent");
+    return QStringLiteral(
+               "QLineEdit {"
+               "  background: %1; color: %2;"
+               "  border: 1px solid %3; border-radius: %8px;"
+               "  padding: %9px %10px; font-size: %11px;"
+               "}"
+               "QLineEdit:focus {"
+               "  background: %4;"
+               "  border: 1px solid rgba(%5,%6,%7,0.55);"
+               "}")
+        .arg(searchBg, settingsInk(), searchBorder, searchFocus)
+        .arg(accFocus.red())
+        .arg(accFocus.green())
+        .arg(accFocus.blue())
+        .arg(UiScale::dp(12))
+        .arg(UiScale::dp(10))
+        .arg(UiScale::dp(16))
+        .arg(UiScale::dp(15));
 }
 
 } // namespace
@@ -1093,7 +1124,7 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
     {
         const int segH = settingsSegmentMinHeight();
         const QString segStyle = segmentedControlQss();
-        const int schemeH = UiScale::dp(BlopStyle::touchTargetMinDp());
+        const int schemeH = UiScale::dp(44);
         const QString schemeStyle =
             segStyle + QStringLiteral("QPushButton { min-height: %1px; max-height: %1px; }")
                            .arg(schemeH);
@@ -1185,7 +1216,7 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         const BlopTheme::Accent activeAccent = BlopTheme::instance().accent();
         auto *accentGroup = new QButtonGroup(this);
         accentGroup->setExclusive(true);
-        const int swatch = UiScale::dp(BlopStyle::touchTargetMinDp());
+        const int swatch = UiScale::dp(44);
         const QColor rowBg = settingsContentRowBg();
         const auto choices = BlopTheme::accentColors();
         for (int i = 0; i < choices.size(); ++i) {
@@ -2777,7 +2808,7 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                                       .arg(settingsContentBg().name(
                                           QColor::HexRgb)));
         auto *contentColLay = new QVBoxLayout(contentCol);
-        contentColLay->setContentsMargins(0, UiScale::dp(28), 0, UiScale::dp(24));
+        contentColLay->setContentsMargins(0, UiScale::dp(36), 0, UiScale::dp(28));
         contentColLay->setSpacing(0);
 
         auto *column = new QWidget(contentCol);
@@ -2787,7 +2818,7 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
             "QWidget#SettingsCenterColumn { background: transparent; border: none; }"));
         auto *columnLay = new QVBoxLayout(column);
         columnLay->setContentsMargins(0, 0, 0, 0);
-        columnLay->setSpacing(UiScale::dp(18));
+        columnLay->setSpacing(UiScale::dp(22));
 
         // Toolbar: quiet search + Fertig (Notion corner close).
         searchRow->setParent(column);
@@ -2800,33 +2831,14 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
             search->setPlaceholderText(QStringLiteral("Suchen…"));
             search->setMinimumWidth(0);
             search->setMaximumWidth(QWIDGETSIZE_MAX);
-            search->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
+            search->setMinimumHeight(UiScale::dp(48));
             search->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-            const QString searchBg = useSettingsPaper()
-                                         ? QStringLiteral("rgba(55,53,47,0.06)")
-                                         : QStringLiteral("rgba(255,255,255,0.07)");
-            const QString searchFocus =
-                useSettingsPaper() ? QStringLiteral("rgba(55,53,47,0.08)")
-                                   : QStringLiteral("rgba(255,255,255,0.10)");
-            const QColor accFocus = BlopTheme::accentPrimary();
-            setLiteralQss(search, QStringLiteral(
-                "QLineEdit {"
-                "  background: %1; color: %2;"
-                "  border: none; border-radius: %7px;"
-                "  padding: %8px %9px; font-size: %10px;"
-                "}"
-                "QLineEdit:focus {"
-                "  background: %3;"
-                "  border: 1px solid rgba(%4,%5,%6,0.45);"
-                "}")
-                .arg(searchBg, settingsInk(), searchFocus)
-                .arg(accFocus.red())
-                .arg(accFocus.green())
-                .arg(accFocus.blue())
-                .arg(UiScale::dp(10))
-                .arg(UiScale::dp(8))
-                .arg(UiScale::dp(14))
-                .arg(UiScale::dp(13)));
+            setLiteralQss(search, settingsSearchQss());
+            QPalette searchPal = search->palette();
+            searchPal.setColor(QPalette::PlaceholderText,
+                               useSettingsPaper() ? BlopStyle::paperInkMuted()
+                                                  : BlopTheme::textSecondary());
+            search->setPalette(searchPal);
         }
         // Drop the desktop stretch that capped search width.
         if (searchLay->count() >= 2) {
@@ -2843,8 +2855,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         sectionCard->setStyleSheet(settingsSectionCardQss());
         sectionCard->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         auto *sectionCardLay = new QVBoxLayout(sectionCard);
-        sectionCardLay->setContentsMargins(UiScale::dp(22), UiScale::dp(20),
-                                           UiScale::dp(22), UiScale::dp(18));
+        sectionCardLay->setContentsMargins(UiScale::dp(28), UiScale::dp(26),
+                                           UiScale::dp(28), UiScale::dp(24));
         sectionCardLay->setSpacing(0);
 
         auto *stack = new QStackedWidget(sectionCard);
@@ -2916,7 +2928,7 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         columnLay->addStretch(1);
 
         auto *centerHost = new SettingsCenteredColumnHost(
-            column, /*maxWidthDp=*/680, /*sidePadDp=*/24, contentCol);
+            column, /*maxWidthDp=*/1040, /*sidePadDp=*/48, contentCol);
         contentColLay->addWidget(centerHost, 1);
 
         splitLay->addWidget(navCol, 0);
@@ -3158,7 +3170,7 @@ void SettingsDialog::refreshTheme() {
                              "color: %1; font-size: %2px; font-weight: %3;"
                              "background: transparent; %4")
                              .arg(isTitle ? settingsInk() : settingsInkMuted())
-                             .arg(isTitle ? UiScale::dp(18) : UiScale::dp(13))
+                             .arg(isTitle ? UiScale::dp(22) : UiScale::dp(15))
                              .arg(isTitle ? 700 : 500)
                              .arg(isTitle ? QStringLiteral("letter-spacing: -0.3px;")
                                           : QStringLiteral("padding-top: 2px;")));
@@ -3195,32 +3207,13 @@ void SettingsDialog::refreshTheme() {
         searchRow->setStyleSheet(QStringLiteral("background: transparent;"));
     }
     if (auto *search = findChild<QLineEdit *>(QStringLiteral("SettingsSearch"))) {
-        const QString searchBg = useSettingsPaper()
-                                     ? QStringLiteral("rgba(55,53,47,0.06)")
-                                     : QStringLiteral("rgba(255,255,255,0.07)");
-        const QString searchFocus =
-            useSettingsPaper() ? QStringLiteral("rgba(55,53,47,0.08)")
-                               : QStringLiteral("rgba(255,255,255,0.10)");
-        const QColor accFocus = BlopTheme::accentPrimary();
-        setLiteralQss(search, QStringLiteral(
-            "QLineEdit {"
-            "  background: %1; color: %2;"
-            "  border: none; border-radius: %7px;"
-            "  padding: %8px %9px; font-size: %10px;"
-            "}"
-            "QLineEdit:focus {"
-            "  background: %3;"
-            "  border: 1px solid rgba(%4,%5,%6,0.45);"
-            "}")
-            .arg(searchBg, settingsInk(), searchFocus)
-            .arg(accFocus.red())
-            .arg(accFocus.green())
-            .arg(accFocus.blue())
-            .arg(UiScale::dp(10))
-            .arg(UiScale::dp(8))
-            .arg(UiScale::dp(14))
-            .arg(UiScale::dp(13)));
-        search->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
+        setLiteralQss(search, settingsSearchQss());
+        QPalette searchPal = search->palette();
+        searchPal.setColor(QPalette::PlaceholderText,
+                           useSettingsPaper() ? BlopStyle::paperInkMuted()
+                                              : BlopTheme::textSecondary());
+        search->setPalette(searchPal);
+        search->setMinimumHeight(UiScale::dp(48));
     }
 #endif
     retintSettingsControls(this);

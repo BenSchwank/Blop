@@ -11,13 +11,16 @@
 namespace BlopShell {
 
 QColor frameColor();
+/// Gutter behind the floating sheets. Dark mode keeps the charcoal L-frame;
+/// light mode uses a quiet gray so the sidebar is not cut by a black seam.
+QColor gapColor();
 /// Nav panel body card — the library "well" tone in both modes.
 QColor navCardColor();
 int sheetGapDp();
 int sheetRadiusDp();
 
 /// Paints the four concave fillets that make a square-cornered `sheet` look
-/// rounded against the dark frame. The corners are child widgets of the
+/// rounded against the shell gutter. The corners are child widgets of the
 /// sheet's parent; they track the sheet's geometry via an event filter and
 /// repaint on theme changes.
 class SheetCorners : public QObject {
