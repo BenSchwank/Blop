@@ -51,6 +51,7 @@
 #include "overlayscrollindicator.h"
 #include "profileeditordialog.h"
 #include "settingsdialog.h"
+#include "settings_ui_helpers.h"
 #include "phonelibrarynav.h"
 #include "phoneshell.h"
 #include "phonechrome.h"
@@ -1383,7 +1384,10 @@ QSize SidebarNavDelegate::sizeHint(const QStyleOptionViewItem &option,
                                    const QModelIndex &index) const {
   bool isHeader = index.data(Qt::UserRole + 1).toBool();
 #ifndef Q_OS_ANDROID
-  const int row = isHeader ? UiScale::dp(28) : UiScale::dp(34);
+  int row = isHeader ? UiScale::dp(28) : UiScale::dp(34);
+  if (!isHeader && option.widget &&
+      option.widget->objectName() == QLatin1String("SettingsShellNavList"))
+    row = UiScale::dp(BlopStyle::touchTargetMinDp());
   return QSize(option.rect.width(), row);
 #else
   return QSize(option.rect.width(),
@@ -1411,6 +1415,9 @@ void SidebarNavDelegate::paint(QPainter *painter,
 
   // Desktop follows librarySidebar (light or dark). No forced charcoal ink.
   const bool isDark = BlopTheme::instance().isDark();
+  const bool settingsNav =
+      option.widget &&
+      option.widget->objectName() == QLatin1String("SettingsShellNavList");
 #ifndef Q_OS_ANDROID
   const QColor secondaryText =
       isDark ? QColor(0xB4, 0xBA, 0xC8) : BlopStyle::paperInkMuted();
@@ -1420,7 +1427,7 @@ void SidebarNavDelegate::paint(QPainter *painter,
                                 ? m_window->currentAccentColor()
                                 : BlopTheme::accentPrimary();
   QColor accentTint = accentBlue;
-  accentTint.setAlpha(isDark ? 40 : 36);
+  accentTint.setAlpha(settingsNav ? (isDark ? 78 : 64) : (isDark ? 40 : 36));
   const QColor hoverTint =
       isDark ? QColor(255, 255, 255, 12) : BlopStyle::paperHover();
   const QColor dividerColor =
@@ -1506,7 +1513,7 @@ void SidebarNavDelegate::paint(QPainter *painter,
       painter->setPen(Qt::NoPen);
       painter->drawRoundedRect(rect, UiScale::dp(8), UiScale::dp(8));
       // Notion-style left accent rail for clearer selection.
-      const int barW = UiScale::dp(3);
+      const int barW = UiScale::dp(settingsNav ? 4 : 3);
       QRect bar(rect.left(), rect.top() + UiScale::dp(4), barW,
                 rect.height() - UiScale::dp(8));
       painter->setBrush(accentBlue);
@@ -3343,7 +3350,7 @@ void MainWindow::applyThemeRefresh() {
   if (m_settingsShellPage) {
     m_settingsShellPage->setStyleSheet(QStringLiteral(
         "QWidget#SettingsShellPage { background: %1; }")
-                                           .arg(libraryPageBackground().name(
+                                           .arg(SettingsUi::settingsContentBg().name(
                                                QColor::HexRgb)));
   }
 
@@ -5112,6 +5119,15 @@ void MainWindow::setupTitleBar() {
 
 // Window Dragging Implementation
 bool MainWindow::eventFilter(QObject *obj, QEvent *event) {
+  if (obj == m_settingsShellHost && event->type() == QEvent::Resize &&
+      m_settingsShellDlg) {
+    const bool sliding =
+        m_settingsShellPage &&
+        m_settingsShellPage->findChild<QVariantAnimation *>(
+            QStringLiteral("SettingsShellOpenAnim"), Qt::FindDirectChildrenOnly);
+    if (!sliding)
+      m_settingsShellDlg->setGeometry(m_settingsShellHost->rect());
+  }
 #ifndef Q_OS_ANDROID
   if (obj == m_lblZoomHud && event->type() == QEvent::MouseButtonRelease) {
     auto *me = static_cast<QMouseEvent *>(event);
@@ -5719,7 +5735,84 @@ void MainWindow::switchToWorkspaceChrome() {
   updateSidebarState();
 }
 
-void MainWindow::openSettingsShell() {
+void MainWindow::animateSettingsShellOpen(bool fromRight) {
+  if (!m_settingsShellPage || !m_settingsShellHost || !m_settingsShellDlg)
+    return;
+  if (auto *old = m_settingsShellPage->findChild<QVariantAnimation *>(
+          QStringLiteral("SettingsShellOpenAnim"), Qt::FindDirectChildrenOnly)) {
+    old->stop();
+    old->deleteLater();
+  }
+
+  auto settle = [this]() {
+    if (!m_settingsShellDlg || !m_settingsShellHost)
+      return;
+    m_settingsShellDlg->setGeometry(m_settingsShellHost->rect());
+  };
+
+  const int ms = BlopMotion::duration(BlopMotion::kEmphasis);
+  if (ms <= 0) {
+    settle();
+    return;
+  }
+
+  SettingsUi::paintSettingsContentSurface(
+      m_settingsShellHost, QStringLiteral("SettingsShellHost"));
+  const QSize hostSize = m_settingsShellHost->size();
+  if (hostSize.width() < 40 || hostSize.height() < 40) {
+    // The shell page is often still unsized on the open call. Try once more
+    // after the layout pass; if it is still tiny, show the settled page.
+    if (!m_settingsShellPage->property("settingsOpenAnimRetry").toBool()) {
+      m_settingsShellPage->setProperty("settingsOpenAnimRetry", true);
+      QTimer::singleShot(0, this, [this, fromRight]() {
+        if (m_settingsShellPage)
+          m_settingsShellPage->setProperty("settingsOpenAnimRetry", false);
+        if (m_settingsShellActive)
+          animateSettingsShellOpen(fromRight);
+      });
+      return;
+    }
+    settle();
+    return;
+  }
+
+  // The dialog is a free child of the clipping host, so the page layout
+  // cannot snap it back while the slide runs.
+  m_settingsShellDlg->setParent(m_settingsShellHost);
+  m_settingsShellDlg->show();
+  m_settingsShellDlg->raise();
+
+  const int dist = UiScale::dp(96);
+  const int startX = fromRight ? dist : -dist;
+  const QRect rest(QPoint(0, 0), hostSize);
+  m_settingsShellDlg->setGeometry(rest.translated(startX, 0));
+
+  auto *anim = new QVariantAnimation(m_settingsShellPage);
+  anim->setObjectName(QStringLiteral("SettingsShellOpenAnim"));
+  anim->setDuration(ms);
+  anim->setStartValue(0.0);
+  anim->setEndValue(1.0);
+  anim->setEasingCurve(BlopMotion::kEaseStandard);
+  connect(anim, &QVariantAnimation::valueChanged, this,
+          [this, startX, rest](const QVariant &v) {
+            if (!m_settingsShellDlg)
+              return;
+            const qreal t = v.toReal();
+            m_settingsShellDlg->setGeometry(
+                rest.translated(qRound(startX * (1.0 - t)), 0));
+          });
+  connect(anim, &QVariantAnimation::finished, this, [settle]() { settle(); });
+  anim->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+void MainWindow::openSettingsShell(bool fromRight) {
+  m_settingsOpenFromRight = fromRight;
+#ifndef Q_OS_ANDROID
+  // switchToApp crossfades the dashboard snapshot over the notes stack.
+  // That fade hides the settings slide, so land on the notes page first.
+  if (m_shellStack && m_shellStack->currentIndex() != 1)
+    m_shellStack->setCurrentIndex(1);
+#endif
   switchToApp(true);
 
   if (m_settingsShellDlg)
@@ -5752,18 +5845,25 @@ void MainWindow::openSettingsShell() {
     m_settingsShellPage->setObjectName(QStringLiteral("SettingsShellPage"));
     m_settingsShellPage->setSizePolicy(QSizePolicy::Expanding,
                                        QSizePolicy::Expanding);
-    m_settingsShellPage->setStyleSheet(QStringLiteral(
-        "QWidget#SettingsShellPage { background: %1; }")
-                                           .arg(libraryPageBackground().name(
-                                               QColor::HexRgb)));
+    SettingsUi::paintSettingsContentSurface(
+        m_settingsShellPage, QStringLiteral("SettingsShellPage"));
     auto *lay = new QVBoxLayout(m_settingsShellPage);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(0);
 
-    m_settingsShellDlg = new SettingsDialog(m_profileManager, m_settingsShellPage);
+    m_settingsShellHost = new QWidget(m_settingsShellPage);
+    m_settingsShellHost->setObjectName(QStringLiteral("SettingsShellHost"));
+    m_settingsShellHost->setSizePolicy(QSizePolicy::Expanding,
+                                       QSizePolicy::Expanding);
+    m_settingsShellHost->installEventFilter(this);
+    SettingsUi::paintSettingsContentSurface(
+        m_settingsShellHost, QStringLiteral("SettingsShellHost"));
+    lay->addWidget(m_settingsShellHost, 1);
+
+    m_settingsShellDlg = new SettingsDialog(m_profileManager, m_settingsShellHost);
     m_settingsShellDlg->embedInWorkspace(/*asWorkspaceTab=*/true);
     m_settingsShellDlg->setAppShellMode(true);
-    lay->addWidget(m_settingsShellDlg, 1);
+    m_settingsShellDlg->show();
 
     ModernToolbar *toolbar = qobject_cast<ModernToolbar *>(m_floatingTools);
     if (toolbar) {
@@ -6017,6 +6117,13 @@ void MainWindow::openSettingsShell() {
   syncSidebarPushLayout();
   refreshNoteTitleChrome(false);
   updateSidebarState();
+  if (m_settingsShellDlg)
+    m_settingsShellDlg->clearSectionPageEffects();
+  // Wait until the shell page has its laid-out size, then slide.
+  QTimer::singleShot(0, this, [this]() {
+    if (m_settingsShellActive)
+      animateSettingsShellOpen(m_settingsOpenFromRight);
+  });
 }
 
 void MainWindow::setLibraryMidChromeVisible(bool visible) {
@@ -6131,6 +6238,16 @@ void MainWindow::closeSettingsShell() {
     return;
   if (m_settingsShellDlg)
     m_settingsShellDlg->clearSectionPageEffects();
+  if (m_settingsShellPage) {
+    if (auto *anim = m_settingsShellPage->findChild<QVariantAnimation *>(
+            QStringLiteral("SettingsShellOpenAnim"),
+            Qt::FindDirectChildrenOnly)) {
+      anim->stop();
+      anim->deleteLater();
+    }
+    if (m_settingsShellDlg && m_settingsShellHost)
+      m_settingsShellDlg->setGeometry(m_settingsShellHost->rect());
+  }
   m_settingsShellActive = false;
 
   if (m_settingsNavList) {
@@ -10386,7 +10503,7 @@ void MainWindow::setupUi() {
   const auto deskQss = [] {
     return QStringLiteral(
                "QWidget#BlopShellDesk { background: %1; border: none; }")
-        .arg(BlopShell::frameColor().name(QColor::HexRgb));
+        .arg(BlopShell::gapColor().name(QColor::HexRgb));
   };
   desktopContentRow->setStyleSheet(deskQss());
   connect(&BlopTheme::instance(), &BlopTheme::themeChanged, desktopContentRow,
@@ -12093,7 +12210,7 @@ void MainWindow::setupSidebar() {
   m_sidebarNavPanel->setAttribute(Qt::WA_StyledBackground, true);
   m_sidebarNavPanel->setStyleSheet(QStringLiteral(
       "QWidget#SidebarNavPanel { background: %1; border: none; }")
-      .arg(BlopShell::frameColor().name(QColor::HexRgb)));
+      .arg(BlopShell::gapColor().name(QColor::HexRgb)));
   shellLay->addWidget(m_sidebarNavPanel, 1);
 #ifndef Q_OS_ANDROID
   // Panel = chrome frame; the nav body floats inside it as a rounded card.
@@ -23353,7 +23470,7 @@ void MainWindow::applyLibraryNoteFrame(bool on) {
     m_sidebarNavPanel->setStyleSheet(
         QStringLiteral(
             "QWidget#SidebarNavPanel { background: %1; border: none; }")
-            .arg(BlopShell::frameColor().name(QColor::HexRgb)));
+            .arg(BlopShell::gapColor().name(QColor::HexRgb)));
   }
   if (m_sidebarNavCard) {
     m_sidebarNavCard->setStyleSheet(
@@ -23396,6 +23513,21 @@ void MainWindow::applyLibraryNoteFrame(bool on) {
   }
   if (m_libraryExplorer)
     fill(m_libraryExplorer);
+  if (m_settingsNavList) {
+    fill(m_settingsNavList);
+    fill(m_settingsNavList->viewport());
+    if (m_settingsNavList->viewport())
+      m_settingsNavList->viewport()->setStyleSheet(wellCss);
+    m_settingsNavList->setStyleSheet(QStringLiteral(
+        "QListWidget { background-color: %1; border: none; outline: "
+        "0; margin-left: 4px; margin-right: 4px; padding: 2px 1px; }"
+        "QListWidget::item { border: none; color: %2; }")
+                                        .arg(well.name(QColor::HexRgb),
+                                             (BlopTheme::instance().isDark()
+                                                  ? BlopStyle::obsidianText()
+                                                  : BlopStyle::paperInk())
+                                                 .name(QColor::HexRgb)));
+  }
   // Header controls follow title-bar luminance (charcoal strip in Light).
   if (m_sidebarModeBtn) {
     const bool darkHeader =

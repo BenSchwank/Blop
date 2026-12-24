@@ -494,6 +494,7 @@ void BlopSegmentGlide::discover() {
 void BlopSegmentGlide::snapTo(const QRect &target) {
   if (m_anim)
     m_anim->stop();
+  m_anim = nullptr;
   m_from = m_to = target;
   m_indicator->setGeometry(target);
   m_indicator->setVisible(target.isValid());
@@ -511,6 +512,7 @@ void BlopSegmentGlide::animateTo(const QRect &target) {
   m_to = target;
   if (m_anim)
     m_anim->stop();
+  m_anim = nullptr;
   // Leading edge 200ms OutCubic, trailing 280ms -> Pill streckt sich
   // in Bewegungsrichtung und setzt sich dann.
   const bool movingRight = target.x() >= m_from.x();
