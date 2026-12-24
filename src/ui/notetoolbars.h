@@ -120,10 +120,17 @@ class NoteBarToolbar : public NoteToolbarBase {
   Q_OBJECT
 public:
   explicit NoteBarToolbar(QWidget *parent = nullptr);
+  void refreshTiles() {
+    rebuildTiles();
+    updateGeometry();
+    update();
+  }
 
 protected:
   void rebuildTiles() override;
   void paintSkin(QPainter &p) override;
+  void paintTile(QPainter &p, const NoteToolTile &t, int index) override;
+  void mouseMoveEvent(QMouseEvent *event) override;
   QColor activeFill() const override;
   QColor activeGlyph() const override;
 };
@@ -264,6 +271,7 @@ signals:
   void toolOptionsRequested();
   void penStudioRequested();
   void toolSettingsOverlayRequested();
+  void pdfExportRequested();
   void styleChanged();
 
 private:

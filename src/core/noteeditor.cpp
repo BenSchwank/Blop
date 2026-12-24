@@ -6,7 +6,9 @@
 #include "blop_theme.h"
 #include <QApplication>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QKeySequence>
+#include <QStandardPaths>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPointer>
@@ -256,12 +258,19 @@ void NoteEditor::showOverflowMenuFromAnchor(QWidget *anchor) {
             QStringLiteral("file_output"), [safe]() {
         if (!safe)
             return;
+        const QString suggested =
+            QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) +
+            QLatin1Char('/') +
+            (safe->note_ && !safe->note_->title.isEmpty() ? safe->note_->title
+                                                         : QStringLiteral("Notiz")) +
+            QStringLiteral(".pdf");
         QString path = QFileDialog::getSaveFileName(
-            safe, QStringLiteral("Als PDF exportieren"),
-            safe->note_ ? safe->note_->title + ".pdf" : "Notiz.pdf",
+            safe->window(), QStringLiteral("Als PDF exportieren"), suggested,
             QStringLiteral("PDF Dokument (*.pdf)"));
         if (path.isEmpty() || !safe || !safe->canvas_)
             return;
+        if (!path.endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive))
+            path += QStringLiteral(".pdf");
         const bool ok = safe->canvas_->exportNoteToPdf(path);
         BlopDialogs::notify(
             safe, ok ? QStringLiteral("Exportiert")
@@ -310,7 +319,7 @@ void NoteEditor::showOverflowMenuFromAnchor(QWidget *anchor) {
         if (!safe)
             return;
         QString path = QFileDialog::getOpenFileName(
-            safe, QStringLiteral("PDF importieren"), QString(),
+            safe->window(), QStringLiteral("PDF importieren"), QString(),
             QStringLiteral("PDF Dokument (*.pdf)"));
         if (path.isEmpty() || !safe || !safe->canvas_)
             return;
@@ -323,8 +332,8 @@ void NoteEditor::showOverflowMenuFromAnchor(QWidget *anchor) {
                     "erscheint als eigene Notizseite.")
                : QStringLiteral(
                     "PDF konnte nicht importiert werden.\n"
-                    "Bitte stelle sicher, dass Qt mit PDF-Unterstützung "
-                    "kompiliert ist."));
+                    "Die Datei ist ungültig, oder dieser Build hat keine "
+                    "PDF-Unterstützung."));
     });
 
     QPoint pos;

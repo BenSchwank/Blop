@@ -31,6 +31,7 @@ signals:
   /// Kachel geklickt: Modus + optionaler ShapeToolKind-Index.
   void toolActivated(ToolMode mode, int shapeKind);
   void settingsOverlayRequested();
+  void pdfExportRequested();
 
 protected:
   void paintEvent(QPaintEvent *event) override;
@@ -48,6 +49,7 @@ private:
     ToolMode mode{ToolMode::Pen};
     int shapeKind{-1};
     bool footer{false};
+    bool pdfExport{false};
   };
   void rebuild();
   int tileAt(const QPointF &pos) const;

@@ -109,7 +109,7 @@ void NoteToolMenuPopup::rebuild() {
   const qreal contentW = kCols * tileW + (kCols - 1) * tileGap;
   const qreal w = pad * 2 + contentW;
   const qreal h = pad + headerH + rows * tileH + (rows - 1) * tileGap +
-                  6 * s + footerH + pad;
+                  6 * s + footerH + 4 * s + footerH + pad;
   setFixedSize(int(w + 2 * kShadowPad * s), int(h + 2 * kShadowPad * s));
 
   qreal y = kShadowPad * s + pad + headerH;
@@ -130,6 +130,12 @@ void NoteToolMenuPopup::rebuild() {
                   contentW, footerH);
   f.footer = true;
   m_tiles.append(f);
+  Tile pdf;
+  pdf.rect = f.rect.translated(0, footerH + 4 * s);
+  pdf.icon = QStringLiteral("pdf");
+  pdf.label = QStringLiteral("Als PDF exportieren");
+  pdf.pdfExport = true;
+  m_tiles.append(pdf);
   update();
 }
 
@@ -218,19 +224,20 @@ void NoteToolMenuPopup::paintEvent(QPaintEvent *) {
       p.scale(0.94, 0.94);
       p.translate(-t.rect.center());
     }
-    if (t.footer) {
+    if (t.footer || t.pdfExport) {
       if (hover) {
         p.setPen(Qt::NoPen);
         p.setBrush(NoteChrome::accentSoft());
         p.drawRoundedRect(t.rect, 8 * s, 8 * s);
       }
-      // Sliders-Glyph + Label.
       const qreal glyph = 18 * s;
       const QPointF gc(t.rect.left() + 10 * s, t.rect.center().y());
       p.save();
       p.translate(gc.x() - glyph / 2.0, gc.y() - glyph / 2.0);
       p.scale(glyph / 64.0, glyph / 64.0);
-      blopDrawToolbarGlyph64(&p, QStringLiteral("settings"),
+      blopDrawToolbarGlyph64(&p,
+                             t.pdfExport ? QStringLiteral("save")
+                                         : QStringLiteral("settings"),
                              hover ? NoteChrome::accent() : muted);
       p.restore();
       QFont f(font());
@@ -240,7 +247,8 @@ void NoteToolMenuPopup::paintEvent(QPaintEvent *) {
       p.setPen(hover ? NoteChrome::accent() : ink);
       p.drawText(t.rect.adjusted(30 * s, 0, 0, 0),
                  Qt::AlignVCenter | Qt::AlignLeft,
-                 QStringLiteral("Werkzeug-Einstellungen …"));
+                 t.pdfExport ? QStringLiteral("Als PDF exportieren")
+                             : QStringLiteral("Werkzeug-Einstellungen …"));
       p.restore();
       continue;
     }
@@ -295,7 +303,10 @@ void NoteToolMenuPopup::mouseReleaseEvent(QMouseEvent *e) {
   m_pressed = -1;
   if (pressed >= 0 && idx == pressed) {
     const Tile &t = m_tiles[idx];
-    if (t.footer) {
+    if (t.pdfExport) {
+      closePopup();
+      emit pdfExportRequested();
+    } else if (t.footer) {
       closePopup();
       emit settingsOverlayRequested();
     } else {
