@@ -1,5 +1,6 @@
 #include "documenttabbar.h"
 
+#include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -7,6 +8,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QRegion>
+#include <QResizeEvent>
 #include <QPropertyAnimation>
 #include <QPushButton>
 #include <QScrollArea>
@@ -658,11 +661,23 @@ void DocumentTabBar::setTabText(int index, const QString &title) {
   m_tabs[index]->setTitle(title);
   syncScrollToContent();
   updateIndicator(false);
+  updateGeometry();
 }
 
 void DocumentTabBar::syncScrollToContent() {
   if (!m_scroll || !m_scrollContent)
     return;
+  if (m_paperSlipMode) {
+    const int w = paperSlipWidth();
+    if (m_homeTab)
+      m_homeTab->hide();
+    if (m_scroll)
+      m_scroll->hide();
+    setFixedWidth(w);
+    return;
+  }
+  if (m_scroll)
+    m_scroll->show();
   int contentW = 0;
   for (DocumentTab *t : m_tabs)
     contentW += t->sizeHint().width() + UiScale::dp(6);
@@ -670,6 +685,33 @@ void DocumentTabBar::syncScrollToContent() {
   m_scrollContent->setFixedWidth(contentW);
   // Cap the viewport to content so Preferred layout packs against "+".
   m_scroll->setFixedWidth(contentW);
+}
+
+QString DocumentTabBar::tabTitle(int index) const {
+  if (index < 0 || index >= m_tabs.size() || !m_tabs[index])
+    return {};
+  return m_tabs[index]->title();
+}
+
+int DocumentTabBar::paperSlipWidth() const {
+  QString title = QStringLiteral("Notiz");
+  if (m_currentIndex >= 0 && m_currentIndex < m_tabs.size() && m_tabs[m_currentIndex])
+    title = m_tabs[m_currentIndex]->title();
+  QFont f;
+  f.setPixelSize(UiScale::dp(13));
+  f.setWeight(QFont::DemiBold);
+  const int textW = QFontMetrics(f).horizontalAdvance(title);
+  const int edges = m_tabs.size() > 1 ? UiScale::dp(10) : 0;
+  return qBound(UiScale::dp(132), edges + UiScale::dp(28) + textW + UiScale::dp(36),
+                UiScale::dp(280));
+}
+
+void DocumentTabBar::setPaperSlipMode(bool on) {
+  if (m_paperSlipMode == on)
+    return;
+  m_paperSlipMode = on;
+  syncScrollToContent();
+  updateGeometry();
 }
 
 int DocumentTabBar::currentIndex() const { return m_currentIndex; }
@@ -716,6 +758,8 @@ void DocumentTabBar::setTabTitle(int index, const QString &title) {
   if (index < 0 || index >= m_tabs.size() || !m_tabs[index])
     return;
   m_tabs[index]->setTitle(title);
+  if (m_paperSlipMode)
+    syncScrollToContent();
 }
 
 void DocumentTabBar::setNoteChromeMode(bool on) {
@@ -781,6 +825,8 @@ void DocumentTabBar::setCurrentIndex(int index) {
     m_tabs[m_currentIndex]->setActive(true, m_accentColor);
   updateIndicator(true);
   ensureTabVisible(m_currentIndex);
+  if (m_paperSlipMode)
+    syncScrollToContent();
   emit currentChanged(m_currentIndex);
 }
 
@@ -902,4 +948,177 @@ DocumentTab *DocumentTabBar::tabAt(int index) const {
   if (index < 0 || index >= m_tabs.size())
     return nullptr;
   return m_tabs[index];
+}
+
+NotePaperSlip::NotePaperSlip(QWidget *parent) : QWidget(parent) {
+  // A shaped mask keeps the hanging paper visible on opaque X11 surfaces.
+  // WA_TranslucentBackground stayed blank there until a modal forced a repaint.
+  setAttribute(Qt::WA_NoSystemBackground, true);
+  setAttribute(Qt::WA_OpaquePaintEvent, false);
+  setAutoFillBackground(false);
+  setMouseTracking(true);
+  setCursor(Qt::ArrowCursor);
+}
+
+void NotePaperSlip::setTitle(const QString &title) {
+  if (m_title == title)
+    return;
+  m_title = title;
+  updateGeometry();
+  updateSlipMask();
+  update();
+}
+
+void NotePaperSlip::setOpenCount(int count) {
+  m_openCount = qMax(1, count);
+  updateSlipMask();
+  update();
+}
+
+QSize NotePaperSlip::slipSize() const {
+  QFont f = font();
+  f.setPixelSize(UiScale::dp(13));
+  f.setWeight(QFont::DemiBold);
+  const QString shown =
+      m_title.isEmpty() ? QStringLiteral("Notiz") : m_title;
+  const int textW = QFontMetrics(f).horizontalAdvance(shown);
+  const int edges = m_openCount > 1 ? UiScale::dp(10) : 0;
+  const int w = qBound(UiScale::dp(132),
+                       edges + UiScale::dp(28) + qMin(textW, UiScale::dp(180)) +
+                           UiScale::dp(36),
+                       UiScale::dp(280));
+  return QSize(w, UiScale::dp(64));
+}
+
+QRect NotePaperSlip::closeRect() const {
+  const int s = UiScale::dp(22);
+  return QRect(width() - s - UiScale::dp(8), UiScale::dp(10), s, s);
+}
+
+QPainterPath NotePaperSlip::slipPath() const {
+  const int hang = UiScale::dp(22);
+  const int top = UiScale::dp(6);
+  const QRectF body(UiScale::dp(m_openCount > 1 ? 10 : 2), top,
+                    width() - UiScale::dp(m_openCount > 1 ? 12 : 4),
+                    height() - top - 1);
+  QPainterPath slip;
+  const qreal r = UiScale::dp(4);
+  slip.moveTo(body.left(), body.top() + r);
+  slip.quadTo(body.left(), body.top(), body.left() + r, body.top());
+  slip.lineTo(body.right() - r, body.top());
+  slip.quadTo(body.right(), body.top(), body.right(), body.top() + r);
+  slip.lineTo(body.right(), body.bottom() - hang * 0.15);
+  slip.quadTo(body.right(), body.bottom(), body.right() - UiScale::dp(8),
+              body.bottom());
+  slip.lineTo(body.left() + UiScale::dp(6), body.bottom());
+  slip.quadTo(body.left(), body.bottom(), body.left(),
+              body.bottom() - UiScale::dp(6));
+  slip.closeSubpath();
+  if (m_openCount > 1) {
+    QPainterPath stack;
+    stack.addRoundedRect(QRectF(0, top + UiScale::dp(4), UiScale::dp(18),
+                                body.height() - UiScale::dp(6)),
+                         UiScale::dp(3), UiScale::dp(3));
+    slip = slip.united(stack);
+  }
+  return slip;
+}
+
+void NotePaperSlip::updateSlipMask() {
+  if (width() <= 0 || height() <= 0)
+    return;
+  setMask(QRegion(slipPath().toFillPolygon().toPolygon()));
+}
+
+void NotePaperSlip::resizeEvent(QResizeEvent *event) {
+  QWidget::resizeEvent(event);
+  updateSlipMask();
+}
+
+void NotePaperSlip::paintEvent(QPaintEvent *) {
+  QPainter p(this);
+  p.setRenderHint(QPainter::Antialiasing, true);
+
+  const bool dark = NoteChrome::isDark();
+  const QColor paper = dark ? QColor(0xF4, 0xF0, 0xE6) : QColor(0xFF, 0xFC, 0xF6);
+  const QColor ink = QColor(0x2A, 0x28, 0x24);
+  const QColor edge = QColor(0xC8, 0xBE, 0xAE);
+  const int hang = UiScale::dp(22);
+  const int top = UiScale::dp(6);
+  const QRectF body(UiScale::dp(m_openCount > 1 ? 10 : 2), top,
+                    width() - UiScale::dp(m_openCount > 1 ? 12 : 4),
+                    height() - top - 1);
+
+  p.fillRect(rect(), NoteChrome::isDark() ? QColor(0x1C, 0x1C, 0x1E)
+                                          : QColor(0xF4, 0xF1, 0xEA));
+
+  if (m_openCount > 1) {
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0xE7, 0xDF, 0xD0));
+    p.drawRoundedRect(QRectF(0, top + UiScale::dp(4), UiScale::dp(18),
+                             body.height() - UiScale::dp(6)),
+                      UiScale::dp(3), UiScale::dp(3));
+  }
+
+  const QPainterPath slip = slipPath();
+  p.setBrush(paper);
+  p.setPen(QPen(edge, 1));
+  p.drawPath(slip);
+
+  // Fold line where the slip leaves the book / title bar.
+  const qreal foldY = height() - hang;
+  p.setPen(QPen(QColor(0xB7, 0xAB, 0x98), 1));
+  p.drawLine(QPointF(body.left() + 1, foldY), QPointF(body.right() - 1, foldY));
+
+  QFont f = font();
+  f.setPixelSize(UiScale::dp(13));
+  f.setWeight(QFont::DemiBold);
+  p.setFont(f);
+  p.setPen(ink);
+  const QRect textR(int(body.left()) + UiScale::dp(12), int(body.top()),
+                    int(body.width()) - UiScale::dp(40),
+                    int(foldY - body.top()));
+  const QString shown = QFontMetrics(f).elidedText(
+      m_title.isEmpty() ? QStringLiteral("Notiz") : m_title, Qt::ElideRight,
+      textR.width());
+  p.drawText(textR, Qt::AlignVCenter | Qt::AlignLeft, shown);
+
+  const QRect cr = closeRect();
+  if (m_closeHot) {
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 22));
+    p.drawEllipse(cr);
+  }
+  p.setPen(QPen(m_closeHot ? QColor(0x8A, 0x32, 0x32) : QColor(0x6A, 0x62, 0x58),
+                1.4, Qt::SolidLine, Qt::RoundCap));
+  const QPoint c = cr.center();
+  p.drawLine(c + QPoint(-4, -4), c + QPoint(4, 4));
+  p.drawLine(c + QPoint(4, -4), c + QPoint(-4, 4));
+}
+
+void NotePaperSlip::mousePressEvent(QMouseEvent *event) {
+  if (event->button() == Qt::LeftButton && closeRect().contains(event->pos())) {
+    emit closeRequested();
+    event->accept();
+    return;
+  }
+  QWidget::mousePressEvent(event);
+}
+
+void NotePaperSlip::mouseMoveEvent(QMouseEvent *event) {
+  const bool hot = closeRect().contains(event->pos());
+  if (hot != m_closeHot) {
+    m_closeHot = hot;
+    setCursor(hot ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    update();
+  }
+}
+
+void NotePaperSlip::leaveEvent(QEvent *event) {
+  QWidget::leaveEvent(event);
+  if (m_closeHot) {
+    m_closeHot = false;
+    setCursor(Qt::ArrowCursor);
+    update();
+  }
 }

@@ -291,6 +291,10 @@ private slots:
   void checkForUpdates();
 
   void onNewPage();
+  void showNotePlusOverlay();
+  void refreshNotePaperSlip();
+  void positionNotePaperSlip();
+  void importPdfIntoCurrentNote();
   void onCreateFolder();
 
   void onToggleSidebar();
@@ -923,6 +927,7 @@ private:
   QPushButton *m_btnNoteFitWidth{nullptr};
   QPushButton *m_btnNoteFitPage{nullptr};
   QPushButton *m_btnNewTab{nullptr};
+  class NotePaperSlip *m_notePaperSlip{nullptr};
   QWidget *m_pageHud{nullptr};
   QWidget *m_zoomHud{nullptr};
   QLabel *m_lblPageHud{nullptr};

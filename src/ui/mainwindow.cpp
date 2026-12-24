@@ -4867,6 +4867,7 @@ void MainWindow::setupTitleBar() {
 #ifndef Q_OS_ANDROID
   m_documentTabBar->setReadingMarkMode(true);
   m_documentTabBar->setNoteChromeMode(true);
+  m_documentTabBar->setPaperSlipMode(true);
   m_documentTabBar->setMinimumWidth(UiScale::dp(120));
 #endif
   connect(m_documentTabBar, &DocumentTabBar::currentChanged, this,
@@ -4920,6 +4921,7 @@ void MainWindow::setupTitleBar() {
             }
             w->setProperty("filePath", QFileInfo(next).absoluteFilePath());
             m_documentTabBar->setTabTitle(index, safe);
+            refreshNotePaperSlip();
           });
 
   // "+ Tab" Button — sits immediately beside the document tabs.
@@ -4927,7 +4929,7 @@ void MainWindow::setupTitleBar() {
   m_btnNewTab->setObjectName(QStringLiteral("TitleBarNewTab"));
   m_btnNewTab->setFixedSize(UiScale::dp(28), UiScale::dp(28));
   m_btnNewTab->setCursor(Qt::PointingHandCursor);
-  m_btnNewTab->setToolTip(QStringLiteral("Neue Notiz"));
+  m_btnNewTab->setToolTip(QStringLiteral("Notiz öffnen, anlegen oder importieren"));
   m_btnNewTab->setIcon(
       createModernIcon(QStringLiteral("add"), BlopTheme::textSecondary()));
   m_btnNewTab->setIconSize(QSize(14, 14));
@@ -4940,7 +4942,19 @@ void MainWindow::setupTitleBar() {
       "QPushButton:hover {"
       "  background: rgba(91,157,255,0.18);"
       "}"));
-  connect(m_btnNewTab, &QPushButton::clicked, this, &MainWindow::onNewPage);
+  connect(m_btnNewTab, &QPushButton::clicked, this,
+          &MainWindow::showNotePlusOverlay);
+#ifndef Q_OS_ANDROID
+  m_notePaperSlip = new NotePaperSlip(this);
+  m_notePaperSlip->setProperty("blopTitleInteractive", true);
+  m_notePaperSlip->hide();
+  connect(m_notePaperSlip, &NotePaperSlip::closeRequested, this, [this]() {
+    if (m_documentTabBar && m_documentTabBar->currentIndex() >= 0)
+      closeEditorTabAt(m_documentTabBar->currentIndex());
+  });
+  connect(m_documentTabBar, &DocumentTabBar::currentChanged, this,
+          [this](int) { refreshNotePaperSlip(); });
+#endif
 
   navLayout->addWidget(m_documentTabBar, /*stretch=*/0);
   navLayout->addWidget(m_btnNewTab);
@@ -5372,6 +5386,7 @@ void MainWindow::addNoteTab(const QString &title, const QString &iconName) {
   m_documentTabBar->setHomeActive(false);
   int idx = m_documentTabBar->addTab(title, iconName);
   m_documentTabBar->setCurrentIndex(idx);
+  refreshNotePaperSlip();
 }
 
 
@@ -7791,6 +7806,12 @@ void MainWindow::setupUi() {
 
   m_centralContainer = new QWidget(this);
   setCentralWidget(m_centralContainer);
+#ifndef Q_OS_ANDROID
+  // Slip hangs from the title bar into the note, so it has to share the
+  // central surface with the title bar and the editor.
+  if (m_notePaperSlip)
+    m_notePaperSlip->setParent(m_centralContainer);
+#endif
   QVBoxLayout *mainLayout = new QVBoxLayout(m_centralContainer);
 #ifdef Q_OS_ANDROID
   // Avoid a permanent black bottom strip on Android; per-view layouts handle
@@ -15465,6 +15486,179 @@ void MainWindow::mirrorNoteNow(const QString &notePath) {
                                    : fail));
 }
 
+void MainWindow::refreshNotePaperSlip() {
+#ifndef Q_OS_ANDROID
+  if (!m_notePaperSlip || !m_documentTabBar)
+    return;
+  const int idx = m_documentTabBar->currentIndex();
+  const bool show = m_documentTabBar->isVisible() &&
+                    m_documentTabBar->paperSlipMode() && idx >= 0;
+  if (!show) {
+    m_notePaperSlip->hide();
+    return;
+  }
+  m_notePaperSlip->setTitle(m_documentTabBar->tabTitle(idx));
+  m_notePaperSlip->setOpenCount(m_documentTabBar->count());
+  positionNotePaperSlip();
+  m_notePaperSlip->show();
+  m_notePaperSlip->raise();
+  m_notePaperSlip->update();
+  QTimer::singleShot(0, this, [this]() { positionNotePaperSlip(); });
+#endif
+}
+
+void MainWindow::positionNotePaperSlip() {
+#ifndef Q_OS_ANDROID
+  if (!m_notePaperSlip || !m_documentTabBar || !m_titleBarWidget)
+    return;
+  if (!m_notePaperSlip->isVisible() && m_documentTabBar->currentIndex() < 0)
+    return;
+  QWidget *host = m_notePaperSlip->parentWidget()
+                      ? m_notePaperSlip->parentWidget()
+                      : this;
+  const QSize slip = m_notePaperSlip->slipSize();
+  const QPoint tabPos = m_documentTabBar->mapTo(host, QPoint(0, 0));
+  const int hang = UiScale::dp(22);
+  const int y =
+      m_titleBarWidget->mapTo(host, QPoint(0, 0)).y() + UiScale::dp(4);
+  const int h = m_titleBarWidget->height() - UiScale::dp(4) + hang;
+  m_notePaperSlip->setGeometry(tabPos.x(), y, slip.width(), h);
+  m_notePaperSlip->raise();
+  if (m_documentTabBar->paperSlipMode())
+    m_documentTabBar->setFixedWidth(slip.width());
+#endif
+}
+
+void MainWindow::importPdfIntoCurrentNote() {
+  if (auto *editor = m_editorTabs
+                         ? qobject_cast<NoteEditor *>(m_editorTabs->currentWidget())
+                         : nullptr) {
+    if (editor->view()) {
+      const QString path = QFileDialog::getOpenFileName(
+          window(), QStringLiteral("PDF importieren"), QString(),
+          QStringLiteral("PDF Dokument (*.pdf)"));
+      if (path.isEmpty())
+        return;
+      const bool ok = editor->view()->importPdfPages(path);
+      BlopDialogs::notify(
+          this, ok ? QStringLiteral("Importiert") : QStringLiteral("Fehler"),
+          ok ? QStringLiteral(
+                   "PDF wurde seitenweise importiert.\nJede PDF-Seite "
+                   "erscheint als eigene Notizseite.")
+             : QStringLiteral("PDF konnte nicht importiert werden."));
+    }
+    return;
+  }
+  if (CanvasView *cv = getCurrentCanvas()) {
+    const QString path = QFileDialog::getOpenFileName(
+        window(), QStringLiteral("PDF importieren"), QString(),
+        QStringLiteral("PDF Dokument (*.pdf)"));
+    if (path.isEmpty())
+      return;
+    const bool ok = cv->importPdfIntoCanvas(path);
+    BlopDialogs::notify(
+        this, ok ? QStringLiteral("Importiert") : QStringLiteral("Fehler"),
+        ok ? QStringLiteral("PDF wurde in die unendliche Seite eingefügt.")
+           : QStringLiteral("PDF konnte nicht importiert werden."));
+    return;
+  }
+  BlopDialogs::notify(
+      this, QStringLiteral("PDF importieren"),
+      QStringLiteral("PDF-Import geht in einer A4-Notiz oder Freitext-Seite."));
+}
+
+void MainWindow::showNotePlusOverlay() {
+  if (!m_btnNewTab)
+    return;
+  QList<BlopInWindowMenu::Item> items;
+  auto header = [&](const QString &label) {
+    BlopInWindowMenu::Item it;
+    it.header = true;
+    it.label = label;
+    items.append(it);
+  };
+  auto action = [&](const QString &label, const QString &glyph,
+                    std::function<void()> fn) {
+    BlopInWindowMenu::Item it;
+    it.label = label;
+    it.glyph = glyph;
+    it.handler = std::move(fn);
+    items.append(it);
+  };
+
+  if (m_editorTabs && m_editorTabs->count() > 0) {
+    header(QStringLiteral("Offene Notizen"));
+    for (int i = 0; i < m_editorTabs->count(); ++i) {
+      QWidget *w = m_editorTabs->widget(i);
+      const QString path = w ? w->property("filePath").toString() : QString();
+      QString title = m_documentTabBar ? m_documentTabBar->tabTitle(i) : QString();
+      if (title.isEmpty() && !path.isEmpty())
+        title = QFileInfo(path).completeBaseName();
+      if (title.isEmpty())
+        title = QStringLiteral("Notiz");
+      const int tabIndex = i;
+      BlopInWindowMenu::Item it;
+      it.label = title;
+      it.glyph = QStringLiteral("file");
+      it.checkable = true;
+      it.checked = (i == m_editorTabs->currentIndex());
+      it.handler = [this, tabIndex]() {
+        if (m_editorTabs && tabIndex >= 0 && tabIndex < m_editorTabs->count())
+          m_editorTabs->setCurrentIndex(tabIndex);
+      };
+      items.append(it);
+    }
+  }
+
+  QStringList recent;
+  if (!m_rootPath.isEmpty()) {
+    const QFileInfoList files = QDir(m_rootPath).entryInfoList(
+        QStringList{QStringLiteral("*.bnote"), QStringLiteral("*.blop"),
+                    QStringLiteral("*.struct")},
+        QDir::Files, QDir::Time);
+    for (const QFileInfo &fi : files) {
+      const QString abs = fi.absoluteFilePath();
+      if (abs.contains(QLatin1String("/.blop-embeds/")))
+        continue;
+      bool alreadyOpen = false;
+      if (m_editorTabs) {
+        for (int i = 0; i < m_editorTabs->count(); ++i) {
+          QWidget *w = m_editorTabs->widget(i);
+          if (w && QFileInfo(w->property("filePath").toString()).absoluteFilePath() == abs) {
+            alreadyOpen = true;
+            break;
+          }
+        }
+      }
+      if (!alreadyOpen)
+        recent.append(abs);
+      if (recent.size() >= 6)
+        break;
+    }
+  }
+  if (!recent.isEmpty()) {
+    header(QStringLiteral("Notiz öffnen"));
+    for (const QString &path : recent) {
+      const QString title = QFileInfo(path).completeBaseName();
+      action(title, QStringLiteral("folder"), [this, path]() { openNotePath(path); });
+    }
+  }
+
+  {
+    BlopInWindowMenu::Item sep;
+    sep.separator = true;
+    items.append(sep);
+  }
+  action(QStringLiteral("Neue Notiz"), QStringLiteral("add"),
+         [this]() { onNewPage(); });
+  action(QStringLiteral("PDF importieren"), QStringLiteral("file_input"),
+         [this]() { importPdfIntoCurrentNote(); });
+
+  const QPoint pos =
+      m_btnNewTab->mapToGlobal(QPoint(0, m_btnNewTab->height() + UiScale::dp(4)));
+  BlopInWindowMenu::show(this, pos, items, BlopOverlay::Context::Editor);
+}
+
 void MainWindow::onNewPage() {
   const QString createDir = m_noteCreateDir;
   m_noteCreateDir.clear();
@@ -18118,6 +18312,7 @@ void MainWindow::updateSidebarState() {
     if (showTabs)
       m_documentTabBar->setHomeActive(false);
   }
+  refreshNotePaperSlip();
   // Login/auth: keep B + "Blop" as a quiet left brand; hide orphan-B-only.
   // Library + Settings shell: brand when sidebar is closed (same as Übersicht).
   const bool showTabsInLibrary = false;
@@ -21110,6 +21305,7 @@ void MainWindow::changeEvent(QEvent *event) {
 
 void MainWindow::resizeEvent(QResizeEvent *event) {
   QMainWindow::resizeEvent(event);
+  positionNotePaperSlip();
   updateGrid();
   int fabSize = 56;
   int bottomOffset = 80;

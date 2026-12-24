@@ -20,7 +20,7 @@
 #include "notetoolbars.h"
 #include "notesettingspopup.h"
 #include "notetoolsettings.h"
-#include "NoteManager.h"
+#include "notemanager.h"
 #include <QApplication>
 #include <QTextCursor>
 #include <QWheelEvent>
@@ -4543,7 +4543,7 @@ void MultiPageNoteView::pickAndImportPdf() {
   return;
 #else
   const QString path = QFileDialog::getOpenFileName(
-      this, QStringLiteral("PDF importieren"), QString(),
+      window(), QStringLiteral("PDF importieren"), QString(),
       QStringLiteral("PDF (*.pdf);;Alle Dateien (*)"));
   if (path.isEmpty())
     return;
@@ -4553,8 +4553,6 @@ void MultiPageNoteView::pickAndImportPdf() {
         QStringLiteral(
             "PDF konnte nicht importiert werden (Datei ungültig oder PDF-Unterstützung "
             "nicht verfügbar)."));
-  } else if (note_) {
-    scrollToPage(note_->pages.size() - 1);
   }
 #endif
 }
@@ -5903,13 +5901,18 @@ bool MultiPageNoteView::exportNoteToPdf(const QString &path) {
   if (!note_ || note_->pages.isEmpty() || path.isEmpty())
     return false;
 
+  QString out = path;
+  if (!out.endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive))
+    out += QStringLiteral(".pdf");
+
   auto progress = BlopDialogs::presentProgress(
       window(), QStringLiteral("PDF exportieren"),
       QStringLiteral("Seiten werden vorbereitet…"));
   progress.setRange(0, note_->pages.size());
 
-  QPdfWriter pdf(path);
+  QPdfWriter pdf(out);
   pdf.setPageSize(QPageSize(QPageSize::A4));
+  pdf.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Millimeter);
   pdf.setResolution(150);
   pdf.setCreator(QStringLiteral("Blop Notes"));
   QPainter p(&pdf);
@@ -5925,10 +5928,18 @@ bool MultiPageNoteView::exportNoteToPdf(const QString &path) {
     progress.setValue(i);
     progress.setMessage(
         QStringLiteral("Seite %1 von %2…").arg(i + 1).arg(note_->pages.size()));
-    if (i > 0)
-      pdf.newPage();
+    if (i > 0 && !pdf.newPage()) {
+      p.end();
+      progress.close();
+      return false;
+    }
     const QImage pageImg =
         renderFullPageImage(note_->pages[i], pageW, pageH);
+    if (pageImg.isNull()) {
+      p.end();
+      progress.close();
+      return false;
+    }
     p.fillRect(target, Qt::white);
     p.drawImage(target, pageImg);
     QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
@@ -5936,7 +5947,8 @@ bool MultiPageNoteView::exportNoteToPdf(const QString &path) {
   p.end();
   progress.setValue(note_->pages.size());
   progress.close();
-  return true;
+  const QFileInfo written(out);
+  return written.exists() && written.size() > 0;
 }
 
 void MultiPageNoteView::movePage(int fromIndex, int toIndex) {
@@ -6187,11 +6199,29 @@ bool MultiPageNoteView::importPdfPages(const QString &pdfPath) {
     const int count = doc.pageCount();
     out.reserve(count);
     for (int i = 0; i < count; ++i) {
-      // Screen-DPI A4 raster; keeps import responsive while remaining sharp.
-      QImage img = doc.render(i, QSize(pageW, pageH));
-      if (!img.isNull() && img.format() != QImage::Format_RGB32)
-        img = img.convertToFormat(QImage::Format_RGB32);
-      out.append(img);
+      // Fit the PDF page into A4 without stretching a non-A4 source.
+      QSize renderSize(pageW, pageH);
+      const QSizeF pt = doc.pagePointSize(i);
+      if (pt.width() > 1.0 && pt.height() > 1.0) {
+        const qreal scale =
+            qMin(qreal(pageW) / pt.width(), qreal(pageH) / pt.height());
+        renderSize = QSize(qMax(1, int(pt.width() * scale)),
+                           qMax(1, int(pt.height() * scale)));
+      }
+      QImage img = doc.render(i, renderSize);
+      if (img.isNull()) {
+        out.append(QImage());
+        continue;
+      }
+      // Qt Pdf paints onto a transparent page. Flattening alpha to RGB32
+      // turns that transparency black and hides the page content.
+      QImage page(pageW, pageH, QImage::Format_RGB32);
+      page.fill(Qt::white);
+      QPainter fit(&page);
+      fit.setRenderHint(QPainter::SmoothPixmapTransform, true);
+      fit.drawImage((pageW - img.width()) / 2, (pageH - img.height()) / 2, img);
+      fit.end();
+      out.append(page);
     }
     return out;
   }));
@@ -6204,6 +6234,15 @@ bool MultiPageNoteView::importPdfPages(const QString &pdfPath) {
     return false;
   }
 
+  auto pageIsBlank = [](const NotePage &pg) {
+    return pg.strokes.isEmpty() && pg.graphs.isEmpty() && pg.stickies.isEmpty() &&
+           pg.texts.isEmpty() && pg.images.isEmpty() && pg.backgroundImage.isNull();
+  };
+  int firstIdx = note_->pages.size();
+  if (note_->pages.size() == 1 && pageIsBlank(note_->pages.first()))
+    firstIdx = 0;
+
+  int placed = 0;
   progress.setRange(0, images.size());
   for (int i = 0; i < images.size(); ++i) {
     progress.setValue(i);
@@ -6211,20 +6250,25 @@ bool MultiPageNoteView::importPdfPages(const QString &pdfPath) {
         QStringLiteral("Seite %1 von %2 einfügen…")
             .arg(i + 1)
             .arg(images.size()));
-    const int pageIdx = note_->pages.size();
+    if (images[i].isNull())
+      continue;
+    const int pageIdx = firstIdx + placed;
     note_->ensurePage(pageIdx);
     note_->pages[pageIdx].title = QStringLiteral("PDF S.%1").arg(i + 1);
     note_->pages[pageIdx].backgroundType =
         static_cast<int>(PageBackgroundType::Blank);
     note_->pages[pageIdx].paperColor = Qt::white;
-    if (!images[i].isNull())
-      note_->pages[pageIdx].backgroundImage = images[i];
+    note_->pages[pageIdx].backgroundImage = images[i];
+    ++placed;
     QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
   }
   progress.setValue(images.size());
   progress.close();
+  if (placed == 0)
+    return false;
 
   setNote(note_);
+  scrollToPage(firstIdx);
   if (onSaveRequested)
     onSaveRequested(note_);
   return true;

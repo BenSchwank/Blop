@@ -147,6 +147,7 @@ private:
 #include <QCursor>
 #include <QDataStream>
 #include <QFile>
+#include <QFileInfo>
 #include <QFileDialog>
 #include <QGestureEvent>
 #include <QGuiApplication>
@@ -957,9 +958,17 @@ bool CanvasView::importPdfIntoCanvas(const QString &pdfPath) {
     out.reserve(count);
     for (int i = 0; i < count; ++i) {
       QImage img = doc.render(i, QSize(targetW, targetH));
-      if (!img.isNull() && img.format() != QImage::Format_RGB32)
-        img = img.convertToFormat(QImage::Format_RGB32);
-      out.append(img);
+      if (img.isNull()) {
+        out.append(QImage());
+        continue;
+      }
+      // Keep PDF text visible: composite the transparent render onto paper.
+      QImage page(img.size(), QImage::Format_RGB32);
+      page.fill(Qt::white);
+      QPainter fit(&page);
+      fit.drawImage(0, 0, img);
+      fit.end();
+      out.append(page);
     }
     return out;
   }));
@@ -2027,7 +2036,8 @@ bool CanvasView::exportToPDF(const QString &path) {
 
     painter.end();
     progress.close();
-    return true;
+    const QFileInfo written(path);
+    return written.exists() && written.size() > 0;
 }
 
 bool CanvasView::exportToImage(const QString &path) {
