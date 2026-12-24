@@ -22652,7 +22652,7 @@ void MainWindow::positionNoteChrome() {
       if (tb.isValid() && tb.top() < UiScale::dp(96) &&
           (style == NoteToolbarStyle::Floating ||
            style == NoteToolbarStyle::Bar))
-        clear = tb.bottom() + UiScale::dp(22);
+        clear = tb.bottom() + UiScale::dp(10);
     }
     view->setTopChromeClearance(clear);
     view->ensurePageTopClearOfChrome();
