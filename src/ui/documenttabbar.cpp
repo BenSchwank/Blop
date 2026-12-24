@@ -259,8 +259,9 @@ void DocumentTab::refreshChromeStyle() {
                        "  background-color: %3; color: %2;"
                        "}")
             .arg(idle, hoverFg, hoverBg));
-    // Keep hover-only visibility when chrome refreshes.
-    closeBtn->setVisible(m_hovered || closeBtn->underMouse() ||
+    // Drawboard keeps the close mark on every document tab.
+    closeBtn->setVisible(m_noteChromeMode || m_hovered ||
+                         closeBtn->underMouse() ||
                          (m_noteChromeMode && m_active));
     // Close visibility changes layout width — always re-fit so ✕ never
     // overlaps the trailing title glyphs (e.g. "3)").
@@ -356,23 +357,20 @@ void DocumentTab::paintEvent(QPaintEvent *) {
   p.setRenderHint(QPainter::Antialiasing);
 
   if (m_readingMarkMode && m_noteChromeMode) {
-    // Studio pill on charcoal title bar.
-    const QRectF r = QRectF(rect()).adjusted(1, 1, -1, -1);
+    // Drawboard PDF title-bar tab: rounded pill, active fill a step lighter.
+    const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     QPainterPath path;
-    path.addRoundedRect(r, 8, 8);
+    path.addRoundedRect(r, 7, 7);
     const bool darkBar = readingMarkUsesDarkBar();
     p.setPen(Qt::NoPen);
     if (m_active) {
-      p.setBrush(readingMarkActiveFill(true));
-      p.drawPath(path);
-      p.setPen(QPen(QColor(255, 255, 255, 36), 1.0));
-      p.setBrush(Qt::NoBrush);
+      p.setBrush(darkBar ? QColor(0x3A, 0x3A, 0x3E) : QColor(0xE8, 0xEA, 0xEE));
       p.drawPath(path);
     } else if (m_hovered) {
-      p.setBrush(darkBar ? QColor(255, 255, 255, 28) : QColor(0xF3, 0xF4, 0xF6));
+      p.setBrush(darkBar ? QColor(255, 255, 255, 22) : QColor(0xF3, 0xF4, 0xF6));
       p.drawPath(path);
     } else {
-      p.setBrush(darkBar ? QColor(255, 255, 255, 18) : QColor(0xF3, 0xF4, 0xF6));
+      p.setBrush(darkBar ? QColor(255, 255, 255, 10) : QColor(0xF7, 0xF8, 0xFA));
       p.drawPath(path);
     }
     return;
@@ -510,8 +508,8 @@ void DocumentTab::syncCloseButtonVisibility() {
   auto *closeBtn = findChild<QPushButton *>(QStringLiteral("DocumentTabClose"));
   if (!closeBtn)
     return;
-  const bool show =
-      m_hovered || closeBtn->underMouse() || (m_noteChromeMode && m_active);
+  const bool show = m_noteChromeMode || m_hovered || closeBtn->underMouse() ||
+                    (m_noteChromeMode && m_active);
   if (closeBtn->isVisible() == show)
     return;
   closeBtn->setVisible(show);
@@ -802,8 +800,9 @@ void DocumentTabBar::setReadingMarkMode(bool on) {
   for (DocumentTab *tab : m_tabs)
     tab->setReadingMarkMode(on);
   if (m_tabsLayout) {
-    // Top inset only — bottom flush so the active tab morphs into the strip.
-    m_tabsLayout->setContentsMargins(0, UiScale::dp(6), 0, 0);
+    // Center Drawboard-style pills in the title bar instead of hanging them.
+    m_tabsLayout->setContentsMargins(0, UiScale::dp(on ? 4 : 2), 0,
+                                     UiScale::dp(on ? 4 : 2));
     m_tabsLayout->setSpacing(UiScale::dp(on ? 8 : 6));
   }
   if (m_indicator)

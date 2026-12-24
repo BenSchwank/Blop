@@ -43,8 +43,8 @@ public:
   void setReadingMarkMode(bool on);
   bool readingMarkMode() const { return m_readingMarkMode; }
   void refreshTheme();
-  /// Desktop note: hide the tab row. The host paints the active note as a
-  /// paper slip; this bar only reserves the slip's title-bar slot.
+  /// Desktop note: optional legacy slip slot. Off keeps Drawboard-style tabs
+  /// visible in the title bar.
   void setPaperSlipMode(bool on);
   bool paperSlipMode() const { return m_paperSlipMode; }
   QString tabTitle(int index) const;

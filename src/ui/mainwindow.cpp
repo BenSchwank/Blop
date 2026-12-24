@@ -4861,13 +4861,13 @@ void MainWindow::setupTitleBar() {
   navLayout->addWidget(editorBack, 0, Qt::AlignVCenter);
 
   // ── TABS ──────────────────────────────────────────────────────────────────
-  // Floating squircle document tabs, Drawboard-inspired.
+  // Drawboard PDF title-bar tabs: rounded pills, title + close on the tab.
   m_documentTabBar = new DocumentTabBar(m_topNavControls);
   m_documentTabBar->setAccentColor(m_currentAccentColor);
 #ifndef Q_OS_ANDROID
   m_documentTabBar->setReadingMarkMode(true);
   m_documentTabBar->setNoteChromeMode(true);
-  m_documentTabBar->setPaperSlipMode(true);
+  m_documentTabBar->setPaperSlipMode(false);
   m_documentTabBar->setMinimumWidth(UiScale::dp(120));
 #endif
   connect(m_documentTabBar, &DocumentTabBar::currentChanged, this,
@@ -4945,15 +4945,7 @@ void MainWindow::setupTitleBar() {
   connect(m_btnNewTab, &QPushButton::clicked, this,
           &MainWindow::showNotePlusOverlay);
 #ifndef Q_OS_ANDROID
-  m_notePaperSlip = new NotePaperSlip(this);
-  m_notePaperSlip->setProperty("blopTitleInteractive", true);
-  m_notePaperSlip->hide();
-  connect(m_notePaperSlip, &NotePaperSlip::closeRequested, this, [this]() {
-    if (m_documentTabBar && m_documentTabBar->currentIndex() >= 0)
-      closeEditorTabAt(m_documentTabBar->currentIndex());
-  });
-  connect(m_documentTabBar, &DocumentTabBar::currentChanged, this,
-          [this](int) { refreshNotePaperSlip(); });
+  m_notePaperSlip = nullptr;
 #endif
 
   navLayout->addWidget(m_documentTabBar, /*stretch=*/0);
@@ -23939,17 +23931,17 @@ void MainWindow::refreshNoteTitleChrome(bool noteChrome) {
       m_btnNewTab->setFixedSize(UiScale::dp(28), UiScale::dp(28));
       m_btnNewTab->setIcon(createModernIcon(
           QStringLiteral("add"),
-          darkBar ? QColor(0xC8, 0xCC, 0xD4) : NoteChrome::textSecondary()));
+          darkBar ? QColor(0x3D, 0xDC, 0x84) : NoteChrome::textSecondary()));
       m_btnNewTab->setIconSize(QSize(UiScale::dp(16), UiScale::dp(16)));
       m_btnNewTab->setStyleSheet(
           darkBar
               ? QStringLiteral(
                     "QPushButton {"
-                    "  background: rgba(255,255,255,0.06);"
-                    "  border: none; border-radius: 16px;"
+                    "  background: transparent;"
+                    "  border: none; border-radius: 14px;"
                     "}"
                     "QPushButton:hover {"
-                    "  background: rgba(255,255,255,0.12);"
+                    "  background: rgba(61,220,132,0.16);"
                     "}")
               : QStringLiteral(
                     "QPushButton {"
