@@ -704,8 +704,10 @@ int paperSlipOuterWidth(const QString &title) {
       qMin(QFontMetrics(f).horizontalAdvance(shown), UiScale::dp(180));
   // Spine plus a book wider than the slip, so the page block stays visible
   // on both sides of the hanging paper.
-  return qBound(UiScale::dp(156),
-                UiScale::dp(10) + UiScale::dp(20) + textW + UiScale::dp(44),
+  // Book stays wider than the slip. The slip itself must still fit the
+  // title, the close mark, and the folded corner.
+  return qBound(UiScale::dp(176),
+                UiScale::dp(28) + UiScale::dp(16) + textW + UiScale::dp(56),
                 UiScale::dp(280));
 }
 } // namespace
@@ -988,7 +990,7 @@ void NotePaperSlip::setOpenCount(int count) {
 
 int NotePaperSlip::bookHeight() const { return UiScale::dp(28); }
 
-int NotePaperSlip::hangHeight() const { return UiScale::dp(44); }
+int NotePaperSlip::hangHeight() const { return UiScale::dp(78); }
 
 QSize NotePaperSlip::slipSize() const {
   return QSize(paperSlipOuterWidth(m_title), bookHeight() + hangHeight());
@@ -999,36 +1001,32 @@ QRectF NotePaperSlip::bookRect() const {
 }
 
 QRectF NotePaperSlip::slipRect() const {
-  const qreal left = UiScale::dp(22);
+  // Narrower than the book, pulled out of the page block and hanging
+  // straight down like a paper slip rather than a rounded tag.
+  const qreal left = UiScale::dp(28);
   const qreal right = width() - UiScale::dp(16);
-  // Tucked into the page block, then hanging a short way into the note.
-  return QRectF(left, UiScale::dp(9), right - left,
-                height() - UiScale::dp(9) - UiScale::dp(1));
+  return QRectF(left, UiScale::dp(14), right - left,
+                height() - UiScale::dp(14) - UiScale::dp(1));
 }
 
 QRect NotePaperSlip::closeRect() const {
   const QRectF slip = slipRect();
-  const int s = UiScale::dp(20);
-  const int hangTop = bookHeight() - UiScale::dp(2);
-  return QRect(int(slip.right()) - s - UiScale::dp(6),
-               hangTop + (hangHeight() - s) / 2, s, s);
+  const int s = UiScale::dp(18);
+  const int hangTop = bookHeight() + UiScale::dp(4);
+  return QRect(int(slip.right()) - s - UiScale::dp(8),
+               hangTop + (height() - hangTop - s) / 2, s, s);
 }
 
 QPainterPath NotePaperSlip::slipPath() const {
   const QRectF body = slipRect();
+  const qreal fold = UiScale::dp(16);
   QPainterPath slip;
-  const qreal r = UiScale::dp(3);
-  slip.moveTo(body.left(), body.top() + r);
-  slip.quadTo(body.left(), body.top(), body.left() + r, body.top());
-  slip.lineTo(body.right() - r, body.top());
-  slip.quadTo(body.right(), body.top(), body.right(), body.top() + r);
-  slip.lineTo(body.right(), body.bottom() - UiScale::dp(7));
-  // Uneven paper tip, so the hang reads as a pulled slip rather than a chip.
-  slip.quadTo(body.right(), body.bottom(), body.right() - UiScale::dp(10),
-              body.bottom());
-  slip.lineTo(body.left() + UiScale::dp(8), body.bottom() - UiScale::dp(2));
-  slip.quadTo(body.left(), body.bottom() - UiScale::dp(2), body.left(),
-              body.bottom() - UiScale::dp(9));
+  slip.moveTo(body.left(), body.top());
+  slip.lineTo(body.right(), body.top());
+  slip.lineTo(body.right(), body.bottom() - fold);
+  // Dog-ear: the free corner folds back, so the hang reads as paper.
+  slip.lineTo(body.right() - fold, body.bottom());
+  slip.lineTo(body.left() + UiScale::dp(1), body.bottom() - UiScale::dp(1));
   slip.closeSubpath();
   return slip;
 }
@@ -1050,8 +1048,10 @@ void NotePaperSlip::updateSlipMask() {
   // can drop the slip interior, which left only an empty outline.
   QRegion mask(bookRect().toAlignedRect());
   mask += QRegion(slipPath().toFillPolygon().toPolygon());
-  mask += QRegion(slipRect().adjusted(0, 0, UiScale::dp(4), UiScale::dp(4))
-                      .toAlignedRect());
+  // Shadow only, kept inside the folded corner so the hang stays cut paper.
+  mask += QRegion(slipPath().translated(UiScale::dp(2), UiScale::dp(3))
+                      .toFillPolygon()
+                      .toPolygon());
   setMask(mask);
 }
 
@@ -1073,12 +1073,23 @@ void NotePaperSlip::paintEvent(QPaintEvent *) {
 
   // Shadow on the note surface, under the hanging paper.
   p.setPen(Qt::NoPen);
-  p.setBrush(QColor(0, 0, 0, 55));
-  p.drawPath(paperPath.translated(UiScale::dp(1), UiScale::dp(2)));
+  p.setBrush(QColor(0, 0, 0, 60));
+  p.drawPath(paperPath.translated(UiScale::dp(2), UiScale::dp(3)));
 
   p.setBrush(paper);
   p.setPen(QPen(edge, 1));
   p.drawPath(paperPath);
+
+  // Folded corner, slightly darker than the slip face.
+  const qreal fold = UiScale::dp(16);
+  QPainterPath ear;
+  ear.moveTo(slip.right(), slip.bottom() - fold);
+  ear.lineTo(slip.right() - fold, slip.bottom());
+  ear.lineTo(slip.right() - fold, slip.bottom() - fold);
+  ear.closeSubpath();
+  p.setPen(QPen(QColor(0xB7, 0xAB, 0x98), 1));
+  p.setBrush(QColor(0xE7, 0xDC, 0xC8));
+  p.drawPath(ear);
 
   // Book seen from the fore-edge. Cover and spine stay lighter than the
   // charcoal title bar so the book still reads at idle.
@@ -1127,9 +1138,10 @@ void NotePaperSlip::paintEvent(QPaintEvent *) {
   p.setFont(f);
   p.setPen(ink);
   const QRect cr = closeRect();
-  const QRect textR(int(slip.left()) + UiScale::dp(8), bookHeight(),
-                    cr.left() - int(slip.left()) - UiScale::dp(12),
-                    hangHeight() - UiScale::dp(8));
+  const QRect textR(int(slip.left()) + UiScale::dp(10),
+                    bookHeight() + UiScale::dp(2),
+                    cr.left() - int(slip.left()) - UiScale::dp(14),
+                    height() - bookHeight() - UiScale::dp(16));
   const QString shown = QFontMetrics(f).elidedText(
       m_title.isEmpty() ? QStringLiteral("Notiz") : m_title, Qt::ElideRight,
       textR.width());

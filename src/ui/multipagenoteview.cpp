@@ -22,6 +22,7 @@
 #include "notetoolsettings.h"
 #include "notemanager.h"
 #include <QApplication>
+#include <QFile>
 #include <QTextCursor>
 #include <QWheelEvent>
 #include <functional>
@@ -1534,7 +1535,7 @@ static int a4hPx() {
 #endif
 }
 static int pageSpacingPx() { return UiScale::dp(24); }
-static int pageTopInsetPx() { return UiScale::dp(88); }
+static int pageTopInsetPx() { return UiScale::dp(148); }
 static float kBottomRevealPull() { return UiScale::dp(100); }
 /// Abstand Seitenunterkante → Panel (Szenenkoordinaten)
 static qreal kSheetGapBelowPage() { return UiScale::dp(40); }
@@ -4629,9 +4630,67 @@ void MultiPageNoteView::autoFitPageToViewportWidth() {
   m_isAutoFitting = false;
 }
 
+void MultiPageNoteView::setTopChromeClearance(int px) {
+  m_topChromeClearance = qMax(0, px);
+}
+
+bool MultiPageNoteView::pageTopWouldSitUnderChrome(int pageIndex) const {
+  if (!viewport() || pageItems_.isEmpty() || m_topChromeClearance <= 0)
+    return false;
+  if (pageIndex < 0 || pageIndex >= pageItems_.size())
+    return false;
+  const QRectF r = pageRect(pageIndex);
+  const qreal scale = qMax<qreal>(0.01, transform().m11());
+  const int pageHpx = qRound(r.height() * scale);
+  const int room =
+      viewport()->height() - m_topChromeClearance - UiScale::dp(20);
+  // A tall sheet cannot be centered without sliding its top under the toolbar.
+  if (pageHpx > room)
+    return true;
+  const int centeredTop = (viewport()->height() - pageHpx) / 2;
+  return centeredTop < m_topChromeClearance;
+}
+
+void MultiPageNoteView::ensurePageTopClearOfChrome() {
+  if (!viewport() || pageItems_.isEmpty() || m_topChromeClearance <= 0)
+    return;
+  const int idx = qBound(0, currentPageIndex(), pageCount() - 1);
+  const QPoint viewPt = mapFromScene(pageRect(idx).topLeft());
+  // Lift only while the page top is still near the viewport top. A later
+  // scroll down the sheet must stay where the reader left it.
+  if (viewPt.y() < m_topChromeClearance &&
+      viewPt.y() > -m_topChromeClearance)
+    alignPageTopBelowChrome(idx);
+}
+
+void MultiPageNoteView::alignCurrentPageTopBelowChrome() {
+  if (!viewport() || pageItems_.isEmpty())
+    return;
+  alignPageTopBelowChrome(qBound(0, currentPageIndex(), pageCount() - 1));
+}
+
+void MultiPageNoteView::alignPageTopBelowChrome(int pageIndex) {
+  if (!viewport() || pageItems_.isEmpty())
+    return;
+  if (pageIndex < 0 || pageIndex >= pageCount())
+    return;
+  const QRectF r = pageRect(pageIndex);
+  const qreal scale = qMax<qreal>(0.01, transform().m11());
+  const int clearance =
+      qMax(m_topChromeClearance > 0 ? m_topChromeClearance : UiScale::dp(72),
+           UiScale::dp(16));
+  // Place the page top just below the floating toolbar instead of centering
+  // the sheet, which slid the page edge up under the tools.
+  const qreal focusY =
+      r.top() + (qreal(viewport()->height()) * 0.5 - qreal(clearance)) / scale;
+  centerOn(QPointF(r.center().x(), focusY));
+  persistViewState(property("viewStateKey").toString());
+}
+
 void MultiPageNoteView::fitToWidth() {
   m_userTouchedZoom = false;
   autoFitPageToViewportWidth();
+  alignCurrentPageTopBelowChrome();
   m_userTouchedZoom = true;
 }
 
@@ -4642,11 +4701,14 @@ void MultiPageNoteView::fitPage() {
   const int viewH = viewport()->height();
   if (viewW <= UiScale::dp(80) || viewH <= UiScale::dp(80))
     return;
+  const int clearance =
+      qMax(m_topChromeClearance > 0 ? m_topChromeClearance : UiScale::dp(72),
+           UiScale::dp(16));
   const qreal sx = qreal(viewW - UiScale::dp(56)) / qreal(a4wPx());
-  const qreal sy = qreal(viewH - UiScale::dp(56)) / qreal(a4hPx());
+  const qreal sy =
+      qreal(viewH - clearance - UiScale::dp(28)) / qreal(a4hPx());
   setZoomFactor(qBound<qreal>(0.25, qMin(sx, sy), 4.0));
-  const int idx = qBound(0, currentPageIndex(), pageCount() - 1);
-  scrollToPage(idx, false);
+  alignCurrentPageTopBelowChrome();
 }
 
 void MultiPageNoteView::requestAutoFit() {
@@ -6068,6 +6130,11 @@ void MultiPageNoteView::scrollToPage(int pageIndex, bool animate) {
   const QPointF focus(r.center().x(), r.top() + r.height() * 0.42);
   QScrollBar *vb = verticalScrollBar();
   QScrollBar *hb = horizontalScrollBar();
+  if (pageTopWouldSitUnderChrome(pageIndex)) {
+    alignPageTopBelowChrome(pageIndex);
+    return;
+  }
+
   if (!animate || !vb) {
     centerOn(focus);
     persistViewState(property("viewStateKey").toString());

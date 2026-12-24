@@ -296,6 +296,7 @@ private slots:
   void positionNotePaperSlip();
   void positionPageHud();
   void importPdfIntoCurrentNote();
+  void exportCurrentNoteToPdf();
   void onCreateFolder();
 
   void onToggleSidebar();

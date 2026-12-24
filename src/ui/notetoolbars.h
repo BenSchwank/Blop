@@ -271,6 +271,7 @@ signals:
   void toolOptionsRequested();
   void penStudioRequested();
   void toolSettingsOverlayRequested();
+  void pdfExportRequested();
   void styleChanged();
 
 private:

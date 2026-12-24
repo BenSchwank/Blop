@@ -2269,6 +2269,8 @@ NoteToolbarHost::NoteToolbarHost(QWidget *surface)
           });
   connect(m_toolMenu, &NoteToolMenuPopup::settingsOverlayRequested, this,
           &NoteToolbarHost::toolSettingsOverlayRequested);
+  connect(m_toolMenu, &NoteToolMenuPopup::pdfExportRequested, this,
+          &NoteToolbarHost::pdfExportRequested);
   m_chip->hide();
 }
 

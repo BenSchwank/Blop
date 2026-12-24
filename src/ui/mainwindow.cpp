@@ -9435,6 +9435,8 @@ void MainWindow::setupUi() {
             });
     connect(m_noteToolbars, &NoteToolbarHost::toolSettingsOverlayRequested,
             this, [this]() { showPageSettingsTab(1); });
+    connect(m_noteToolbars, &NoteToolbarHost::pdfExportRequested, this,
+            [this]() { exportCurrentNoteToPdf(); });
     connect(m_noteToolbars, &NoteToolbarHost::styleChanged, this,
             [this]() { positionNoteChrome(); });
     {
@@ -15499,8 +15501,8 @@ void MainWindow::refreshNotePaperSlip() {
   }
   m_notePaperSlip->setTitle(m_documentTabBar->tabTitle(idx));
   m_notePaperSlip->setOpenCount(m_documentTabBar->count());
-  positionNotePaperSlip();
   m_notePaperSlip->show();
+  positionNotePaperSlip();
   m_notePaperSlip->raise();
   m_notePaperSlip->update();
   QTimer::singleShot(0, this, [this]() { positionNotePaperSlip(); });
@@ -15535,14 +15537,24 @@ void MainWindow::positionPageHud() {
   if (!m_pageHud || !m_pageHud->isVisible() || !m_editorCenterWidget)
     return;
   m_pageHud->adjustSize();
-  int hudY = UiScale::dp(16);
-  if (m_notePaperSlip && m_notePaperSlip->isVisible()) {
-    const QPoint slipBottom =
-        m_notePaperSlip->mapTo(m_editorCenterWidget,
-                               QPoint(0, m_notePaperSlip->height()));
-    hudY = qMax(hudY, slipBottom.y() + UiScale::dp(8));
+  int hudX = UiScale::dp(16);
+  int hudY = UiScale::dp(12);
+  if (m_notePaperSlip && m_notePaperSlip->isVisible() &&
+      m_notePaperSlip->height() > 0) {
+    // The slip is a child of the window, not of the editor surface.
+    // mapTo() requires an ancestor, so convert through global coordinates.
+    const QPoint slipOrigin = m_editorCenterWidget->mapFromGlobal(
+        m_notePaperSlip->mapToGlobal(QPoint(0, 0)));
+    // The hanging paper is inset from the book. Sit the pill against that
+    // edge, with its bottom on the slip tip, so the two read as one cluster.
+    const int slipPaperLeft = slipOrigin.x() + UiScale::dp(28);
+    hudX = slipPaperLeft - m_pageHud->width() - UiScale::dp(6);
+    hudX = qMax(UiScale::dp(8), hudX);
+    const int slipBottom = slipOrigin.y() + m_notePaperSlip->height();
+    hudY = slipBottom - m_pageHud->height();
+    hudY = qMax(UiScale::dp(4), hudY);
   }
-  m_pageHud->move(UiScale::dp(16), hudY);
+  m_pageHud->move(hudX, hudY);
   m_pageHud->raise();
   if (m_notePaperSlip && m_notePaperSlip->isVisible())
     m_notePaperSlip->raise();
@@ -15560,8 +15572,11 @@ void MainWindow::importPdfIntoCurrentNote() {
       if (path.isEmpty())
         return;
       const bool ok = editor->view()->importPdfPages(path);
-      if (ok)
+      if (ok) {
         updateNoteBottomChrome();
+        positionPageHud();
+        editor->view()->ensurePageTopClearOfChrome();
+      }
       BlopDialogs::notify(
           this, ok ? QStringLiteral("Importiert") : QStringLiteral("Fehler"),
           ok ? QStringLiteral(
@@ -15587,6 +15602,52 @@ void MainWindow::importPdfIntoCurrentNote() {
   BlopDialogs::notify(
       this, QStringLiteral("PDF importieren"),
       QStringLiteral("PDF-Import geht in einer A4-Notiz oder Freitext-Seite."));
+}
+
+void MainWindow::exportCurrentNoteToPdf() {
+  QString suggested =
+      QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) +
+      QStringLiteral("/Notiz.pdf");
+  if (m_editorTabs) {
+    if (auto *editor =
+            qobject_cast<NoteEditor *>(m_editorTabs->currentWidget())) {
+      const QString path = editor->property("filePath").toString();
+      if (!path.isEmpty())
+        suggested = QFileInfo(path).completeBaseName() + QStringLiteral(".pdf");
+      const QString out = QFileDialog::getSaveFileName(
+          this, QStringLiteral("Als PDF exportieren"), suggested,
+          QStringLiteral("PDF Dokument (*.pdf)"));
+      if (out.isEmpty() || !editor->view())
+        return;
+      QString dest = out;
+      if (!dest.endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive))
+        dest += QStringLiteral(".pdf");
+      const bool ok = editor->view()->exportNoteToPdf(dest);
+      BlopDialogs::notify(
+          this, ok ? QStringLiteral("Exportiert") : QStringLiteral("Fehler"),
+          ok ? QStringLiteral("PDF wurde gespeichert.")
+             : QStringLiteral("PDF konnte nicht gespeichert werden."));
+      return;
+    }
+  }
+  if (CanvasView *cv = getCurrentCanvas()) {
+    const QString out = QFileDialog::getSaveFileName(
+        this, QStringLiteral("Als PDF exportieren"), suggested,
+        QStringLiteral("PDF Dokument (*.pdf)"));
+    if (out.isEmpty())
+      return;
+    QString dest = out;
+    if (!dest.endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive))
+      dest += QStringLiteral(".pdf");
+    const bool ok = cv->exportToPDF(dest);
+    BlopDialogs::notify(
+        this, ok ? QStringLiteral("Exportiert") : QStringLiteral("Fehler"),
+        ok ? QStringLiteral("PDF wurde gespeichert.")
+           : QStringLiteral("PDF konnte nicht gespeichert werden."));
+    return;
+  }
+  BlopDialogs::notify(this, QStringLiteral("PDF exportieren"),
+                      QStringLiteral("Öffne zuerst eine Notiz."));
 }
 
 void MainWindow::showNotePlusOverlay() {
@@ -15675,6 +15736,8 @@ void MainWindow::showNotePlusOverlay() {
          [this]() { onNewPage(); });
   action(QStringLiteral("PDF importieren"), QStringLiteral("file_input"),
          [this]() { importPdfIntoCurrentNote(); });
+  action(QStringLiteral("PDF exportieren"), QStringLiteral("file_output"),
+         [this]() { exportCurrentNoteToPdf(); });
 
   const QPoint pos =
       m_btnNewTab->mapToGlobal(QPoint(0, m_btnNewTab->height() + UiScale::dp(4)));
@@ -22588,6 +22651,20 @@ void MainWindow::positionNoteChrome() {
   // Pill/rail geometry must be current before anchoring the props card.
   positionDrawboardToolbar();
   positionNoteToolbars();
+  if (auto *view = currentNoteView()) {
+    int clear = UiScale::dp(16);
+    if (m_noteToolbars && m_noteToolbars->isVisible()) {
+      const QRect tb = m_noteToolbars->activeRect();
+      const NoteToolbarStyle style = m_noteToolbars->style();
+      // Floating and bar skins sit across the top of the page. Side rails do not.
+      if (tb.isValid() && tb.top() < UiScale::dp(96) &&
+          (style == NoteToolbarStyle::Floating ||
+           style == NoteToolbarStyle::Bar))
+        clear = tb.bottom() + UiScale::dp(22);
+    }
+    view->setTopChromeClearance(clear);
+    view->ensurePageTopClearOfChrome();
+  }
   if (m_pageHud && m_pageHud->isVisible()) {
     // Keep the page pill below the hanging note slip when a note is open.
     positionPageHud();
