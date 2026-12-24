@@ -4631,7 +4631,12 @@ void MultiPageNoteView::autoFitPageToViewportWidth() {
 }
 
 void MultiPageNoteView::setTopChromeClearance(int px) {
-  m_topChromeClearance = qMax(0, px);
+  const int next = qMax(0, px);
+  if (m_topChromeClearance == next)
+    return;
+  m_topChromeClearance = next;
+  if (viewport())
+    viewport()->update();
 }
 
 bool MultiPageNoteView::pageTopWouldSitUnderChrome(int pageIndex) const {
@@ -6225,6 +6230,27 @@ void MultiPageNoteView::applyLayoutToPages(const QList<int> &pageIndices,
 
 void MultiPageNoteView::drawForeground(QPainter *painter, const QRectF &rect) {
   QGraphicsView::drawForeground(painter, rect);
+
+  // While the current sheet is parked under the floating toolbar, the
+  // previous sheet and its "Seite X von Y" label can sit in the title-bar
+  // band. Cover that strip so only the current page shows under the tools.
+  if (viewport() && !pageItems_.isEmpty() && m_topChromeClearance > 0) {
+    const int idx = qBound(0, currentPageIndex(), pageCount() - 1);
+    const int pageTop = mapFromScene(pageRect(idx).topLeft()).y();
+    if (pageTop > UiScale::dp(8) &&
+        pageTop <= m_topChromeClearance + UiScale::dp(12)) {
+      const QRectF visible = mapToScene(viewport()->rect()).boundingRect();
+      const qreal coverBottom = pageRect(idx).top();
+      if (coverBottom > visible.top()) {
+        painter->save();
+        painter->setClipRect(rect, Qt::IntersectClip);
+        painter->fillRect(QRectF(visible.left(), visible.top(), visible.width(),
+                                 coverBottom - visible.top()),
+                          NoteChrome::canvasBg());
+        painter->restore();
+      }
+    }
+  }
 
   AbstractTool *tool = ToolManager::instance().activeTool();
   if (tool) {
