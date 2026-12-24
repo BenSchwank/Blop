@@ -100,6 +100,7 @@ public:
   void setTitle(const QString &title);
   void setOpenCount(int count);
   QSize slipSize() const;
+  int bookHeight() const;
 
 signals:
   void closeRequested();
@@ -112,7 +113,6 @@ protected:
   void leaveEvent(QEvent *event) override;
 
 private:
-  int bookHeight() const;
   int hangHeight() const;
   QRectF bookRect() const;
   QRectF slipRect() const;

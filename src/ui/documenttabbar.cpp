@@ -986,24 +986,24 @@ void NotePaperSlip::setOpenCount(int count) {
   update();
 }
 
-int NotePaperSlip::bookHeight() const { return UiScale::dp(34); }
+int NotePaperSlip::bookHeight() const { return UiScale::dp(28); }
 
-int NotePaperSlip::hangHeight() const { return UiScale::dp(72); }
+int NotePaperSlip::hangHeight() const { return UiScale::dp(44); }
 
 QSize NotePaperSlip::slipSize() const {
   return QSize(paperSlipOuterWidth(m_title), bookHeight() + hangHeight());
 }
 
 QRectF NotePaperSlip::bookRect() const {
-  return QRectF(0, 0, width() - UiScale::dp(2), bookHeight());
+  return QRectF(0.5, 0.5, width() - UiScale::dp(2), bookHeight() - 1);
 }
 
 QRectF NotePaperSlip::slipRect() const {
-  const qreal left = UiScale::dp(18);
-  const qreal right = width() - UiScale::dp(12);
-  // Tucked into the page block, then hanging well below the book.
-  return QRectF(left, UiScale::dp(8), right - left,
-                height() - UiScale::dp(8) - UiScale::dp(2));
+  const qreal left = UiScale::dp(22);
+  const qreal right = width() - UiScale::dp(16);
+  // Tucked into the page block, then hanging a short way into the note.
+  return QRectF(left, UiScale::dp(9), right - left,
+                height() - UiScale::dp(9) - UiScale::dp(1));
 }
 
 QRect NotePaperSlip::closeRect() const {
@@ -1073,44 +1073,46 @@ void NotePaperSlip::paintEvent(QPaintEvent *) {
 
   // Shadow on the note surface, under the hanging paper.
   p.setPen(Qt::NoPen);
-  p.setBrush(QColor(0, 0, 0, 70));
-  p.drawPath(paperPath.translated(UiScale::dp(2), UiScale::dp(3)));
+  p.setBrush(QColor(0, 0, 0, 55));
+  p.drawPath(paperPath.translated(UiScale::dp(1), UiScale::dp(2)));
 
   p.setBrush(paper);
   p.setPen(QPen(edge, 1));
   p.drawPath(paperPath);
 
-  // Book seen from the fore-edge: spine, cover, and a stack of pages.
-  // Painted after the slip so the paper looks pulled out of the pages.
-  const qreal spineW = UiScale::dp(9);
+  // Book seen from the fore-edge. Cover and spine stay lighter than the
+  // charcoal title bar so the book still reads at idle.
+  const qreal spineW = UiScale::dp(10);
+  p.setPen(QPen(QColor(0xC4, 0x96, 0x6A), 1));
+  p.setBrush(QColor(0x8A, 0x58, 0x38));
+  p.drawRoundedRect(book, UiScale::dp(3), UiScale::dp(3));
   p.setPen(Qt::NoPen);
-  p.setBrush(QColor(0x3A, 0x2A, 0x22));
-  p.drawRoundedRect(QRectF(book.left(), book.top(), book.width(), book.height()),
-                    UiScale::dp(3), UiScale::dp(3));
-  p.setBrush(QColor(0x5A, 0x3E, 0x30));
-  p.drawRect(QRectF(book.left(), book.top() + 1, spineW, book.height() - 2));
-  p.setPen(QPen(QColor(0xC9, 0xB0, 0x8A), 1));
-  p.drawLine(QPointF(book.left() + spineW - 1, book.top() + 3),
-             QPointF(book.left() + spineW - 1, book.bottom() - 3));
+  p.setBrush(QColor(0xA8, 0x6C, 0x44));
+  p.drawRoundedRect(QRectF(book.left() + 1, book.top() + 1, spineW,
+                           book.height() - 2),
+                    UiScale::dp(2), UiScale::dp(2));
+  p.setPen(QPen(QColor(0xE2, 0xC4, 0x96), 1));
+  p.drawLine(QPointF(book.left() + spineW + 1, book.top() + 3),
+             QPointF(book.left() + spineW + 1, book.bottom() - 3));
 
-  const QRectF pages(book.left() + spineW + UiScale::dp(3),
+  const QRectF pages(book.left() + spineW + UiScale::dp(4),
                      book.top() + UiScale::dp(4),
-                     book.width() - spineW - UiScale::dp(7),
-                     book.height() - UiScale::dp(8));
-  p.setPen(Qt::NoPen);
-  p.setBrush(QColor(0xE7, 0xDC, 0xC8));
+                     book.width() - spineW - UiScale::dp(9),
+                     book.height() - UiScale::dp(7));
+  p.setPen(QPen(QColor(0xC8, 0xB8, 0x9E), 1));
+  p.setBrush(QColor(0xF0, 0xE6, 0xD4));
   p.drawRoundedRect(pages, UiScale::dp(2), UiScale::dp(2));
   p.setPen(QPen(QColor(0xC2, 0xB3, 0x9A), 1));
-  for (int i = 1; i <= 4; ++i) {
-    const qreal y = pages.top() + pages.height() * i / 5.0;
-    p.drawLine(QPointF(pages.left() + 2, y), QPointF(pages.right() - 2, y));
+  for (int i = 1; i <= 3; ++i) {
+    const qreal y = pages.top() + pages.height() * i / 4.0;
+    p.drawLine(QPointF(pages.left() + 3, y), QPointF(pages.right() - 3, y));
   }
 
   // The slip stays visible where it leaves the page block.
   p.setClipPath(paperPath);
   p.setPen(Qt::NoPen);
   p.setBrush(paper);
-  const qreal emerge = book.bottom() - UiScale::dp(7);
+  const qreal emerge = book.bottom() - UiScale::dp(6);
   p.drawRect(QRectF(slip.left(), emerge, slip.width(), book.bottom() - emerge + 1));
   p.setClipping(false);
 

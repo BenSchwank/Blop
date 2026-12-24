@@ -6271,6 +6271,7 @@ bool MultiPageNoteView::importPdfPages(const QString &pdfPath) {
   scrollToPage(firstIdx);
   if (onSaveRequested)
     onSaveRequested(note_);
+  emit pagesChanged();
   return true;
 #else
   Q_UNUSED(pdfPath);

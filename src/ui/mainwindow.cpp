@@ -15518,13 +15518,34 @@ void MainWindow::positionNotePaperSlip() {
                       : this;
   const QSize slip = m_notePaperSlip->slipSize();
   const QPoint tabPos = m_documentTabBar->mapTo(host, QPoint(0, 0));
-  // Book sits in the title bar; the slip continues below it into the note.
-  const int y =
-      m_titleBarWidget->mapTo(host, QPoint(0, 0)).y() + UiScale::dp(5);
+  // Center the book in the title bar; the shorter slip hangs into the note.
+  const int titleTop = m_titleBarWidget->mapTo(host, QPoint(0, 0)).y();
+  const int y = titleTop +
+                qMax(0, (m_titleBarWidget->height() - m_notePaperSlip->bookHeight()) / 2);
   m_notePaperSlip->setGeometry(tabPos.x(), y, slip.width(), slip.height());
   m_notePaperSlip->raise();
   if (m_documentTabBar->paperSlipMode())
     m_documentTabBar->setFixedWidth(slip.width());
+  positionPageHud();
+#endif
+}
+
+void MainWindow::positionPageHud() {
+#ifndef Q_OS_ANDROID
+  if (!m_pageHud || !m_pageHud->isVisible() || !m_editorCenterWidget)
+    return;
+  m_pageHud->adjustSize();
+  int hudY = UiScale::dp(16);
+  if (m_notePaperSlip && m_notePaperSlip->isVisible()) {
+    const QPoint slipBottom =
+        m_notePaperSlip->mapTo(m_editorCenterWidget,
+                               QPoint(0, m_notePaperSlip->height()));
+    hudY = qMax(hudY, slipBottom.y() + UiScale::dp(8));
+  }
+  m_pageHud->move(UiScale::dp(16), hudY);
+  m_pageHud->raise();
+  if (m_notePaperSlip && m_notePaperSlip->isVisible())
+    m_notePaperSlip->raise();
 #endif
 }
 
@@ -15539,6 +15560,8 @@ void MainWindow::importPdfIntoCurrentNote() {
       if (path.isEmpty())
         return;
       const bool ok = editor->view()->importPdfPages(path);
+      if (ok)
+        updateNoteBottomChrome();
       BlopDialogs::notify(
           this, ok ? QStringLiteral("Importiert") : QStringLiteral("Fehler"),
           ok ? QStringLiteral(
@@ -15648,7 +15671,7 @@ void MainWindow::showNotePlusOverlay() {
     sep.separator = true;
     items.append(sep);
   }
-  action(QStringLiteral("Neue Notiz"), QStringLiteral("add"),
+  action(QStringLiteral("Neue Notiz anlegen"), QStringLiteral("add"),
          [this]() { onNewPage(); });
   action(QStringLiteral("PDF importieren"), QStringLiteral("file_input"),
          [this]() { importPdfIntoCurrentNote(); });
@@ -22566,10 +22589,8 @@ void MainWindow::positionNoteChrome() {
   positionDrawboardToolbar();
   positionNoteToolbars();
   if (m_pageHud && m_pageHud->isVisible()) {
-    m_pageHud->adjustSize();
-    // Studio page pill: fixed top-left inset (independent of dock).
-    m_pageHud->move(UiScale::dp(16), UiScale::dp(16));
-    m_pageHud->raise();
+    // Keep the page pill below the hanging note slip when a note is open.
+    positionPageHud();
   }
   if (m_pageThumbnailSidebar && m_pageThumbnailSidebar->isVisible() &&
       !m_pageThumbnailSidebar->isCollapsed()) {
@@ -24528,10 +24549,17 @@ void MainWindow::onTabChanged(int index) {
   }
   if (m_noteSelChromeConn)
     disconnect(m_noteSelChromeConn);
+  if (m_notePagesChromeConn)
+    disconnect(m_notePagesChromeConn);
   if (editor && editor->view()) {
     m_noteSelChromeConn = connect(
         editor->view(), &MultiPageNoteView::canvasSelectionPresenceChanged, this,
         [this](bool) { positionNoteChrome(); });
+    m_notePagesChromeConn = connect(
+        editor->view(), &MultiPageNoteView::pagesChanged, this, [this]() {
+          updateNoteBottomChrome();
+          positionPageHud();
+        });
   }
   if (m_pageThumbnailSidebar) {
     if (editor && editor->view()) {
