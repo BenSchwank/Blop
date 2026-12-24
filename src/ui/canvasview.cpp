@@ -19,6 +19,7 @@
 #include "tools/GraphCanvasItem.h"
 #include "graphaxissettingsdialog.h"
 #include "uiscale.h"
+#include "blopmotionfx.h"
 #include "wordtextframe.h"
 #include <QCoreApplication>
 #include <QDateTime>
@@ -922,9 +923,22 @@ bool CanvasView::importPdfIntoCanvas(const QString &pdfPath) {
   if (pdfPath.isEmpty() || !m_scene)
     return false;
 
-  auto progress = BlopDialogs::presentProgress(
-      window(), QStringLiteral("PDF importieren"),
-      QStringLiteral("PDF wird geladen…"));
+  // Phase 1 (Dokument im Hintergrund laden): seitenfoermiges Skeleton mittig
+  // auf dem Canvas statt nur eines Fortschritts-Dialogs.
+  auto *skel = new BlopSkeleton(viewport());
+  skel->setKind(BlopSkeleton::Kind::Page);
+  {
+    const qreal ratio =
+        (pageHeightPx() > 0.0) ? pageWidthPx() / pageHeightPx() : 0.7;
+    int sh = qMin(viewport()->height() - UiScale::dp(80), UiScale::dp(420));
+    int sw = qMax(UiScale::dp(140), int(sh * ratio));
+    sh = qMax(UiScale::dp(160), sh);
+    skel->setGeometry((viewport()->width() - sw) / 2,
+                      (viewport()->height() - sh) / 2, sw, sh);
+    skel->setAttribute(Qt::WA_TransparentForMouseEvents);
+    skel->show();
+    skel->raise();
+  }
 
   const int targetW = static_cast<int>(pageWidthPx());
   const int targetH = static_cast<int>(pageHeightPx());
@@ -953,9 +967,21 @@ bool CanvasView::importPdfIntoCanvas(const QString &pdfPath) {
   images = watcher->result();
   watcher->deleteLater();
   if (images.isEmpty()) {
-    progress.close();
+    skel->hide();
+    skel->deleteLater();
     return false;
   }
+
+  // Skeleton weich ausblenden lassen; die echten Seiten wachsen darunter nach.
+  {
+    const int fade = BlopMotion::duration(BlopMotion::kStandard);
+    skel->fadeOut(fade);
+    QTimer::singleShot(fade + 60, skel, &QObject::deleteLater);
+  }
+
+  auto progress = BlopDialogs::presentProgress(
+      window(), QStringLiteral("PDF importieren"),
+      QStringLiteral("PDF wird geladen…"));
 
   QRectF bounds = m_scene->itemsBoundingRect();
   qreal y = bounds.isNull() ? 0.0 : (bounds.bottom() + 30.0);

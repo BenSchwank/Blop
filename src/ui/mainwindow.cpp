@@ -13293,7 +13293,9 @@ void MainWindow::cloudNavigateUp() {
   m_cloudNotesFolderId = m_cloudNotesFolderStack.takeLast();
   if (!m_cloudNotesFolderNames.isEmpty())
     m_cloudNotesFolderNames.removeLast();
+  setLibraryLoading(true, /*immediate=*/true);
   refreshCloudNotesModel();
+  setLibraryLoading(false);
   updateLibraryHeader();
   updateOverviewBackButton();
   updateSidebarBadges();

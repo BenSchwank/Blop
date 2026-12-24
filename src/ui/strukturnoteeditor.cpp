@@ -10,6 +10,7 @@
 #include "notepagerenderer.h"
 #include "uiscale.h"
 
+#include <QCoreApplication>
 #include <QCursor>
 #include <QContextMenuEvent>
 #include <QEvent>
@@ -1956,6 +1957,15 @@ QString StrukturNoteEditor::displayTitle() const {
 void StrukturNoteEditor::loadDocument(const QString &path) {
   m_path = path;
   m_loading = true;
+
+  // Lade-Platzhalter: Blatt-Skeleton ueber dem Editor, bis der Inhalt steht.
+  auto *skel = new BlopSkeleton(this);
+  skel->setKind(BlopSkeleton::Kind::Page);
+  skel->setGeometry(rect());
+  skel->show();
+  skel->raise();
+  QCoreApplication::processEvents();
+
   if (!StrukturDocument::load(path, m_doc))
     m_doc = StrukturDocument::createEmpty(QFileInfo(path).completeBaseName());
   if (m_titleEdit) {
@@ -1970,6 +1980,10 @@ void StrukturNoteEditor::loadDocument(const QString &path) {
   }
   rebuildUiFromDoc();
   m_loading = false;
+
+  const int fade = BlopMotion::duration(BlopMotion::kStandard);
+  skel->fadeOut(fade);
+  QTimer::singleShot(fade + 60, skel, &QObject::deleteLater);
 }
 
 void StrukturNoteEditor::showEvent(QShowEvent *event) {
