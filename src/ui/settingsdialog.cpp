@@ -53,6 +53,7 @@
 #include <QPropertyAnimation>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QResizeEvent>
 #include <QScrollArea>
 #include <QPixmap>
 #include <QSettings>
@@ -190,11 +191,13 @@ public:
         const QString titleCol = settingsInk();
         const QString subCol = settingsInkMuted();
         m_titleLbl = new QLabel(m_title, m_header);
+        m_titleLbl->setObjectName(QStringLiteral("SettingsSectionTitle"));
         setThemedQss(m_titleLbl, QStringLiteral(
             "color: %1; font-size: 22px; font-weight: 700; letter-spacing: -0.3px;"
             "background: transparent;")
             .arg(titleCol));
         m_subtitleLbl = new QLabel(m_subtitle, m_header);
+        m_subtitleLbl->setObjectName(QStringLiteral("SettingsSectionSubtitle"));
         setThemedQss(m_subtitleLbl, QStringLiteral(
             "color: %1; font-size: 13px; font-weight: 500;"
             "background: transparent;")
@@ -245,38 +248,34 @@ public:
             setProperty("blopSurfaceName", QVariant());
             setProperty("blopNavPaper", true);
             setAttribute(Qt::WA_StyledBackground, true);
-            setAutoFillBackground(true);
+            setAutoFillBackground(false);
             {
-                const QColor bg = settingsContentBg();
                 const QColor ink = QColor(settingsInk());
                 QPalette pal = palette();
-                pal.setColor(QPalette::Window, bg);
-                pal.setColor(QPalette::Base, bg);
+                pal.setColor(QPalette::Window, Qt::transparent);
+                pal.setColor(QPalette::Base, Qt::transparent);
                 pal.setColor(QPalette::WindowText, ink);
                 setPalette(pal);
             }
             setStyleSheet(QStringLiteral(
                 "#BlopSettingsCard {"
-                "  background-color: %1;"
+                "  background-color: transparent;"
                 "  border: none;"
-                "}")
-                              .arg(settingsContentBg().name(QColor::HexRgb)));
+                "}"));
             setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
             if (auto *rootLay = qobject_cast<QVBoxLayout *>(layout())) {
                 rootLay->setContentsMargins(0, 0, 0, 0);
-                rootLay->setSpacing(UiScale::dp(10));
+                rootLay->setSpacing(UiScale::dp(12));
             }
             if (m_header) {
                 m_header->setAttribute(Qt::WA_StyledBackground, true);
-                m_header->setAutoFillBackground(true);
+                m_header->setAutoFillBackground(false);
                 QPalette hp = m_header->palette();
-                hp.setColor(QPalette::Window, settingsContentBg());
+                hp.setColor(QPalette::Window, Qt::transparent);
                 hp.setColor(QPalette::WindowText, QColor(settingsInk()));
                 m_header->setPalette(hp);
                 m_header->setStyleSheet(QStringLiteral(
-                    "background: %1; border: none;")
-                                            .arg(settingsContentBg().name(
-                                                QColor::HexRgb)));
+                    "background: transparent; border: none;"));
             }
             // Seamless list — no boxed card, soft inset only.
             if (m_body) {
@@ -301,16 +300,18 @@ public:
             if (m_titleLbl) {
                 m_titleLbl->setProperty("blopRawQss", QVariant());
                 m_titleLbl->setStyleSheet(QStringLiteral(
-                    "color: %1; font-size: 15px; font-weight: 650;"
-                    "letter-spacing: -0.25px; background: transparent;")
-                                              .arg(settingsInk()));
+                    "color: %1; font-size: %2px; font-weight: 700;"
+                    "letter-spacing: -0.3px; background: transparent;")
+                                              .arg(settingsInk())
+                                              .arg(UiScale::dp(18)));
             }
             if (m_subtitleLbl) {
                 m_subtitleLbl->setProperty("blopRawQss", QVariant());
                 m_subtitleLbl->setStyleSheet(QStringLiteral(
-                    "color: %1; font-size: 12px; font-weight: 400;"
-                    "background: transparent; padding-top: 1px;")
-                                                 .arg(settingsInkMuted()));
+                    "color: %1; font-size: %2px; font-weight: 500;"
+                    "background: transparent; padding-top: 2px;")
+                                                 .arg(settingsInkMuted())
+                                                 .arg(UiScale::dp(13)));
             }
         } else {
             setProperty("blopNavPaper", false);
@@ -419,6 +420,147 @@ private:
     bool m_expanded{true};
     bool m_navPanel{false};
 };
+
+// Desktop Settings: keep a readable column in the middle of the pane so
+// search + section cards stay balanced instead of stretching left-heavy.
+class SettingsCenteredColumnHost : public QWidget {
+public:
+    SettingsCenteredColumnHost(QWidget *column, int maxWidthDp, int sidePadDp,
+                               QWidget *parent = nullptr)
+        : QWidget(parent), m_column(column), m_maxWidthDp(maxWidthDp),
+          m_sidePadDp(sidePadDp) {
+        setObjectName(QStringLiteral("SettingsCenteredColumnHost"));
+        setAttribute(Qt::WA_StyledBackground, true);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        auto *lay = new QHBoxLayout(this);
+        lay->setContentsMargins(0, 0, 0, 0);
+        lay->setSpacing(0);
+        lay->addStretch(1);
+        if (m_column) {
+            m_column->setParent(this);
+            m_column->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+            lay->addWidget(m_column, 0);
+            m_column->installEventFilter(this);
+        }
+        lay->addStretch(1);
+        applyColumnWidth();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override {
+        QWidget::resizeEvent(event);
+        applyColumnWidth();
+    }
+    void showEvent(QShowEvent *event) override {
+        QWidget::showEvent(event);
+        applyColumnWidth();
+    }
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        if (watched == m_column &&
+            (event->type() == QEvent::LayoutRequest ||
+             event->type() == QEvent::Show))
+            syncCardHeight();
+        return QWidget::eventFilter(watched, event);
+    }
+
+private:
+    void applyColumnWidth() {
+        if (!m_column)
+            return;
+        const int side = UiScale::dp(m_sidePadDp);
+        const int avail = qMax(0, width() - 2 * side);
+        const int w = qMin(UiScale::dp(m_maxWidthDp), avail);
+        if (w > 0 && m_column->width() != w)
+            m_column->setFixedWidth(w);
+        if (auto *lay = qobject_cast<QHBoxLayout *>(layout()))
+            lay->setContentsMargins(side, 0, side, 0);
+        syncCardHeight();
+    }
+
+    void syncCardHeight() {
+        if (!m_column || m_syncingCard)
+            return;
+        auto *card = m_column->findChild<QFrame *>(
+            QStringLiteral("SettingsSectionCard"));
+        auto *stack = m_column->findChild<QStackedWidget *>(
+            QStringLiteral("SettingsSectionStack"));
+        if (!card || !stack)
+            return;
+        int contentH = 0;
+        if (QWidget *page = stack->currentWidget()) {
+            if (auto *sa = qobject_cast<QScrollArea *>(page)) {
+                if (QWidget *inner = sa->widget())
+                    contentH = inner->sizeHint().height();
+            } else {
+                contentH = page->sizeHint().height();
+            }
+        }
+        if (auto *cardLay = card->layout()) {
+            const QMargins m = cardLay->contentsMargins();
+            contentH += m.top() + m.bottom();
+        }
+        // Keep a couple of pixels so the last row is not clipped into a
+        // needless inner scrollbar on short sections.
+        contentH += UiScale::dp(8);
+        int used = 0;
+        if (auto *searchRow = m_column->findChild<QWidget *>(
+                QStringLiteral("SettingsSearchRow")))
+            used += searchRow->sizeHint().height();
+        if (auto *colLay = qobject_cast<QVBoxLayout *>(m_column->layout()))
+            used += colLay->spacing() + colLay->contentsMargins().top()
+                    + colLay->contentsMargins().bottom();
+        const int maxH = qMax(UiScale::dp(180), height() - used);
+        const int h = qBound(UiScale::dp(120), contentH, maxH);
+        if (card->height() == h && card->minimumHeight() == h &&
+            card->maximumHeight() == h)
+            return;
+        m_syncingCard = true;
+        card->setFixedHeight(h);
+        m_syncingCard = false;
+    }
+
+    QWidget *m_column{nullptr};
+    int m_maxWidthDp{680};
+    int m_sidePadDp{24};
+    bool m_syncingCard{false};
+};
+
+// QScrollArea's default size hint is a small viewport, which clipped taller
+// sections once the card started hugging its content. Report the page size.
+class SettingsPageScroll : public QScrollArea {
+public:
+    using QScrollArea::QScrollArea;
+    QSize sizeHint() const override {
+        if (QWidget *w = widget()) {
+            const QSize content = w->sizeHint().expandedTo(w->minimumSizeHint());
+            return content + QSize(frameWidth() * 2, frameWidth() * 2);
+        }
+        return QScrollArea::sizeHint();
+    }
+    QSize minimumSizeHint() const override {
+        return QSize(UiScale::dp(160), UiScale::dp(96));
+    }
+};
+
+QString settingsSectionCardFill() {
+    if (useSettingsPaper())
+        return QStringLiteral("#F7F7F5");
+    return QStringLiteral("#2A2A2A");
+}
+
+QString settingsSectionCardQss() {
+    const QString border = useSettingsPaper()
+                               ? QStringLiteral("rgba(55,53,47,0.08)")
+                               : QStringLiteral("rgba(255,255,255,0.08)");
+    return QStringLiteral(
+               "QFrame#SettingsSectionCard {"
+               "  background: %1;"
+               "  border: 1px solid %2;"
+               "  border-radius: %3px;"
+               "}")
+        .arg(settingsSectionCardFill(), border,
+             QString::number(UiScale::dp(14)));
+}
 
 } // namespace
 
@@ -2635,27 +2777,30 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                                       .arg(settingsContentBg().name(
                                           QColor::HexRgb)));
         auto *contentColLay = new QVBoxLayout(contentCol);
-        contentColLay->setContentsMargins(UiScale::dp(32), UiScale::dp(24),
-                                          UiScale::dp(32), UiScale::dp(24));
-        contentColLay->setSpacing(UiScale::dp(16));
+        contentColLay->setContentsMargins(0, UiScale::dp(28), 0, UiScale::dp(24));
+        contentColLay->setSpacing(0);
+
+        auto *column = new QWidget(contentCol);
+        column->setObjectName(QStringLiteral("SettingsCenterColumn"));
+        column->setAttribute(Qt::WA_StyledBackground, true);
+        column->setStyleSheet(QStringLiteral(
+            "QWidget#SettingsCenterColumn { background: transparent; border: none; }"));
+        auto *columnLay = new QVBoxLayout(column);
+        columnLay->setContentsMargins(0, 0, 0, 0);
+        columnLay->setSpacing(UiScale::dp(18));
 
         // Toolbar: quiet search + Fertig (Notion corner close).
-        searchRow->setParent(contentCol);
-        searchRow->setMaximumWidth(UiScale::dp(780));
+        searchRow->setParent(column);
+        searchRow->setMaximumWidth(QWIDGETSIZE_MAX);
         searchRow->setAttribute(Qt::WA_StyledBackground, true);
-        searchRow->setStyleSheet(QStringLiteral("background: %1;")
-                                     .arg(settingsContentBg().name(
-                                         QColor::HexRgb)));
-        searchLay->setContentsMargins(UiScale::dp(BlopStyle::edgeInsetDp()),
-                                      UiScale::dp(BlopStyle::sectionGapDp()),
-                                      UiScale::dp(BlopStyle::edgeInsetDp()),
-                                      UiScale::dp(BlopStyle::controlGapDp()));
+        searchRow->setStyleSheet(QStringLiteral("background: transparent;"));
+        searchLay->setContentsMargins(0, 0, 0, 0);
         searchLay->setSpacing(UiScale::dp(BlopStyle::controlGapDp()));
         if (search) {
             search->setPlaceholderText(QStringLiteral("Suchen…"));
             search->setMinimumWidth(0);
             search->setMaximumWidth(QWIDGETSIZE_MAX);
-            search->setMinimumHeight(UiScale::dp(34));
+            search->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
             search->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
             const QString searchBg = useSettingsPaper()
                                          ? QStringLiteral("rgba(55,53,47,0.06)")
@@ -2667,8 +2812,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
             setLiteralQss(search, QStringLiteral(
                 "QLineEdit {"
                 "  background: %1; color: %2;"
-                "  border: none; border-radius: 6px;"
-                "  padding: 6px 12px; font-size: 13px;"
+                "  border: none; border-radius: %7px;"
+                "  padding: %8px %9px; font-size: %10px;"
                 "}"
                 "QLineEdit:focus {"
                 "  background: %3;"
@@ -2677,7 +2822,11 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                 .arg(searchBg, settingsInk(), searchFocus)
                 .arg(accFocus.red())
                 .arg(accFocus.green())
-                .arg(accFocus.blue()));
+                .arg(accFocus.blue())
+                .arg(UiScale::dp(10))
+                .arg(UiScale::dp(8))
+                .arg(UiScale::dp(14))
+                .arg(UiScale::dp(13)));
         }
         // Drop the desktop stretch that capped search width.
         if (searchLay->count() >= 2) {
@@ -2686,28 +2835,40 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         }
         if (ui->btnClose)
             ui->btnClose->hide();
-        contentColLay->addWidget(searchRow);
+        columnLay->addWidget(searchRow);
 
-        auto *stack = new QStackedWidget(contentCol);
+        auto *sectionCard = new QFrame(column);
+        sectionCard->setObjectName(QStringLiteral("SettingsSectionCard"));
+        sectionCard->setAttribute(Qt::WA_StyledBackground, true);
+        sectionCard->setStyleSheet(settingsSectionCardQss());
+        sectionCard->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        auto *sectionCardLay = new QVBoxLayout(sectionCard);
+        sectionCardLay->setContentsMargins(UiScale::dp(22), UiScale::dp(20),
+                                           UiScale::dp(22), UiScale::dp(18));
+        sectionCardLay->setSpacing(0);
+
+        auto *stack = new QStackedWidget(sectionCard);
         stack->setObjectName(QStringLiteral("SettingsSectionStack"));
         m_sectionStack = stack;
-        paintSettingsContentSurface(stack,
-                                    QStringLiteral("SettingsSectionStack"));
+        stack->setAttribute(Qt::WA_StyledBackground, true);
+        stack->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        stack->setStyleSheet(QStringLiteral(
+            "QStackedWidget#SettingsSectionStack { background: transparent; border: none; }"));
 
         m_sectionTitles.clear();
-        const QString contentHex = settingsContentBg().name(QColor::HexRgb);
+        const QString cardHex = settingsSectionCardFill();
         const QString pageScrollQss =
             QStringLiteral(
                 "QScrollArea { background: %1; border: none; }"
                 "QScrollArea > QWidget { background: %1; }"
                 "QScrollArea > QWidget > QWidget { background: %1; }")
-                .arg(contentHex) +
+                .arg(cardHex) +
             (useSettingsPaper() ? BlopStyle::paperScrollbarQss()
                                 : BlopStyle::darkScrollbarQss());
 
         for (BlopSettingsCard *c : allCards) {
             c->setNavPanelMode(true);
-            auto *pageScroll = new QScrollArea(stack);
+            auto *pageScroll = new SettingsPageScroll(stack);
             pageScroll->setObjectName(QStringLiteral("SettingsPaperScroll"));
             pageScroll->setWidgetResizable(true);
             pageScroll->setFrameShape(QFrame::NoFrame);
@@ -2716,34 +2877,47 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
             if (QWidget *vp = pageScroll->viewport()) {
                 vp->setAutoFillBackground(true);
                 QPalette vpPal = vp->palette();
-                vpPal.setColor(QPalette::Window, settingsContentBg());
-                vpPal.setColor(QPalette::Base, settingsContentBg());
+                vpPal.setColor(QPalette::Window, QColor(cardHex));
+                vpPal.setColor(QPalette::Base, QColor(cardHex));
                 vp->setPalette(vpPal);
             }
             BlopScroll::enableFingerScroll(pageScroll);
 
             auto *page = new QWidget();
             page->setObjectName(QStringLiteral("SettingsStackPage"));
-            paintSettingsContentSurface(page,
-                                        QStringLiteral("SettingsStackPage"));
+            page->setAttribute(Qt::WA_StyledBackground, true);
+            page->setAutoFillBackground(true);
+            {
+                QPalette pal = page->palette();
+                pal.setColor(QPalette::Window, QColor(cardHex));
+                pal.setColor(QPalette::Base, QColor(cardHex));
+                pal.setColor(QPalette::WindowText, QColor(settingsInk()));
+                page->setPalette(pal);
+            }
+            page->setStyleSheet(QStringLiteral(
+                "QWidget#SettingsStackPage { background: %1; border: none; }")
+                                    .arg(cardHex));
             auto *pageLay = new QVBoxLayout(page);
-            pageLay->setContentsMargins(UiScale::dp(BlopStyle::edgeInsetDp()),
-                                        UiScale::dp(BlopStyle::sectionGapDp()),
-                                        UiScale::dp(BlopStyle::edgeInsetDp()),
-                                        UiScale::dp(BlopStyle::edgeInsetDp() * 3));
+            pageLay->setContentsMargins(0, 0, UiScale::dp(4), UiScale::dp(8));
             pageLay->setSpacing(0);
             c->setParent(page);
             c->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
             pageLay->addWidget(c, 0);
-            pageLay->addStretch(1);
 
             pageScroll->setWidget(page);
+            pageScroll->setSizePolicy(QSizePolicy::Expanding,
+                                      QSizePolicy::Preferred);
             stack->addWidget(pageScroll);
             nav->addItem(c->title());
             m_sectionTitles.append(c->title());
         }
-        stack->setMaximumWidth(UiScale::dp(780));
-        contentColLay->addWidget(stack, 1);
+        sectionCardLay->addWidget(stack, 1);
+        columnLay->addWidget(sectionCard, 0);
+        columnLay->addStretch(1);
+
+        auto *centerHost = new SettingsCenteredColumnHost(
+            column, /*maxWidthDp=*/680, /*sidePadDp=*/24, contentCol);
+        contentColLay->addWidget(centerHost, 1);
 
         splitLay->addWidget(navCol, 0);
         splitLay->addWidget(contentCol, 1);
@@ -2760,6 +2934,9 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                     if (!stack || row < 0 || row >= stack->count())
                         return;
                     stack->setCurrentIndex(row);
+                    stack->updateGeometry();
+                    if (QWidget *card = stack->parentWidget())
+                        card->updateGeometry();
                     animateSectionPage(stack->widget(row));
                 });
 
@@ -2780,6 +2957,9 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                         applyRowSearchFilter(
                             c->bodyWidget() ? c->bodyWidget() : c, needle,
                             titleHit);
+                        if (c->bodyWidget())
+                            c->bodyWidget()->updateGeometry();
+                        c->updateGeometry();
                         if (auto *item = nav->item(i))
                             item->setHidden(!hit);
                         if (hit && firstVisible < 0)
@@ -2792,6 +2972,9 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                         nav->setCurrentRow(firstVisible);
                         stack->setCurrentIndex(firstVisible);
                     }
+                    stack->updateGeometry();
+                    if (QWidget *card = stack->parentWidget())
+                        card->updateGeometry();
                 });
     } else
 #endif
@@ -2897,15 +3080,31 @@ void SettingsDialog::refreshTheme() {
             .arg(acc.green())
             .arg(acc.blue()));
     }
+    if (auto *sectionCard =
+            findChild<QFrame *>(QStringLiteral("SettingsSectionCard"))) {
+        sectionCard->setStyleSheet(settingsSectionCardQss());
+    }
+    const QString cardHex = settingsSectionCardFill();
     if (auto *stack =
-            findChild<QStackedWidget *>(QStringLiteral("SettingsSectionStack")))
-        paintSettingsContentSurface(stack,
-                                    QStringLiteral("SettingsSectionStack"));
+            findChild<QStackedWidget *>(QStringLiteral("SettingsSectionStack"))) {
+        stack->setAttribute(Qt::WA_StyledBackground, true);
+        stack->setStyleSheet(QStringLiteral(
+            "QStackedWidget#SettingsSectionStack { background: transparent; border: none; }"));
+    }
     for (QWidget *page :
          findChildren<QWidget *>(QStringLiteral("SettingsStackPage"))) {
-        if (page)
-            paintSettingsContentSurface(page,
-                                        QStringLiteral("SettingsStackPage"));
+        if (!page)
+            continue;
+        page->setAttribute(Qt::WA_StyledBackground, true);
+        page->setAutoFillBackground(true);
+        QPalette pal = page->palette();
+        pal.setColor(QPalette::Window, QColor(cardHex));
+        pal.setColor(QPalette::Base, QColor(cardHex));
+        pal.setColor(QPalette::WindowText, QColor(settingsInk()));
+        page->setPalette(pal);
+        page->setStyleSheet(QStringLiteral(
+            "QWidget#SettingsStackPage { background: %1; border: none; }")
+                                .arg(cardHex));
     }
     // Re-skin nav-panel cards for Light/Dark (titles, body, header).
     for (QFrame *card :
@@ -2913,15 +3112,14 @@ void SettingsDialog::refreshTheme() {
         if (!card || !card->property("blopNavPaper").toBool())
             continue;
         card->setAttribute(Qt::WA_StyledBackground, true);
-        card->setAutoFillBackground(true);
+        card->setAutoFillBackground(false);
         QPalette pal = card->palette();
-        pal.setColor(QPalette::Window, contentBg);
-        pal.setColor(QPalette::Base, contentBg);
+        pal.setColor(QPalette::Window, Qt::transparent);
+        pal.setColor(QPalette::Base, Qt::transparent);
         pal.setColor(QPalette::WindowText, QColor(settingsInk()));
         card->setPalette(pal);
         card->setStyleSheet(QStringLiteral(
-            "#BlopSettingsCard { background-color: %1; border: none; }")
-                                .arg(contentHex));
+            "#BlopSettingsCard { background-color: transparent; border: none; }"));
         if (auto *body =
                 card->findChild<QWidget *>(QStringLiteral("SettingsCardBody"))) {
             body->setAttribute(Qt::WA_StyledBackground, true);
@@ -2940,28 +3138,30 @@ void SettingsDialog::refreshTheme() {
                 continue;
             if (child->parentWidget() != card)
                 continue;
-            child->setAutoFillBackground(true);
+            child->setAutoFillBackground(false);
             QPalette hp = child->palette();
-            hp.setColor(QPalette::Window, contentBg);
+            hp.setColor(QPalette::Window, Qt::transparent);
             child->setPalette(hp);
             child->setStyleSheet(
-                QStringLiteral("background: %1; border: none;").arg(contentHex));
+                QStringLiteral("background: transparent; border: none;"));
             for (QLabel *lbl : child->findChildren<QLabel *>()) {
                 if (!lbl)
                     continue;
-                const QString ss = lbl->styleSheet();
                 const bool isTitle =
-                    ss.contains(QLatin1String("font-size: 15")) ||
-                    ss.contains(QLatin1String("font-size: 22"));
+                    lbl->objectName() == QLatin1String("SettingsSectionTitle");
+                const bool isSubtitle =
+                    lbl->objectName() == QLatin1String("SettingsSectionSubtitle");
+                if (!isTitle && !isSubtitle)
+                    continue;
                 setLiteralQss(
                     lbl, QStringLiteral(
                              "color: %1; font-size: %2px; font-weight: %3;"
                              "background: transparent; %4")
                              .arg(isTitle ? settingsInk() : settingsInkMuted())
-                             .arg(isTitle ? 15 : 12)
-                             .arg(isTitle ? 650 : 400)
-                             .arg(isTitle ? QStringLiteral("letter-spacing: -0.25px;")
-                                          : QStringLiteral("padding-top: 1px;")));
+                             .arg(isTitle ? UiScale::dp(18) : UiScale::dp(13))
+                             .arg(isTitle ? 700 : 500)
+                             .arg(isTitle ? QStringLiteral("letter-spacing: -0.3px;")
+                                          : QStringLiteral("padding-top: 2px;")));
             }
         }
     }
@@ -2969,27 +3169,30 @@ void SettingsDialog::refreshTheme() {
          findChildren<QScrollArea *>(QStringLiteral("SettingsPaperScroll"))) {
         if (!sa)
             continue;
+        const QString scrollFill =
+            findChild<QFrame *>(QStringLiteral("SettingsSectionCard"))
+                ? settingsSectionCardFill()
+                : contentHex;
         const QString scrollQss =
             QStringLiteral(
                 "QScrollArea { background: %1; border: none; }"
                 "QScrollArea > QWidget { background: %1; }"
                 "QScrollArea > QWidget > QWidget { background: %1; }")
-                .arg(contentHex) +
+                .arg(scrollFill) +
             (useSettingsPaper() ? BlopStyle::paperScrollbarQss()
                                 : BlopStyle::darkScrollbarQss());
         sa->setStyleSheet(scrollQss);
         if (sa->viewport()) {
             sa->viewport()->setAutoFillBackground(true);
             QPalette vp = sa->viewport()->palette();
-            vp.setColor(QPalette::Window, contentBg);
-            vp.setColor(QPalette::Base, contentBg);
+            vp.setColor(QPalette::Window, QColor(scrollFill));
+            vp.setColor(QPalette::Base, QColor(scrollFill));
             sa->viewport()->setPalette(vp);
         }
     }
     // Search toolbar row + field.
     if (auto *searchRow = findChild<QWidget *>(QStringLiteral("SettingsSearchRow"))) {
-        searchRow->setStyleSheet(
-            QStringLiteral("background: %1;").arg(contentHex));
+        searchRow->setStyleSheet(QStringLiteral("background: transparent;"));
     }
     if (auto *search = findChild<QLineEdit *>(QStringLiteral("SettingsSearch"))) {
         const QString searchBg = useSettingsPaper()
@@ -3002,8 +3205,8 @@ void SettingsDialog::refreshTheme() {
         setLiteralQss(search, QStringLiteral(
             "QLineEdit {"
             "  background: %1; color: %2;"
-            "  border: none; border-radius: 6px;"
-            "  padding: 6px 12px; font-size: 13px;"
+            "  border: none; border-radius: %7px;"
+            "  padding: %8px %9px; font-size: %10px;"
             "}"
             "QLineEdit:focus {"
             "  background: %3;"
@@ -3012,7 +3215,12 @@ void SettingsDialog::refreshTheme() {
             .arg(searchBg, settingsInk(), searchFocus)
             .arg(accFocus.red())
             .arg(accFocus.green())
-            .arg(accFocus.blue()));
+            .arg(accFocus.blue())
+            .arg(UiScale::dp(10))
+            .arg(UiScale::dp(8))
+            .arg(UiScale::dp(14))
+            .arg(UiScale::dp(13)));
+        search->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
     }
 #endif
     retintSettingsControls(this);

@@ -14,6 +14,7 @@
 
 #include <QColor>
 #include <QGraphicsEffect>
+#include <QPointer>
 #include <QPointF>
 #include <QPushButton>
 #include <QWidget>
@@ -151,7 +152,9 @@ private:
   std::function<QColor()> m_fill;
   int m_radiusPx;
   QRect m_from, m_to;
-  QVariantAnimation *m_anim{nullptr};
+  // DeleteWhenStopped frees the animation when it ends; QPointer goes null
+  // so the next segment click cannot stop a dangling animation.
+  QPointer<QVariantAnimation> m_anim;
 };
 
 /// Skeleton-Placeholder mit Shimmer-Sweep (nur solange sichtbar).

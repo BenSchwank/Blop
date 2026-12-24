@@ -388,10 +388,11 @@ void retintSettingsControls(QWidget *root) {
                                   .arg(settingsInkMuted()));
             } else {
                 setLiteralQss(lbl,
-                              QStringLiteral("color: %1; font-size: 12px; "
+                              QStringLiteral("color: %1; font-size: %2px; "
                                              "font-weight: 500; background: "
                                              "transparent;")
-                                  .arg(settingsInk()));
+                                  .arg(settingsInk())
+                                  .arg(UiScale::dp(13)));
             }
         }
     }
@@ -482,9 +483,10 @@ QWidget *makePropertyRow(QWidget *parent, const QString &label,
     auto *lbl = new QLabel(label, row);
     lbl->setWordWrap(false);
     lbl->setStyleSheet(QStringLiteral(
-                           "color: %1; font-size: 12px; font-weight: 500;"
+                           "color: %1; font-size: %2px; font-weight: 500;"
                            "background: transparent;")
-                           .arg(settingsInk()));
+                           .arg(settingsInk())
+                           .arg(UiScale::dp(13)));
     if (phoneStack) {
         auto *lay = new QVBoxLayout(row);
         lay->setContentsMargins(UiScale::dp(12), UiScale::dp(6), UiScale::dp(12),
@@ -546,9 +548,10 @@ QWidget *makeNamedPropertyRow(QWidget *parent, const QString &title,
     auto *titleLbl = new QLabel(title, row);
     titleLbl->setWordWrap(false);
     titleLbl->setStyleSheet(QStringLiteral(
-        "color: %1; font-size: 12px; font-weight: 600;"
+        "color: %1; font-size: %2px; font-weight: 600;"
         "background: transparent;")
-                                .arg(settingsInk()));
+                                .arg(settingsInk())
+                                .arg(UiScale::dp(13)));
     textCol->addWidget(titleLbl);
     if (!status.isEmpty()) {
         auto *st = new QLabel(status, row);
