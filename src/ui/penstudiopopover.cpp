@@ -1,4 +1,5 @@
 #include "penstudiopopover.h"
+#include "blopmotionfx.h"
 
 #include "ToolSettings.h"
 #include "blop_theme.h"
@@ -489,6 +490,7 @@ void PenStudioPopover::present(const QPoint &globalAnchor, bool below) {
   move(pos);
   show();
   raise();
+  BlopMotionFx::popupIn(this);
 }
 
 void PenStudioPopover::paintEvent(QPaintEvent *) {

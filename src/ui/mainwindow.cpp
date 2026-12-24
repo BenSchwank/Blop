@@ -2733,6 +2733,7 @@ MainWindow::MainWindow(QWidget *parent)
       qEnvironmentVariableIsSet("BLOP_UI_OVERLAYS") ||
       qEnvironmentVariableIsSet("BLOP_UI_STRUKTUR") ||
       qEnvironmentVariableIsSet("BLOP_UI_MOTION") ||
+      qEnvironmentVariableIsSet("BLOP_UI_SKELETON") ||
       qEnvironmentVariableIsSet("BLOP_UI_TOUR")) {
     m_onboardingOpen = false;
   } else {
@@ -2887,6 +2888,31 @@ MainWindow::MainWindow(QWidget *parent)
                        [this, dir]() { runMotionSheet(dir); });
   }
 
+  // Dev-Hook BLOP_UI_SKELETON=<dir>: zeigt die Lade-Skeletons (Bibliothek,
+  // Notiz oeffnen) und speichert je ein PNG; endet per _Exit(0).
+  if (qEnvironmentVariableIsSet("BLOP_UI_SKELETON")) {
+    const QString dir = qEnvironmentVariable("BLOP_UI_SKELETON");
+    QDir().mkpath(dir);
+    QTimer::singleShot(3000, this, [this, dir]() {
+      switchToApp(true);
+      QTimer::singleShot(900, this, [this, dir]() {
+        setLibraryLoading(true, /*immediate=*/true);
+        QTimer::singleShot(400, this, [this, dir]() {
+          grab().save(dir + QStringLiteral("/skel_library.png"));
+          setLibraryLoading(false);
+          setLibraryBusy(true);
+          QTimer::singleShot(400, this, [this, dir]() {
+            grab().save(dir + QStringLiteral("/skel_note.png"));
+            setLibraryBusy(false);
+            QTimer::singleShot(500, this, [this, dir]() {
+              grab().save(dir + QStringLiteral("/skel_after.png"));
+              std::_Exit(0);
+            });
+          });
+        });
+      });
+    });
+  }
   // Dev-Hook BLOP_UI_TOUR=<dir>: filmt die eigene UI (Qt Multimedia,
   // H.264 mp4 + Keyframes + tour.log) waehrend eine Klick-Tour durchs
   // Redesign laeuft; endet hart per _Exit(0).
@@ -8224,6 +8250,7 @@ void MainWindow::setupUi() {
           &MainWindow::updateSidebarBadges);
   connect(m_fileModel, &QFileSystemModel::directoryLoaded, this,
           [this](const QString &path) {
+            setLibraryLoading(false);
             if (m_pendingLibraryRootPath.isEmpty())
               return;
             const QString pending =
@@ -12974,6 +13001,7 @@ void MainWindow::navigateLibraryToPath(const QString &path) {
     m_libraryOrgBar->setSmartView(LibraryOrgBar::SmartView::All);
   const QString abs = fi.absoluteFilePath();
   m_pendingLibraryRootPath = abs;
+  setLibraryLoading(true);
   const QModelIndex fromSet = m_fileModel->setRootPath(abs);
   const QModelIndex idx =
       fromSet.isValid() ? fromSet : m_fileModel->index(abs);
@@ -13248,7 +13276,9 @@ void MainWindow::enterCloudFolder(const QString &folderId,
       folderName.isEmpty() ? folderId : folderName);
   m_cloudNotesFolderId = folderId;
   flashLibraryStatus(QStringLiteral("Lade Ordner…"));
+  setLibraryLoading(true, /*immediate=*/true);
   refreshCloudNotesModel();
+  setLibraryLoading(false);
   updateLibraryHeader();
   updateOverviewBackButton();
   updateSidebarBadges();
@@ -13568,7 +13598,9 @@ void MainWindow::setLibraryCloudNotesMode(bool on, const QString &providerType,
     if (!m_fileListView)
       return;
     flashLibraryStatus(QStringLiteral("Lade Dateien…"));
+    setLibraryLoading(true, /*immediate=*/true);
     refreshCloudNotesModel();
+    setLibraryLoading(false);
     m_fileListView->setModel(m_cloudNotesModel);
     m_fileListView->setRootIndex(QModelIndex());
     wireLibrarySelectionModel();
@@ -15060,31 +15092,91 @@ void MainWindow::refreshCloudSyncStatus(const QString &flash) {
 void MainWindow::setLibraryBusy(bool busy, const QString &text) {
   if (!m_overviewContainer)
     return;
+  auto *skel = qobject_cast<BlopSkeleton *>(m_libraryBusyOverlay);
   if (!busy) {
-    if (m_libraryBusyOverlay)
-      m_libraryBusyOverlay->hide();
+    // Weich ausblenden — die geladene Notiz (oder die Bibliothek bei einem
+    // Fehler) erscheint darunter.
+    if (skel && skel->isVisible())
+      skel->fadeOut(BlopMotion::duration(BlopMotion::kStandard));
     return;
   }
-  if (!m_libraryBusyOverlay) {
-    m_libraryBusyOverlay = new QWidget(m_overviewContainer);
-    m_libraryBusyOverlay->setObjectName(QStringLiteral("LibraryBusyOverlay"));
-    m_libraryBusyOverlay->setStyleSheet(
-        QStringLiteral("background-color: rgba(10, 8, 20, 0.62);"));
-    auto *lay = new QVBoxLayout(m_libraryBusyOverlay);
-    lay->setAlignment(Qt::AlignCenter);
-    auto *lbl = new QLabel(m_libraryBusyOverlay);
+  if (!skel) {
+    // Dokument-Skeleton statt abgedunkelter Flaeche mit Text: zeigt schon
+    // die Form der Notiz (Werkzeugleiste + Blatt), die gleich erscheint.
+    skel = new BlopSkeleton(m_overviewContainer);
+    skel->setKind(BlopSkeleton::Kind::Page);
+    skel->setObjectName(QStringLiteral("LibraryBusyOverlay"));
+    // Klicks waehrend des Ladens nicht in die Bibliothek durchreichen.
+    skel->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+    m_libraryBusyOverlay = skel;
+    auto *lay = new QVBoxLayout(skel);
+    lay->setContentsMargins(0, 0, 0, UiScale::dp(18));
+    lay->addStretch(1);
+    auto *lbl = new QLabel(skel);
     lbl->setObjectName(QStringLiteral("LibraryBusyLabel"));
     lbl->setAlignment(Qt::AlignCenter);
-    lbl->setStyleSheet(QStringLiteral(
-        "color: #E0E0E0; font-size: 14px; font-weight: 600; background: transparent;"));
     lay->addWidget(lbl);
   }
-  if (auto *lbl = m_libraryBusyOverlay->findChild<QLabel *>(
-          QStringLiteral("LibraryBusyLabel")))
-    lbl->setText(text.isEmpty() ? QStringLiteral("Notiz wird geladen…") : text);
-  m_libraryBusyOverlay->setGeometry(m_overviewContainer->rect());
-  m_libraryBusyOverlay->show();
-  m_libraryBusyOverlay->raise();
+  skel->setBackdrop(BlopOverlay::cardColor());
+  if (auto *lbl = skel->findChild<QLabel *>(
+          QStringLiteral("LibraryBusyLabel"))) {
+    lbl->setStyleSheet(
+        QStringLiteral("color: %1; font-size: 12px; font-weight: 500;"
+                       " background: transparent;")
+            .arg(BlopOverlay::css(BlopOverlay::textMuted())));
+    lbl->setText(text.isEmpty() ? QStringLiteral("Notiz wird geladen\u2026")
+                                : text);
+  }
+  skel->setFadeOpacity(1.0);
+  skel->setGeometry(m_overviewContainer->rect());
+  skel->show();
+  skel->raise();
+}
+
+void MainWindow::setLibraryLoading(bool on, bool immediate) {
+  if (!m_fileListView)
+    return;
+  auto *skel = qobject_cast<BlopSkeleton *>(m_libraryLoadSkeleton);
+  if (!on) {
+    m_libraryLoadWanted = false;
+    ++m_libraryLoadEpoch;
+    if (skel && skel->isVisible())
+      skel->fadeOut(BlopMotion::duration(BlopMotion::kStandard));
+    return;
+  }
+  m_libraryLoadWanted = true;
+  const int epoch = ++m_libraryLoadEpoch;
+  auto reveal = [this, epoch]() {
+    if (!m_libraryLoadWanted || epoch != m_libraryLoadEpoch || !m_fileListView)
+      return;
+    auto *s = qobject_cast<BlopSkeleton *>(m_libraryLoadSkeleton);
+    if (!s) {
+      s = new BlopSkeleton(m_fileListView);
+      s->setKind(BlopSkeleton::Kind::Tiles);
+      m_libraryLoadSkeleton = s;
+    }
+    s->setBackdrop(BlopStyle::libraryMain());
+    s->setFadeOpacity(1.0);
+    const int pad = UiScale::dp(16);
+    s->setGeometry(m_fileListView->rect().adjusted(pad, pad, -pad, -pad));
+    s->show();
+    s->raise();
+  };
+  if (immediate) {
+    // Vor einem blockierenden Abruf (Cloud-Listing): sofort zeichnen.
+    reveal();
+    if (m_libraryLoadSkeleton)
+      m_libraryLoadSkeleton->repaint();
+  } else {
+    // Kurze Ladevorgaenge (Ordner im Cache) sollen nicht aufblitzen.
+    QTimer::singleShot(120, this, reveal);
+  }
+  // Der Dateisystem-Scan meldet bereits geladene Ordner nicht erneut —
+  // das Skeleton darf deshalb nie haengen bleiben.
+  QTimer::singleShot(2500, this, [this, epoch]() {
+    if (epoch == m_libraryLoadEpoch)
+      setLibraryLoading(false);
+  });
 }
 
 void MainWindow::switchToStrukturChrome() {
@@ -16143,8 +16235,13 @@ void MainWindow::setupRightSidebar() {
   mainLayout->addWidget(body, 1);
 
   connect(navGroup, &QButtonGroup::idClicked, this, [this](int id) {
-    if (m_pageSettingsTabs)
-      m_pageSettingsTabs->setCurrentIndex(id);
+    if (!m_pageSettingsTabs)
+      return;
+#ifdef Q_OS_ANDROID
+    m_pageSettingsTabs->setCurrentIndex(id);
+#else
+    crossfadeStackTo(m_pageSettingsTabs, id);
+#endif
   });
 
   // -------------------------------------------------------------------------
@@ -16989,9 +17086,12 @@ void MainWindow::setupRightSidebar() {
     toolPages.append({int(mode), page});
   }
   connect(pickGroup, &QButtonGroup::idClicked, toolsContent,
-          [toolPages](int id) {
-            for (const auto &pg : toolPages)
-              pg.second->setVisible(pg.first == id);
+          [toolPages, toolsContent](int id) {
+            BlopMotionFx::crossfade(
+                toolsContent, toolsContent->rect(), [&toolPages, id]() {
+                  for (const auto &pg : toolPages)
+                    pg.second->setVisible(pg.first == id);
+                });
           });
   if (kPsDesktop)
     psBuildRows(toolsLayout, toolsContent);

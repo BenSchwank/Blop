@@ -1,4 +1,5 @@
 #include "shapescatalogpopover.h"
+#include "blopmotionfx.h"
 
 #include "ToolSettings.h"
 #include "notechrome.h"
@@ -389,4 +390,5 @@ void ShapesCatalogPopover::present(const QPoint &globalAnchor, bool mintTools) {
   reclampToHost();
   show();
   raise();
+  BlopMotionFx::popupIn(this);
 }

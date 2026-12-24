@@ -421,6 +421,8 @@ private:
   void refreshCloudSyncStatus(const QString &flash = QString());
   void runStudyJavaScript(const QString &js);
   void setLibraryBusy(bool busy, const QString &text = QString());
+  /// Kachel-Skeleton ueber der Bibliotheksliste, solange ein Ordner laedt.
+  void setLibraryLoading(bool on, bool immediate = false);
   void switchToEditorChrome();
   /// Same minimal title bar as A4, but without drawing toolbars.
   void switchToStrukturChrome();
@@ -864,6 +866,9 @@ private:
   QLabel *m_lblLibrarySubtitle{nullptr};
   QLabel *m_lblCloudSyncStatus{nullptr};
   QWidget *m_libraryBusyOverlay{nullptr};
+  QWidget *m_libraryLoadSkeleton{nullptr};
+  int m_libraryLoadEpoch{0};
+  bool m_libraryLoadWanted{false};
   QString m_openingNotePath;
   QVector<QShortcut *> m_toolHotkeys;
   QWidget *m_emptyStateHost{nullptr};

@@ -1,4 +1,5 @@
 #include "toolpickeroverlay.h"
+#include "blopmotionfx.h"
 
 #include "blop_theme.h"
 #include "blopstyle.h"
@@ -70,6 +71,16 @@ QIcon glyphIcon(const QString &name, const QColor &fg, int px) {
 }
 } // namespace
 
+namespace {
+/// Schliessen mit Ueberblendung des bisherigen Standes (paint-only).
+void blopFadeClose(QWidget *w) {
+  if (QWidget *h = w->parentWidget())
+    BlopMotionFx::crossfade(h, h->rect(), [w]() { w->close(); });
+  else
+    w->close();
+}
+} // namespace
+
 void ToolPickerOverlay::present(QWidget *host, const QColor &accent,
                                 SelectFn onSelect) {
   present(host, accent, {}, std::move(onSelect));
@@ -86,8 +97,11 @@ void ToolPickerOverlay::present(QWidget *host, const QColor &accent,
       new ToolPickerOverlay(win, accent, alreadyInToolbar, std::move(onSelect));
   overlay->setGeometry(win->rect());
   overlay->layoutCard();
-  overlay->show();
-  overlay->raise();
+  // Weich ueber den bisherigen Fensterinhalt einblenden.
+  BlopMotionFx::crossfade(win, win->rect(), [overlay]() {
+    overlay->show();
+    overlay->raise();
+  });
   overlay->setFocus(Qt::PopupFocusReason);
 }
 
@@ -285,7 +299,7 @@ void ToolPickerOverlay::rebuildGrid(int categoryIndex) {
       if (m_onSelect)
         m_onSelect(mode);
       emit toolPicked(mode);
-      close();
+      blopFadeClose(this);
     });
 
     auto *lbl = new QLabel(label, cell);
@@ -329,7 +343,7 @@ void ToolPickerOverlay::layoutCard() {
 
 void ToolPickerOverlay::keyPressEvent(QKeyEvent *e) {
   if (e->key() == Qt::Key_Escape || e->key() == Qt::Key_Back) {
-    close();
+    blopFadeClose(this);
     e->accept();
     return;
   }
@@ -353,7 +367,7 @@ bool ToolPickerOverlay::event(QEvent *e) {
           return QWidget::event(e);
       }
     }
-    close();
+    blopFadeClose(this);
     return true;
   }
   if (e->type() == QEvent::Resize && parentWidget()) {

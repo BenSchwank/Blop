@@ -156,7 +156,13 @@ private:
 class BlopSkeleton : public QWidget {
   Q_OBJECT
 public:
+  /// Form der Platzhalter: Textzeilen, Kachelraster (Bibliothek) oder
+  /// Dokument (Werkzeugleiste + Blatt, beim Oeffnen einer Notiz).
+  enum class Kind { Rows, Tiles, Page };
   explicit BlopSkeleton(QWidget *parent = nullptr);
+  void setKind(Kind k) { m_kind = k; update(); }
+  /// Deckender Hintergrund (fuer Overlays ueber bestehendem Inhalt).
+  void setBackdrop(const QColor &c) { m_backdrop = c; update(); }
   QSize sizeHint() const override;
   /// Dev-Hook: Shimmer-Phase (0..1).
   void setPhaseForTest(qreal p) { m_phase = p; update(); }
@@ -172,6 +178,8 @@ protected:
 private:
   qreal m_phase{0.0};
   qreal m_fadeOpacity{1.0};
+  Kind m_kind{Kind::Rows};
+  QColor m_backdrop;
   class QTimer *m_timer{nullptr};
 };
 
@@ -211,6 +219,16 @@ namespace BlopMotionFx {
 
 /// Globaler Filter: Press-Squash (#1b) + Magnetic (#3). Desktop only.
 void installGlobal(QApplication *app);
+
+/// Paint-only Ueberblendung: Schnappschuss von `rect` in `host`, dann
+/// `change()` ausfuehren, der alte Stand blendet darueber aus. Fuer
+/// Oeffnen/Schliessen/Umschalten grosser Flaechen ohne QGraphicsEffect.
+void crossfade(QWidget *host, const QRect &rect,
+               const std::function<void()> &change);
+
+/// Top-Level-Popup (Qt::Popup) weich einblenden: Fensterdeckkraft 0->1
+/// und kurzer Slide aus Ankerrichtung. Nach show() aufrufen.
+void popupIn(QWidget *popup);
 
 /// Skeleton -> Content Crossfade (220ms), dann skeleton versteckt.
 void handoff(QWidget *skeleton, QWidget *content);

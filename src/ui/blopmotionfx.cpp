@@ -21,6 +21,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
+#include <QVector>
 #include <QPropertyAnimation>
 #include <QPushButton>
 #include <QStyle>
@@ -616,35 +617,180 @@ void BlopSkeleton::paintEvent(QPaintEvent *) {
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing, true);
   p.setOpacity(m_fadeOpacity);
-  const qreal rowH = UiScale::dp(12);
-  const qreal gap = UiScale::dp(10);
-  const qreal rad = UiScale::dp(6);
-  static const qreal widths[] = {0.92, 0.76, 0.84, 0.66, 0.80, 0.58};
-  QColor base = BlopOverlay::inputBg();
-  QColor hi = BlopOverlay::hoverFill();
+  if (m_backdrop.isValid())
+    p.fillRect(rect(), m_backdrop);
 
-  const qreal x0 = 0, y0 = 0;
-  const int rows = qMin<int>(6, int((height() + gap) / (rowH + gap)));
-  for (int i = 0; i < rows; ++i) {
-    const qreal w = width() * widths[i % 6];
-    const QRectF r(x0, y0 + i * (rowH + gap), w, rowH);
-    p.setPen(Qt::NoPen);
-    p.setBrush(base);
-    p.drawRoundedRect(r, rad, rad);
-    if (!BlopMotion::reduceMotion()) {
-      // Diagonaler Shimmer-Sweep.
-      const qreal sweep = (width() * 1.6) * m_phase - width() * 0.3;
-      QLinearGradient g(QPointF(sweep - width() * 0.3, 0),
-                        QPointF(sweep, rowH * 1.5));
-      g.setColorAt(0.0, Qt::transparent);
-      g.setColorAt(0.5, hi);
-      g.setColorAt(1.0, Qt::transparent);
-      p.setBrush(g);
-      p.drawRoundedRect(r, rad, rad);
+  // Platzhalter-Formen (Rect + Radius) je nach Kind sammeln.
+  struct Shape {
+    QRectF r;
+    qreal rad;
+  };
+  QVector<Shape> shapes;
+  const qreal W = width(), H = height();
+  if (m_kind == Kind::Tiles) {
+    // Kachelraster wie die Bibliothek: Vorschau + Titelbalken.
+    const qreal tw = UiScale::dp(150), th = UiScale::dp(104);
+    const qreal bar = UiScale::dp(10), gap = UiScale::dp(18);
+    const qreal cellH = th + UiScale::dp(8) + bar + gap;
+    const int cols = qMax(1, int((W + gap) / (tw + gap)));
+    const int rows = qMax(1, int((H + gap) / cellH));
+    for (int ry = 0; ry < rows; ++ry) {
+      for (int cx = 0; cx < cols; ++cx) {
+        const qreal x = cx * (tw + gap), y = ry * cellH;
+        shapes.append({QRectF(x, y, tw, th), qreal(UiScale::dp(10))});
+        shapes.append({QRectF(x, y + th + UiScale::dp(8),
+                              tw * (0.55 + 0.1 * ((cx + ry) % 3)), bar),
+                       bar / 2.0});
+      }
     }
+  } else if (m_kind == Kind::Page) {
+    // Notiz: Werkzeugleisten-Pille oben, darunter das Blatt mit Zeilen.
+    const qreal tbW = qMin<qreal>(UiScale::dp(520), W * 0.6);
+    const qreal tbH = UiScale::dp(40);
+    shapes.append({QRectF((W - tbW) / 2.0, UiScale::dp(18), tbW, tbH),
+                   qreal(UiScale::dp(13))});
+    const qreal top = UiScale::dp(18) + tbH + UiScale::dp(26);
+    const qreal sheetH = qMax<qreal>(UiScale::dp(120), H - top);
+    const qreal sheetW = qMin(W * 0.62, sheetH * 0.78);
+    const QRectF sheet((W - sheetW) / 2.0, top, sheetW, sheetH);
+    // Blattkontur als vier duenne Balken, damit der Shimmer Zeilen zeigt.
+    const qreal lineH = UiScale::dp(10);
+    const qreal lgap = UiScale::dp(18);
+    const qreal inset = UiScale::dp(28);
+    static const qreal lw[] = {0.5, 0.92, 0.84, 0.9, 0.62, 0.88, 0.76, 0.4};
+    shapes.append({sheet, qreal(UiScale::dp(6))});
+    int i = 0;
+    for (qreal y = sheet.top() + inset; y + lineH < sheet.bottom() - inset;
+         y += lineH + lgap, ++i) {
+      shapes.append({QRectF(sheet.left() + inset, y,
+                            (sheet.width() - 2 * inset) * lw[i % 8], lineH),
+                     lineH / 2.0});
+    }
+  } else {
+    const qreal rowH = UiScale::dp(12);
+    const qreal gap = UiScale::dp(10);
+    static const qreal widths[] = {0.92, 0.76, 0.84, 0.66, 0.80, 0.58};
+    const int rows = qMin<int>(6, int((H + gap) / (rowH + gap)));
+    for (int i = 0; i < rows; ++i)
+      shapes.append({QRectF(0, i * (rowH + gap), W * widths[i % 6], rowH),
+                     qreal(UiScale::dp(6))});
+  }
+
+  const QColor base = BlopOverlay::inputBg();
+  const QColor hi = BlopOverlay::hoverFill();
+  // Im Dokument-Skeleton ist das Blatt der Traeger, die Zeilen liegen
+  // einen Ton heller darauf.
+  const bool page = m_kind == Kind::Page;
+  p.setPen(Qt::NoPen);
+  for (int i = 0; i < shapes.size(); ++i) {
+    const Shape &s = shapes[i];
+    QColor c = base;
+    if (page && i >= 2)
+      c = BlopOverlay::borderColor();
+    p.setBrush(c);
+    p.drawRoundedRect(s.r, s.rad, s.rad);
+  }
+  if (!BlopMotion::reduceMotion()) {
+    // Diagonaler Shimmer-Sweep ueber alle Formen.
+    const qreal band = qMax<qreal>(W * 0.3, UiScale::dp(120));
+    const qreal sweep = (W + 2 * band) * m_phase - band;
+    QLinearGradient g(QPointF(sweep - band, 0), QPointF(sweep, band * 0.4));
+    g.setColorAt(0.0, Qt::transparent);
+    g.setColorAt(0.5, hi);
+    g.setColorAt(1.0, Qt::transparent);
+    p.setBrush(g);
+    for (const Shape &s : shapes)
+      p.drawRoundedRect(s.r, s.rad, s.rad);
   }
 }
 
+namespace {
+/// Alter Stand als Pixmap, blendet paint-only aus (kein QGraphicsEffect).
+class FadeGhost : public QWidget {
+public:
+  FadeGhost(QWidget *host, const QRect &rect, const QPixmap &pm)
+      : QWidget(host), m_pm(pm) {
+    setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    setGeometry(rect);
+    show();
+    raise();
+    auto *a = new QVariantAnimation(this);
+    a->setDuration(BlopMotion::kStandard);
+    a->setStartValue(1.0);
+    a->setEndValue(0.0);
+    a->setEasingCurve(outCubic());
+    connect(a, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant &v) {
+              m_opacity = v.toReal();
+              update();
+            });
+    connect(a, &QVariantAnimation::finished, this, &QWidget::deleteLater);
+    a->start(QAbstractAnimation::DeleteWhenStopped);
+  }
+
+protected:
+  void paintEvent(QPaintEvent *) override {
+    QPainter p(this);
+    p.setOpacity(m_opacity);
+    p.drawPixmap(rect(), m_pm);
+  }
+
+private:
+  QPixmap m_pm;
+  qreal m_opacity{1.0};
+};
+} // namespace
+
+void BlopMotionFx::crossfade(QWidget *host, const QRect &rect,
+                             const std::function<void()> &change) {
+  if (!host || !host->isVisible() || rect.isEmpty() ||
+      BlopMotion::reduceMotion()) {
+    if (change)
+      change();
+    return;
+  }
+  const QPixmap snap = host->grab(rect);
+  if (change)
+    change();
+  if (!snap.isNull())
+    new FadeGhost(host, rect, snap);
+}
+
+void BlopMotionFx::popupIn(QWidget *popup) {
+#ifdef Q_OS_ANDROID
+  Q_UNUSED(popup);
+#else
+  if (!popup || !popup->isWindow() || BlopMotion::reduceMotion())
+    return;
+  // Laufende Einblendung desselben Popups ersetzen (erneutes present()).
+  if (auto *old = popup->findChild<QVariantAnimation *>(
+          QStringLiteral("blopPopupIn"), Qt::FindDirectChildrenOnly)) {
+    old->stop();
+    delete old;
+  }
+  const QPoint end = popup->pos();
+  const int dy = UiScale::dp(6);
+  popup->setWindowOpacity(0.0);
+  popup->move(end - QPoint(0, dy));
+  auto *a = new QVariantAnimation(popup);
+  a->setObjectName(QStringLiteral("blopPopupIn"));
+  a->setDuration(BlopMotion::kFast);
+  a->setStartValue(0.0);
+  a->setEndValue(1.0);
+  a->setEasingCurve(outCubic());
+  QObject::connect(a, &QVariantAnimation::valueChanged, popup,
+                   [popup, end, dy](const QVariant &v) {
+                     const qreal t = v.toReal();
+                     popup->setWindowOpacity(t);
+                     popup->move(end.x(), end.y() - qRound(dy * (1.0 - t)));
+                   });
+  QObject::connect(a, &QVariantAnimation::finished, popup, [popup, end]() {
+    popup->setWindowOpacity(1.0);
+    popup->move(end);
+  });
+  a->start(QAbstractAnimation::DeleteWhenStopped);
+#endif
+}
 void BlopMotionFx::handoff(QWidget *skeleton, QWidget *content) {
   // Crossfade paint-only: el contenido aparece al instante y el skeleton
   // desvanece encima con su propia opacidad pintada. Sin QGraphicsEffect —
