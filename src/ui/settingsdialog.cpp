@@ -429,6 +429,8 @@ static void styleBoolToggle(QPushButton *b) {
     if (!b)
         return;
     if (qobject_cast<BlopToggleSwitch *>(b)) {
+        // Trefferhoehe kommt aus BlopToggleSwitch (40 dp via UiScale);
+        // die 32-dp-Pillenmasse gelten hier nicht.
         b->update();
         return;
     }

@@ -16424,12 +16424,12 @@ void MainWindow::setupRightSidebar() {
     lbl->setStyleSheet(
         QStringLiteral("color: %1; font-size: 12px; background: transparent;")
             .arg(BlopStyle::paperInk().name(QColor::HexRgb)));
-    lay->addWidget(lbl, 1);
+    lay->addWidget(lbl, 1, Qt::AlignVCenter);
     auto *sw = new BlopToggleSwitch(row);
     sw->setProperty("blopEditorAccent", true);
     sw->setObjectName(objName);
     sw->setChecked(on);
-    lay->addWidget(sw, 0);
+    lay->addWidget(sw, 0, Qt::AlignVCenter);
     optLayout->addWidget(row);
     return sw;
   };
@@ -16903,11 +16903,11 @@ void MainWindow::setupRightSidebar() {
     lbl->setStyleSheet(
         QStringLiteral("color: %1; font-size: 12px; background: transparent;")
             .arg(BlopStyle::paperInk().name(QColor::HexRgb)));
-    lay->addWidget(lbl, 1);
+    lay->addWidget(lbl, 1, Qt::AlignVCenter);
     auto *sw = new BlopToggleSwitch(row);
     sw->setProperty("blopEditorAccent", true);
     sw->setChecked(on);
-    lay->addWidget(sw, 0);
+    lay->addWidget(sw, 0, Qt::AlignVCenter);
     toolsLayout->addWidget(row);
     return sw;
   };

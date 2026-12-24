@@ -2,6 +2,7 @@
 
 #include "blop_theme.h"
 #include "blopoverlaystyle.h"
+#include "blopstyle.h"
 #include "uiscale.h"
 
 #include <QtMath>
@@ -131,6 +132,7 @@ BlopToggleSwitch::BlopToggleSwitch(QWidget *parent) : QPushButton(parent) {
   setCheckable(true);
   setCursor(Qt::PointingHandCursor);
   setFocusPolicy(Qt::StrongFocus);
+  setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
   setAccessibleName(isChecked() ? QStringLiteral("An")
                                 : QStringLiteral("Aus"));
   m_t = isChecked() ? 1.0 : 0.0;
@@ -162,8 +164,11 @@ BlopToggleSwitch::BlopToggleSwitch(QWidget *parent) : QPushButton(parent) {
 }
 
 QSize BlopToggleSwitch::sizeHint() const {
-  return QSize(UiScale::dp(40), UiScale::dp(22));
+  // Trefferhoehe folgt dem gemeinsamen 40-dp-Ziel; die Spur bleibt 40x22.
+  return QSize(UiScale::dp(40), UiScale::dp(BlopStyle::touchTargetMinDp()));
 }
+
+QSize BlopToggleSwitch::minimumSizeHint() const { return sizeHint(); }
 
 void BlopToggleSwitch::setProgressForTest(qreal t) {
   if (m_anim)
