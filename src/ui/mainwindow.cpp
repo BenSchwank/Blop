@@ -5119,6 +5119,15 @@ void MainWindow::setupTitleBar() {
 
 // Window Dragging Implementation
 bool MainWindow::eventFilter(QObject *obj, QEvent *event) {
+  if (obj == m_settingsShellHost && event->type() == QEvent::Resize &&
+      m_settingsShellDlg) {
+    const bool sliding =
+        m_settingsShellPage &&
+        m_settingsShellPage->findChild<QVariantAnimation *>(
+            QStringLiteral("SettingsShellOpenAnim"), Qt::FindDirectChildrenOnly);
+    if (!sliding)
+      m_settingsShellDlg->setGeometry(m_settingsShellHost->rect());
+  }
 #ifndef Q_OS_ANDROID
   if (obj == m_lblZoomHud && event->type() == QEvent::MouseButtonRelease) {
     auto *me = static_cast<QMouseEvent *>(event);
@@ -5726,7 +5735,84 @@ void MainWindow::switchToWorkspaceChrome() {
   updateSidebarState();
 }
 
-void MainWindow::openSettingsShell() {
+void MainWindow::animateSettingsShellOpen(bool fromRight) {
+  if (!m_settingsShellPage || !m_settingsShellHost || !m_settingsShellDlg)
+    return;
+  if (auto *old = m_settingsShellPage->findChild<QVariantAnimation *>(
+          QStringLiteral("SettingsShellOpenAnim"), Qt::FindDirectChildrenOnly)) {
+    old->stop();
+    old->deleteLater();
+  }
+
+  auto settle = [this]() {
+    if (!m_settingsShellDlg || !m_settingsShellHost)
+      return;
+    m_settingsShellDlg->setGeometry(m_settingsShellHost->rect());
+  };
+
+  const int ms = BlopMotion::duration(BlopMotion::kEmphasis);
+  if (ms <= 0) {
+    settle();
+    return;
+  }
+
+  SettingsUi::paintSettingsContentSurface(
+      m_settingsShellHost, QStringLiteral("SettingsShellHost"));
+  const QSize hostSize = m_settingsShellHost->size();
+  if (hostSize.width() < 40 || hostSize.height() < 40) {
+    // The shell page is often still unsized on the open call. Try once more
+    // after the layout pass; if it is still tiny, show the settled page.
+    if (!m_settingsShellPage->property("settingsOpenAnimRetry").toBool()) {
+      m_settingsShellPage->setProperty("settingsOpenAnimRetry", true);
+      QTimer::singleShot(0, this, [this, fromRight]() {
+        if (m_settingsShellPage)
+          m_settingsShellPage->setProperty("settingsOpenAnimRetry", false);
+        if (m_settingsShellActive)
+          animateSettingsShellOpen(fromRight);
+      });
+      return;
+    }
+    settle();
+    return;
+  }
+
+  // The dialog is a free child of the clipping host, so the page layout
+  // cannot snap it back while the slide runs.
+  m_settingsShellDlg->setParent(m_settingsShellHost);
+  m_settingsShellDlg->show();
+  m_settingsShellDlg->raise();
+
+  const int dist = UiScale::dp(96);
+  const int startX = fromRight ? dist : -dist;
+  const QRect rest(QPoint(0, 0), hostSize);
+  m_settingsShellDlg->setGeometry(rest.translated(startX, 0));
+
+  auto *anim = new QVariantAnimation(m_settingsShellPage);
+  anim->setObjectName(QStringLiteral("SettingsShellOpenAnim"));
+  anim->setDuration(ms);
+  anim->setStartValue(0.0);
+  anim->setEndValue(1.0);
+  anim->setEasingCurve(BlopMotion::kEaseStandard);
+  connect(anim, &QVariantAnimation::valueChanged, this,
+          [this, startX, rest](const QVariant &v) {
+            if (!m_settingsShellDlg)
+              return;
+            const qreal t = v.toReal();
+            m_settingsShellDlg->setGeometry(
+                rest.translated(qRound(startX * (1.0 - t)), 0));
+          });
+  connect(anim, &QVariantAnimation::finished, this, [settle]() { settle(); });
+  anim->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+void MainWindow::openSettingsShell(bool fromRight) {
+  m_settingsOpenFromRight = fromRight;
+#ifndef Q_OS_ANDROID
+  // switchToApp crossfades the dashboard snapshot over the notes stack.
+  // That fade hides the settings slide, so land on the notes page first.
+  if (m_shellStack && m_shellStack->currentIndex() != 1)
+    m_shellStack->setCurrentIndex(1);
+#endif
   switchToApp(true);
 
   if (m_settingsShellDlg)
@@ -5759,18 +5845,25 @@ void MainWindow::openSettingsShell() {
     m_settingsShellPage->setObjectName(QStringLiteral("SettingsShellPage"));
     m_settingsShellPage->setSizePolicy(QSizePolicy::Expanding,
                                        QSizePolicy::Expanding);
-    m_settingsShellPage->setStyleSheet(QStringLiteral(
-        "QWidget#SettingsShellPage { background: %1; }")
-                                           .arg(SettingsUi::settingsContentBg().name(
-                                               QColor::HexRgb)));
+    SettingsUi::paintSettingsContentSurface(
+        m_settingsShellPage, QStringLiteral("SettingsShellPage"));
     auto *lay = new QVBoxLayout(m_settingsShellPage);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(0);
 
-    m_settingsShellDlg = new SettingsDialog(m_profileManager, m_settingsShellPage);
+    m_settingsShellHost = new QWidget(m_settingsShellPage);
+    m_settingsShellHost->setObjectName(QStringLiteral("SettingsShellHost"));
+    m_settingsShellHost->setSizePolicy(QSizePolicy::Expanding,
+                                       QSizePolicy::Expanding);
+    m_settingsShellHost->installEventFilter(this);
+    SettingsUi::paintSettingsContentSurface(
+        m_settingsShellHost, QStringLiteral("SettingsShellHost"));
+    lay->addWidget(m_settingsShellHost, 1);
+
+    m_settingsShellDlg = new SettingsDialog(m_profileManager, m_settingsShellHost);
     m_settingsShellDlg->embedInWorkspace(/*asWorkspaceTab=*/true);
     m_settingsShellDlg->setAppShellMode(true);
-    lay->addWidget(m_settingsShellDlg, 1);
+    m_settingsShellDlg->show();
 
     ModernToolbar *toolbar = qobject_cast<ModernToolbar *>(m_floatingTools);
     if (toolbar) {
@@ -6024,6 +6117,13 @@ void MainWindow::openSettingsShell() {
   syncSidebarPushLayout();
   refreshNoteTitleChrome(false);
   updateSidebarState();
+  if (m_settingsShellDlg)
+    m_settingsShellDlg->clearSectionPageEffects();
+  // Wait until the shell page has its laid-out size, then slide.
+  QTimer::singleShot(0, this, [this]() {
+    if (m_settingsShellActive)
+      animateSettingsShellOpen(m_settingsOpenFromRight);
+  });
 }
 
 void MainWindow::setLibraryMidChromeVisible(bool visible) {
@@ -6138,6 +6238,16 @@ void MainWindow::closeSettingsShell() {
     return;
   if (m_settingsShellDlg)
     m_settingsShellDlg->clearSectionPageEffects();
+  if (m_settingsShellPage) {
+    if (auto *anim = m_settingsShellPage->findChild<QVariantAnimation *>(
+            QStringLiteral("SettingsShellOpenAnim"),
+            Qt::FindDirectChildrenOnly)) {
+      anim->stop();
+      anim->deleteLater();
+    }
+    if (m_settingsShellDlg && m_settingsShellHost)
+      m_settingsShellDlg->setGeometry(m_settingsShellHost->rect());
+  }
   m_settingsShellActive = false;
 
   if (m_settingsNavList) {

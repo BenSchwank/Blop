@@ -330,11 +330,11 @@ QColor segmentCheckedFill() {
     return QColor(acc.red(), acc.green(), acc.blue(), int(alpha * 255));
 }
 
-/// Compact desktop segment height for settings property rows (not phone touch).
+/// Desktop settings segments stay mouse-sized; phone keeps the touch target.
 int settingsSegmentMinHeight() {
     if (UiScale::isAndroidPhoneUi(nullptr))
         return UiScale::dp(BlopStyle::touchTargetMinDp());
-    return UiScale::dp(BlopStyle::touchTargetMinDp());
+    return UiScale::dp(32);
 }
 
 void styleSegmentTrack(QWidget *track) {
@@ -450,8 +450,8 @@ QString propertyActionQss(bool destructive) {
                "QPushButton {"
                "  background: %1; color: %2;"
                "  border: 1px solid %3; border-radius: 6px;"
-               "  text-align: center; font-size: 14px; font-weight: 600;"
-               "  padding: 0 14px; min-height: 40px; max-height: 40px;"
+               "  text-align: center; font-size: 13px; font-weight: 600;"
+               "  padding: 0 12px; min-height: %5px; max-height: %5px;"
                "}"
                "QPushButton:hover { background: %4; }"
                "QPushButton:pressed { background: %4; }"
@@ -463,7 +463,8 @@ QString propertyActionQss(bool destructive) {
                  ? QStringLiteral("rgba(255,255,255,0.12)")
                  : QStringLiteral("#E5E7EB"),
              BlopTheme::instance().isDark() ? QStringLiteral("#262B34")
-                                            : QStringLiteral("#F9FAFB"));
+                                            : QStringLiteral("#F9FAFB"))
+        .arg(settingsSegmentMinHeight());
 }
 
 QWidget *makePropertyRow(QWidget *parent, const QString &label,

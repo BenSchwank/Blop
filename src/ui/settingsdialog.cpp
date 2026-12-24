@@ -1020,7 +1020,7 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
     {
         const int segH = settingsSegmentMinHeight();
         const QString segStyle = segmentedControlQss();
-        const int schemeH = UiScale::dp(44);
+        const int schemeH = UiScale::dp(32);
         const QString schemeStyle =
             segStyle + QStringLiteral("QPushButton { min-height: %1px; max-height: %1px; }")
                            .arg(schemeH);
@@ -1114,7 +1114,7 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         const BlopTheme::Accent activeAccent = BlopTheme::instance().accent();
         auto *accentGroup = new QButtonGroup(this);
         accentGroup->setExclusive(true);
-        const int swatch = UiScale::dp(44);
+        const int swatch = UiScale::dp(32);
         const QColor rowBg = settingsContentRowBg();
         const auto choices = BlopTheme::accentColors();
         for (int i = 0; i < choices.size(); ++i) {
