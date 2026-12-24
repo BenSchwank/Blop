@@ -1384,7 +1384,10 @@ QSize SidebarNavDelegate::sizeHint(const QStyleOptionViewItem &option,
                                    const QModelIndex &index) const {
   bool isHeader = index.data(Qt::UserRole + 1).toBool();
 #ifndef Q_OS_ANDROID
-  const int row = isHeader ? UiScale::dp(28) : UiScale::dp(34);
+  int row = isHeader ? UiScale::dp(28) : UiScale::dp(34);
+  if (!isHeader && option.widget &&
+      option.widget->objectName() == QLatin1String("SettingsShellNavList"))
+    row = UiScale::dp(BlopStyle::touchTargetMinDp());
   return QSize(option.rect.width(), row);
 #else
   return QSize(option.rect.width(),
@@ -1412,6 +1415,9 @@ void SidebarNavDelegate::paint(QPainter *painter,
 
   // Desktop follows librarySidebar (light or dark). No forced charcoal ink.
   const bool isDark = BlopTheme::instance().isDark();
+  const bool settingsNav =
+      option.widget &&
+      option.widget->objectName() == QLatin1String("SettingsShellNavList");
 #ifndef Q_OS_ANDROID
   const QColor secondaryText =
       isDark ? QColor(0xB4, 0xBA, 0xC8) : BlopStyle::paperInkMuted();
@@ -1421,7 +1427,7 @@ void SidebarNavDelegate::paint(QPainter *painter,
                                 ? m_window->currentAccentColor()
                                 : BlopTheme::accentPrimary();
   QColor accentTint = accentBlue;
-  accentTint.setAlpha(isDark ? 40 : 36);
+  accentTint.setAlpha(settingsNav ? (isDark ? 78 : 64) : (isDark ? 40 : 36));
   const QColor hoverTint =
       isDark ? QColor(255, 255, 255, 12) : BlopStyle::paperHover();
   const QColor dividerColor =
@@ -1507,7 +1513,7 @@ void SidebarNavDelegate::paint(QPainter *painter,
       painter->setPen(Qt::NoPen);
       painter->drawRoundedRect(rect, UiScale::dp(8), UiScale::dp(8));
       // Notion-style left accent rail for clearer selection.
-      const int barW = UiScale::dp(3);
+      const int barW = UiScale::dp(settingsNav ? 4 : 3);
       QRect bar(rect.left(), rect.top() + UiScale::dp(4), barW,
                 rect.height() - UiScale::dp(8));
       painter->setBrush(accentBlue);

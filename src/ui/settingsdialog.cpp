@@ -300,18 +300,18 @@ public:
             if (m_titleLbl) {
                 m_titleLbl->setProperty("blopRawQss", QVariant());
                 m_titleLbl->setStyleSheet(QStringLiteral(
-                    "color: %1; font-size: %2px; font-weight: 700;"
-                    "letter-spacing: -0.3px; background: transparent;")
+                    "color: %1; font-size: %2px; font-weight: 600;"
+                    "background: transparent;")
                                               .arg(settingsInk())
-                                              .arg(UiScale::dp(22)));
+                                              .arg(UiScale::dp(20)));
             }
             if (m_subtitleLbl) {
                 m_subtitleLbl->setProperty("blopRawQss", QVariant());
                 m_subtitleLbl->setStyleSheet(QStringLiteral(
-                    "color: %1; font-size: %2px; font-weight: 500;"
+                    "color: %1; font-size: %2px; font-weight: 400;"
                     "background: transparent; padding-top: 2px;")
                                                  .arg(settingsInkMuted())
-                                                 .arg(UiScale::dp(15)));
+                                                 .arg(UiScale::dp(13)));
             }
         } else {
             setProperty("blopNavPaper", false);
@@ -421,110 +421,6 @@ private:
     bool m_navPanel{false};
 };
 
-// Desktop Settings: keep a readable column in the middle of the pane so
-// search + section cards stay balanced instead of stretching left-heavy.
-class SettingsCenteredColumnHost : public QWidget {
-public:
-    SettingsCenteredColumnHost(QWidget *column, int maxWidthDp, int sidePadDp,
-                               QWidget *parent = nullptr)
-        : QWidget(parent), m_column(column), m_maxWidthDp(maxWidthDp),
-          m_sidePadDp(sidePadDp) {
-        setObjectName(QStringLiteral("SettingsCenteredColumnHost"));
-        setAttribute(Qt::WA_StyledBackground, true);
-        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-        auto *lay = new QHBoxLayout(this);
-        lay->setContentsMargins(0, 0, 0, 0);
-        lay->setSpacing(0);
-        lay->addStretch(1);
-        if (m_column) {
-            m_column->setParent(this);
-            m_column->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
-            lay->addWidget(m_column, 0);
-            m_column->installEventFilter(this);
-        }
-        lay->addStretch(1);
-        applyColumnWidth();
-    }
-
-protected:
-    void resizeEvent(QResizeEvent *event) override {
-        QWidget::resizeEvent(event);
-        applyColumnWidth();
-    }
-    void showEvent(QShowEvent *event) override {
-        QWidget::showEvent(event);
-        applyColumnWidth();
-    }
-    bool eventFilter(QObject *watched, QEvent *event) override {
-        if (watched == m_column &&
-            (event->type() == QEvent::LayoutRequest ||
-             event->type() == QEvent::Show))
-            syncCardHeight();
-        return QWidget::eventFilter(watched, event);
-    }
-
-private:
-    void applyColumnWidth() {
-        if (!m_column)
-            return;
-        const int side = UiScale::dp(m_sidePadDp);
-        const int avail = qMax(0, width() - 2 * side);
-        const int w = qMin(UiScale::dp(m_maxWidthDp), avail);
-        if (w > 0 && m_column->width() != w)
-            m_column->setFixedWidth(w);
-        if (auto *lay = qobject_cast<QHBoxLayout *>(layout()))
-            lay->setContentsMargins(side, 0, side, 0);
-        syncCardHeight();
-    }
-
-    void syncCardHeight() {
-        if (!m_column || m_syncingCard)
-            return;
-        auto *card = m_column->findChild<QFrame *>(
-            QStringLiteral("SettingsSectionCard"));
-        auto *stack = m_column->findChild<QStackedWidget *>(
-            QStringLiteral("SettingsSectionStack"));
-        if (!card || !stack)
-            return;
-        int contentH = 0;
-        if (QWidget *page = stack->currentWidget()) {
-            if (auto *sa = qobject_cast<QScrollArea *>(page)) {
-                if (QWidget *inner = sa->widget())
-                    contentH = inner->sizeHint().height();
-            } else {
-                contentH = page->sizeHint().height();
-            }
-        }
-        if (auto *cardLay = card->layout()) {
-            const QMargins m = cardLay->contentsMargins();
-            contentH += m.top() + m.bottom();
-        }
-        // Keep a couple of pixels so the last row is not clipped into a
-        // needless inner scrollbar on short sections.
-        contentH += UiScale::dp(8);
-        int used = 0;
-        if (auto *searchRow = m_column->findChild<QWidget *>(
-                QStringLiteral("SettingsSearchRow")))
-            used += searchRow->sizeHint().height();
-        if (auto *colLay = qobject_cast<QVBoxLayout *>(m_column->layout()))
-            used += colLay->spacing() + colLay->contentsMargins().top()
-                    + colLay->contentsMargins().bottom();
-        const int maxH = qMax(UiScale::dp(180), height() - used);
-        const int h = qBound(UiScale::dp(120), contentH, maxH);
-        if (card->height() == h && card->minimumHeight() == h &&
-            card->maximumHeight() == h)
-            return;
-        m_syncingCard = true;
-        card->setFixedHeight(h);
-        m_syncingCard = false;
-    }
-
-    QWidget *m_column{nullptr};
-    int m_maxWidthDp{1040};
-    int m_sidePadDp{48};
-    bool m_syncingCard{false};
-};
-
 // QScrollArea's default size hint is a small viewport, which clipped taller
 // sections once the card started hugging its content. Report the page size.
 class SettingsPageScroll : public QScrollArea {
@@ -543,54 +439,50 @@ public:
 };
 
 QString settingsSectionCardFill() {
-    if (useSettingsPaper())
-        return QStringLiteral("#FFFFFF");
-    return QStringLiteral("#2A2A2A");
+    return settingsContentBg().name(QColor::HexRgb);
 }
 
 QString settingsSectionCardQss() {
-    const QString border = useSettingsPaper()
-                               ? BlopStyle::paperBorder().name(QColor::HexRgb)
-                               : QStringLiteral("rgba(255,255,255,0.08)");
     return QStringLiteral(
                "QFrame#SettingsSectionCard {"
                "  background: %1;"
-               "  border: 1px solid %2;"
-               "  border-radius: %3px;"
+               "  border: none;"
+               "  border-radius: 0px;"
                "}")
-        .arg(settingsSectionCardFill(), border,
-             QString::number(UiScale::dp(14)));
+        .arg(settingsSectionCardFill());
 }
 
 QString settingsSearchQss() {
     const QColor accFocus = BlopTheme::accentPrimary();
     const QString searchBg = useSettingsPaper()
-                                 ? QStringLiteral("#FFFFFF")
-                                 : QStringLiteral("rgba(255,255,255,0.07)");
+                                 ? QStringLiteral("#F1F3F4")
+                                 : QStringLiteral("rgba(255,255,255,0.08)");
     const QString searchFocus = useSettingsPaper()
                                     ? QStringLiteral("#FFFFFF")
-                                    : QStringLiteral("rgba(255,255,255,0.10)");
+                                    : QStringLiteral("rgba(255,255,255,0.12)");
     const QString searchBorder = useSettingsPaper()
-                                     ? BlopStyle::paperBorder().name(QColor::HexRgb)
-                                     : QStringLiteral("transparent");
+                                     ? QStringLiteral("#DADCE0")
+                                     : QStringLiteral("rgba(255,255,255,0.14)");
     return QStringLiteral(
                "QLineEdit {"
                "  background: %1; color: %2;"
                "  border: 1px solid %3; border-radius: %8px;"
                "  padding: %9px %10px; font-size: %11px;"
+               "  min-height: %12px;"
                "}"
                "QLineEdit:focus {"
                "  background: %4;"
-               "  border: 1px solid rgba(%5,%6,%7,0.55);"
+               "  border: 1px solid rgba(%5,%6,%7,0.70);"
                "}")
         .arg(searchBg, settingsInk(), searchBorder, searchFocus)
         .arg(accFocus.red())
         .arg(accFocus.green())
         .arg(accFocus.blue())
-        .arg(UiScale::dp(12))
+        .arg(UiScale::dp(8))
         .arg(UiScale::dp(10))
         .arg(UiScale::dp(16))
-        .arg(UiScale::dp(15));
+        .arg(UiScale::dp(15))
+        .arg(UiScale::dp(44));
 }
 
 } // namespace
@@ -1066,7 +958,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         statusLay->addWidget(statusLbl, 1);
         cardKonto->addBodyWidget(makePropertyRow(
             cardKonto, QStringLiteral("Status"), statusWrap, false,
-            QStringLiteral("status sitzung account")));
+            QStringLiteral("status sitzung account"),
+            QStringLiteral("Zeigt, ob du bei Study angemeldet bist.")));
 
         auto *btnAuthScreen = makeQuietAction(
             cardKonto,
@@ -1083,7 +976,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                 });
         cardKonto->addBodyWidget(makePropertyRow(
             cardKonto, QStringLiteral("Anmeldebildschirm"), btnAuthScreen,
-            false, QStringLiteral("login auth anmelden study")));
+            false, QStringLiteral("login auth anmelden study"),
+            QStringLiteral("Öffnet die Anmeldung bei Study.")));
 
         if (!studyLoggedIn) {
             auto *btnGoogle = makeQuietAction(cardKonto,
@@ -1095,7 +989,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                     });
             cardKonto->addBodyWidget(makePropertyRow(
                 cardKonto, QStringLiteral("Mit Google anmelden"), btnGoogle,
-                false, QStringLiteral("google oauth gmail")));
+                false, QStringLiteral("google oauth gmail"),
+                QStringLiteral("Meldet dich mit deinem Google-Konto an.")));
         }
 
         if (studyLoggedIn) {
@@ -1107,7 +1002,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
             });
             cardKonto->addBodyWidget(makePropertyRow(
                 cardKonto, QStringLiteral("Sitzung"), btnLogout, false,
-                QStringLiteral("logout abmelden session")));
+                QStringLiteral("logout abmelden session"),
+                QStringLiteral("Beendet die aktuelle Study-Sitzung.")));
         }
     }
 
@@ -1170,7 +1066,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         });
         cardTheme->addBodyWidget(makePropertyRow(
             cardTheme, QStringLiteral("Farbschema"), modeSeg, false,
-            QStringLiteral("dark light hell dunkel thema farbschema system")));
+            QStringLiteral("dark light hell dunkel thema farbschema system"),
+            QStringLiteral("Wähle Hell, Dunkel oder die Systemeinstellung.")));
 
         auto *langSeg = new QWidget(cardTheme);
         styleSegmentTrack(langSeg);
@@ -1207,7 +1104,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
             // The UI texts are German only (no translation catalogs yet); this
             // setting only drives dates and the greeting, so it says so.
             cardTheme, QStringLiteral("Datum & Begrüßung"), langSeg, false,
-            QStringLiteral("datum begrüßung locale region deutsch english")));
+            QStringLiteral("datum begrüßung locale region deutsch english"),
+            QStringLiteral("Steuert Datumsformat und die Begrüßung.")));
 
         auto *accentRow = new QWidget(cardTheme);
         auto *accentLay = new QHBoxLayout(accentRow);
@@ -1264,7 +1162,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         });
         cardTheme->addBodyWidget(makePropertyRow(
             cardTheme, QStringLiteral("Akzentfarbe"), accentRow, false,
-            QStringLiteral("akzent farbe accent blue green pink orange slate")));
+            QStringLiteral("akzent farbe accent blue green pink orange slate"),
+            QStringLiteral("Farbe für Auswahl, Schalter und Hervorhebungen.")));
 
         auto *densSeg = new QWidget(cardTheme);
         styleSegmentTrack(densSeg);
@@ -1309,7 +1208,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         cardTheme->addBodyWidget(makePropertyRow(
             cardTheme, QStringLiteral("Ansichtsdichte (Bibliothek)"), densSeg,
             false,
-            QStringLiteral("dichte density klein mittel groß bibliothek")));
+            QStringLiteral("dichte density klein mittel groß bibliothek"),
+            QStringLiteral("Wie kompakt Einträge in der Bibliothek erscheinen.")));
 
         auto *brandBox = new QWidget(cardTheme);
         auto *brandLay = new QHBoxLayout(brandBox);
@@ -1380,7 +1280,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         brandLay->addWidget(btnBrandReset, 0, Qt::AlignVCenter);
         cardTheme->addBodyWidget(makePropertyRow(
             cardTheme, QStringLiteral("Logo"), brandBox, false,
-            QStringLiteral("logo banner bild marke eigenes")));
+            QStringLiteral("logo banner bild marke eigenes"),
+            QStringLiteral("Eigenes Logo in der Seitenleiste.")));
 
         auto *btnBurger = makeQuietAction(
             cardTheme, QStringLiteral("Tablet/Laptop"));
@@ -1394,7 +1295,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         });
         cardTheme->addBodyWidget(makePropertyRow(
             cardTheme, QStringLiteral("Burger-Menü"), btnBurger, false,
-            QStringLiteral("burger tablet laptop layout")));
+            QStringLiteral("burger tablet laptop layout"),
+            QStringLiteral("Wechselt zwischen Tablet- und Laptop-Layout.")));
 
         auto *sidebarSeg = new QWidget(cardTheme);
         styleSegmentTrack(sidebarSeg);
@@ -1431,7 +1333,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         });
         cardTheme->addBodyWidget(makePropertyRow(
             cardTheme, QStringLiteral("Sidebar beim Start"), sidebarSeg, false,
-            QStringLiteral("sidebar seitenleiste start offen zu")));
+            QStringLiteral("sidebar seitenleiste start offen zu"),
+            QStringLiteral("Ob die Seitenleiste beim Start geöffnet ist.")));
 
         {
             auto *startSeg = new QWidget(cardTheme);
@@ -1470,7 +1373,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
             });
             cardTheme->addBodyWidget(makePropertyRow(
                 cardTheme, QStringLiteral("Startansicht"), startSeg, false,
-                QStringLiteral("start startup bibliothek letzte notiz")));
+                QStringLiteral("start startup bibliothek letzte notiz"),
+                QStringLiteral("Welche Ansicht nach dem Start erscheint.")));
         }
 
         auto *btnMotion = makeBoolToggle(cardTheme);
@@ -1490,7 +1394,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         });
         cardTheme->addBodyWidget(makePropertyRow(
             cardTheme, QStringLiteral("Bewegung reduzieren"), btnMotion, true,
-            QStringLiteral("motion animation bewegung reduce")));
+            QStringLiteral("motion animation bewegung reduce"),
+            QStringLiteral("Weniger Animationen in der Oberfläche.")));
     }
 
     // ----- Card: Werkzeuge ----------------------------------------------
@@ -1597,7 +1502,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         cardLook->addBodyWidget(makePropertyRow(
             cardLook, QStringLiteral("Standard-Werkzeugleiste im Editor"),
             variantSeg, false,
-            QStringLiteral("toolbar werkzeugleiste layout dock radial balken")));
+            QStringLiteral("toolbar werkzeugleiste layout dock radial balken"),
+            QStringLiteral("Welches Werkzeugleisten-Layout der Editor verwendet.")));
 #endif
 
         const int autoSegH = settingsSegmentMinHeight();
@@ -1645,7 +1551,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         });
         cardLook->addBodyWidget(makePropertyRow(
             cardLook, QStringLiteral("Standardformat"), fmtSeg, false,
-            QStringLiteral("format a4 unendlich struktur vorlage")));
+            QStringLiteral("format a4 unendlich struktur vorlage"),
+            QStringLiteral("Seitenformat für neu angelegte Notizen.")));
 
         auto *tplSeg = new QWidget(cardLook);
         styleSegmentTrack(tplSeg);
@@ -1694,7 +1601,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         });
         cardLook->addBodyWidget(makePropertyRow(
             cardLook, QStringLiteral("Standard-Vorlage"), tplSeg, false,
-            QStringLiteral("vorlage kariert punktiert liniert leer paper")));
+            QStringLiteral("vorlage kariert punktiert liniert leer paper"),
+            QStringLiteral("Papierhintergrund für neu angelegte Notizen.")));
 
         auto *autoToggle = makeBoolToggle(cardLook);
         {
@@ -1713,7 +1621,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                 });
         cardLook->addBodyWidget(makePropertyRow(
             cardLook, QStringLiteral("Automatisch speichern"), autoToggle, false,
-            QStringLiteral("autosave speichern debounce")));
+            QStringLiteral("autosave speichern debounce"),
+            QStringLiteral("Speichert Änderungen, während du schreibst.")));
 
         auto *pageSeg = new QWidget(cardLook);
         styleSegmentTrack(pageSeg);
@@ -1755,7 +1664,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         cardLook->addBodyWidget(makePropertyRow(
             cardLook, QStringLiteral("Neue Notizen: Seitenfarbe"), pageSeg,
             false,
-            QStringLiteral("seitenfarbe paper page color hell dunkel")));
+            QStringLiteral("seitenfarbe paper page color hell dunkel"),
+            QStringLiteral("Helle oder dunkle Seite für neue Notizen.")));
 
         auto *btnConfirm = makeBoolToggle(cardLook);
         {
@@ -1775,7 +1685,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                 });
         cardLook->addBodyWidget(makePropertyRow(
             cardLook, QStringLiteral("Löschen bestätigen"), btnConfirm, true,
-            QStringLiteral("löschen delete confirm trash")));
+            QStringLiteral("löschen delete confirm trash"),
+            QStringLiteral("Fragt nach, bevor eine Notiz gelöscht wird.")));
     }
 
 #ifndef Q_OS_ANDROID
@@ -1862,7 +1773,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
           connect(row.width, &QSpinBox::valueChanged, this, [saveRow](int) { saveRow(); });
         cardShortcuts->addBodyWidget(makePropertyRow(
             cardShortcuts, def.label, wrap, false,
-            QStringLiteral("tastatur werkzeug %1").arg(def.label.toLower())));
+            QStringLiteral("tastatur werkzeug %1").arg(def.label.toLower()),
+            QStringLiteral("Tastenkürzel für dieses Werkzeug.")));
       }
       auto *btnHotkeyReset =
           makeQuietAction(cardShortcuts, QStringLiteral("Standard"));
@@ -1892,7 +1804,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
               });
       cardShortcuts->addBodyWidget(makePropertyRow(
           cardShortcuts, QStringLiteral("Werkzeug-Kürzel"), btnHotkeyReset, false,
-          QStringLiteral("standard zurücksetzen hotkey")));
+          QStringLiteral("standard zurücksetzen hotkey"),
+          QStringLiteral("Setzt alle Werkzeug-Kürzel auf den Standard zurück.")));
 
       auto *modelEdit = new QLineEdit(openRouterModel(), cardShortcuts);
       modelEdit->setPlaceholderText(QStringLiteral("openai/gpt-4o-mini"));
@@ -1907,10 +1820,12 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
       connect(keyEdit, &QLineEdit::editingFinished, this, saveRouter);
       cardShortcuts->addBodyWidget(makePropertyRow(
           cardShortcuts, QStringLiteral("OpenRouter-Modell"), modelEdit, false,
-          QStringLiteral("openrouter modell ki")));
+          QStringLiteral("openrouter modell ki"),
+          QStringLiteral("Modellname für OpenRouter-Anfragen.")));
       cardShortcuts->addBodyWidget(makePropertyRow(
           cardShortcuts, QStringLiteral("OpenRouter-Schlüssel"), keyEdit, false,
-          QStringLiteral("openrouter schlüssel key api")));
+          QStringLiteral("openrouter schlüssel key api"),
+          QStringLiteral("API-Schlüssel für OpenRouter.")));
 
       struct Row {
         const char *keys;
@@ -1937,7 +1852,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         cardShortcuts->addBodyWidget(makePropertyRow(
             cardShortcuts, QString::fromUtf8(rows[i].keys), actLbl, i + 1 == n,
             QStringLiteral("tastatur shortcut %1")
-                .arg(QString::fromUtf8(rows[i].keys).toLower())));
+                .arg(QString::fromUtf8(rows[i].keys).toLower()),
+            QString::fromUtf8(rows[i].action)));
       }
       auto *foot = new QLabel(
           QStringLiteral(
@@ -2021,7 +1937,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                 &SettingsDialog::onCreateProfile);
         cardBehavior->addBodyWidget(makePropertyRow(
             cardBehavior, QStringLiteral("Modus erstellen"), btnNewProfile,
-            false, QStringLiteral("profil neu erstellen mode")));
+            false, QStringLiteral("profil neu erstellen mode"),
+            QStringLiteral("Legt ein neues UI-Profil an.")));
 
         auto *btnEditProfile =
             makeQuietAction(cardBehavior, QStringLiteral("Bearbeiten →"));
@@ -2031,7 +1948,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         });
         cardBehavior->addBodyWidget(makePropertyRow(
             cardBehavior, QStringLiteral("Aktuelles Profil"), btnEditProfile,
-            true, QStringLiteral("profil bearbeiten edit mode")));
+            true, QStringLiteral("profil bearbeiten edit mode"),
+            QStringLiteral("Öffnet den Editor für das aktuelle Profil.")));
     }
 
     // ----- Card: Speicher — Notion property rows for clouds ---------------
@@ -2085,7 +2003,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         btnBoth->setChecked(curMode == StoragePrefs::Mode::LocalAndCloud);
         cardStorage->addBodyWidget(makePropertyRow(
             cardStorage, QStringLiteral("Modus"), modeSeg, false,
-            QStringLiteral("lokal cloud speicher modus sync")));
+            QStringLiteral("lokal cloud speicher modus sync"),
+            QStringLiteral("Wo Notizen gespeichert und synchronisiert werden.")));
 
         const QString localPath = StoragePrefs::ensureLocalLibraryRoot();
         auto *localPathLbl = new QLabel(localPath, cardStorage);
@@ -2103,7 +2022,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         }
         cardStorage->addBodyWidget(makePropertyRow(
             cardStorage, QStringLiteral("Lokal"), localPathLbl, false,
-            QStringLiteral("lokal pfad library")));
+            QStringLiteral("lokal pfad library"),
+            QStringLiteral("Ordner der lokalen Bibliothek.")));
 
         auto connectCloudProvider =
             [this, btnLocal, btnCloud, btnBoth, hint](
@@ -2429,7 +2349,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         cardStorage->addBodyWidget(makePropertyRow(
             cardStorage, QStringLiteral("Eigene Cloud (WebDAV)"), customActions,
             true,
-            QStringLiteral("eigene cloud custom url verbinden webdav")));
+            QStringLiteral("eigene cloud custom url verbinden webdav"),
+            QStringLiteral("Eigene WebDAV-Adresse verbinden oder trennen.")));
     }
 
     // ----- Card: Kalender ------------------------------------------------
@@ -2552,7 +2473,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
       });
       cardSystem->addBodyWidget(makePropertyRow(
           cardSystem, QStringLiteral("Einrichtung"), btnOnboarding, false,
-          QStringLiteral("onboarding einrichtung assistent erneut wizard")));
+          QStringLiteral("onboarding einrichtung assistent erneut wizard"),
+          QStringLiteral("Startet den Einrichtungsassistenten erneut.")));
 
       const QString version = QString(BLOP_VERSION_STR);
       const QString versionLabel =
@@ -2566,7 +2488,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
           .arg(settingsInkMuted()));
       cardSystem->addBodyWidget(makePropertyRow(
           cardSystem, QStringLiteral("Version"), info, false,
-          QStringLiteral("version about über blop")));
+          QStringLiteral("version about über blop"),
+          QStringLiteral("Installierte Version und Build.")));
 
 #ifdef BLOP_HAS_PDF
       {
@@ -2577,7 +2500,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
             .arg(settingsInkMuted()));
         cardSystem->addBodyWidget(makePropertyRow(
             cardSystem, QStringLiteral("PDF Import/Export"), lbl, false,
-            QStringLiteral("pdf export import")));
+            QStringLiteral("pdf export import"),
+            QStringLiteral("Ob PDF-Import und -Export in diesem Build enthalten sind.")));
       }
 #endif
 #ifdef BLOP_HAS_WEBENGINE
@@ -2589,7 +2513,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
             .arg(settingsInkMuted()));
         cardSystem->addBodyWidget(makePropertyRow(
             cardSystem, QStringLiteral("Eingebettetes Study (WebEngine)"), lbl,
-            false, QStringLiteral("webengine study browser")));
+            false, QStringLiteral("webengine study browser"),
+            QStringLiteral("Ob Study als eingebetteter Browser läuft.")));
       }
 #endif
 
@@ -2613,7 +2538,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
         cardSystem->addBodyWidget(makePropertyRow(
             cardSystem, QStringLiteral("Absturzberichte senden"), btnCrash,
             false,
-            QStringLiteral("absturz crash bericht datenschutz sentry")));
+            QStringLiteral("absturz crash bericht datenschutz sentry"),
+            QStringLiteral("Sendet Absturzberichte, damit Fehler behoben werden können.")));
       }
 
       auto *btnTrace = makeBoolToggle(cardSystem);
@@ -2632,7 +2558,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
 #else
           true,
 #endif
-          QStringLiteral("trace diagnose debug entwickler")));
+          QStringLiteral("trace diagnose debug entwickler"),
+          QStringLiteral("Schreibt einen lokalen Sitzungs-Trace für die Diagnose.")));
 
 #ifndef Q_OS_ANDROID
       auto *btnTbDebug = makeBoolToggle(cardSystem);
@@ -2652,7 +2579,8 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
       });
       cardSystem->addBodyWidget(makePropertyRow(
           cardSystem, QStringLiteral("Toolbar-Debug"), btnTbDebug, true,
-          QStringLiteral("toolbar debug entwickler")));
+          QStringLiteral("toolbar debug entwickler"),
+          QStringLiteral("Zeigt zusätzliche Debug-Angaben der Werkzeugleiste.")));
 #endif
     }
     cardSystem->setExpanded(true);
@@ -2807,31 +2735,23 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
             "}")
                                       .arg(settingsContentBg().name(
                                           QColor::HexRgb)));
+        // Full settings surface: search on top, section page fills the pane.
         auto *contentColLay = new QVBoxLayout(contentCol);
-        contentColLay->setContentsMargins(0, UiScale::dp(36), 0, UiScale::dp(28));
-        contentColLay->setSpacing(0);
+        contentColLay->setContentsMargins(UiScale::dp(40), UiScale::dp(24),
+                                          UiScale::dp(40), UiScale::dp(20));
+        contentColLay->setSpacing(UiScale::dp(16));
 
-        auto *column = new QWidget(contentCol);
-        column->setObjectName(QStringLiteral("SettingsCenterColumn"));
-        column->setAttribute(Qt::WA_StyledBackground, true);
-        column->setStyleSheet(QStringLiteral(
-            "QWidget#SettingsCenterColumn { background: transparent; border: none; }"));
-        auto *columnLay = new QVBoxLayout(column);
-        columnLay->setContentsMargins(0, 0, 0, 0);
-        columnLay->setSpacing(UiScale::dp(22));
-
-        // Toolbar: quiet search + Fertig (Notion corner close).
-        searchRow->setParent(column);
+        searchRow->setParent(contentCol);
         searchRow->setMaximumWidth(QWIDGETSIZE_MAX);
         searchRow->setAttribute(Qt::WA_StyledBackground, true);
         searchRow->setStyleSheet(QStringLiteral("background: transparent;"));
         searchLay->setContentsMargins(0, 0, 0, 0);
         searchLay->setSpacing(UiScale::dp(BlopStyle::controlGapDp()));
         if (search) {
-            search->setPlaceholderText(QStringLiteral("Suchen…"));
+            search->setPlaceholderText(QStringLiteral("Einstellungen durchsuchen"));
             search->setMinimumWidth(0);
             search->setMaximumWidth(QWIDGETSIZE_MAX);
-            search->setMinimumHeight(UiScale::dp(48));
+            search->setMinimumHeight(UiScale::dp(44));
             search->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
             setLiteralQss(search, settingsSearchQss());
             QPalette searchPal = search->palette();
@@ -2840,30 +2760,28 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                                                   : BlopTheme::textSecondary());
             search->setPalette(searchPal);
         }
-        // Drop the desktop stretch that capped search width.
         if (searchLay->count() >= 2) {
             if (QLayoutItem *extra = searchLay->takeAt(1))
                 delete extra;
         }
         if (ui->btnClose)
             ui->btnClose->hide();
-        columnLay->addWidget(searchRow);
+        contentColLay->addWidget(searchRow);
 
-        auto *sectionCard = new QFrame(column);
+        auto *sectionCard = new QFrame(contentCol);
         sectionCard->setObjectName(QStringLiteral("SettingsSectionCard"));
         sectionCard->setAttribute(Qt::WA_StyledBackground, true);
         sectionCard->setStyleSheet(settingsSectionCardQss());
-        sectionCard->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        sectionCard->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         auto *sectionCardLay = new QVBoxLayout(sectionCard);
-        sectionCardLay->setContentsMargins(UiScale::dp(28), UiScale::dp(26),
-                                           UiScale::dp(28), UiScale::dp(24));
+        sectionCardLay->setContentsMargins(0, 0, 0, 0);
         sectionCardLay->setSpacing(0);
 
         auto *stack = new QStackedWidget(sectionCard);
         stack->setObjectName(QStringLiteral("SettingsSectionStack"));
         m_sectionStack = stack;
         stack->setAttribute(Qt::WA_StyledBackground, true);
-        stack->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        stack->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         stack->setStyleSheet(QStringLiteral(
             "QStackedWidget#SettingsSectionStack { background: transparent; border: none; }"));
 
@@ -2910,26 +2828,22 @@ SettingsDialog::SettingsDialog(UiProfileManager *profileMgr, QWidget *parent)
                 "QWidget#SettingsStackPage { background: %1; border: none; }")
                                     .arg(cardHex));
             auto *pageLay = new QVBoxLayout(page);
-            pageLay->setContentsMargins(0, 0, UiScale::dp(4), UiScale::dp(8));
+            pageLay->setContentsMargins(0, 0, UiScale::dp(8), UiScale::dp(12));
             pageLay->setSpacing(0);
             c->setParent(page);
             c->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
             pageLay->addWidget(c, 0);
+            pageLay->addStretch(1);
 
             pageScroll->setWidget(page);
             pageScroll->setSizePolicy(QSizePolicy::Expanding,
-                                      QSizePolicy::Preferred);
+                                      QSizePolicy::Expanding);
             stack->addWidget(pageScroll);
             nav->addItem(c->title());
             m_sectionTitles.append(c->title());
         }
         sectionCardLay->addWidget(stack, 1);
-        columnLay->addWidget(sectionCard, 0);
-        columnLay->addStretch(1);
-
-        auto *centerHost = new SettingsCenteredColumnHost(
-            column, /*maxWidthDp=*/1040, /*sidePadDp=*/48, contentCol);
-        contentColLay->addWidget(centerHost, 1);
+        contentColLay->addWidget(sectionCard, 1);
 
         splitLay->addWidget(navCol, 0);
         splitLay->addWidget(contentCol, 1);
@@ -3170,9 +3084,9 @@ void SettingsDialog::refreshTheme() {
                              "color: %1; font-size: %2px; font-weight: %3;"
                              "background: transparent; %4")
                              .arg(isTitle ? settingsInk() : settingsInkMuted())
-                             .arg(isTitle ? UiScale::dp(22) : UiScale::dp(15))
-                             .arg(isTitle ? 700 : 500)
-                             .arg(isTitle ? QStringLiteral("letter-spacing: -0.3px;")
+                             .arg(isTitle ? UiScale::dp(20) : UiScale::dp(13))
+                             .arg(isTitle ? 600 : 400)
+                             .arg(isTitle ? QString()
                                           : QStringLiteral("padding-top: 2px;")));
             }
         }
@@ -3181,10 +3095,7 @@ void SettingsDialog::refreshTheme() {
          findChildren<QScrollArea *>(QStringLiteral("SettingsPaperScroll"))) {
         if (!sa)
             continue;
-        const QString scrollFill =
-            findChild<QFrame *>(QStringLiteral("SettingsSectionCard"))
-                ? settingsSectionCardFill()
-                : contentHex;
+        const QString scrollFill = settingsSectionCardFill();
         const QString scrollQss =
             QStringLiteral(
                 "QScrollArea { background: %1; border: none; }"
@@ -3213,7 +3124,7 @@ void SettingsDialog::refreshTheme() {
                            useSettingsPaper() ? BlopStyle::paperInkMuted()
                                               : BlopTheme::textSecondary());
         search->setPalette(searchPal);
-        search->setMinimumHeight(UiScale::dp(48));
+        search->setMinimumHeight(UiScale::dp(44));
     }
 #endif
     retintSettingsControls(this);
