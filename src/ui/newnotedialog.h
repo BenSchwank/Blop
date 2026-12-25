@@ -10,6 +10,7 @@
 #include <QPushButton>
 #include <QStringList>
 
+class QBoxLayout;
 class QHBoxLayout;
 class QLabel;
 class QMouseEvent;
@@ -17,7 +18,7 @@ class QResizeEvent;
 class QShowEvent;
 class BlopModal;
 
-/// Single-sheet Neue-Notiz composer (format chips + options + footer).
+/// Studio Neue-Notiz composer: name + format gallery, paper desk, inspector.
 class NewNoteDialog : public QDialog
 {
     Q_OBJECT
@@ -67,6 +68,7 @@ private:
     void applyHostModalSize(bool animate);
     void updateFormatChips();
     void setLayoutSectionVisible(bool visible);
+    void updateStageLayout();
     BlopModal *hostModal() const;
 
     QWidget *m_root{nullptr};
@@ -74,6 +76,11 @@ private:
     QWidget *m_formatChipBar{nullptr};
     QHBoxLayout *m_formatChipLay{nullptr};
     QLabel *m_composerTitle{nullptr};
+    QLabel *m_composerHint{nullptr};
+    QWidget *m_stage{nullptr};
+    QBoxLayout *m_stageLay{nullptr};
+    QWidget *m_desk{nullptr};
+    QWidget *m_inspector{nullptr};
     QWidget *m_livePreview{nullptr};
     QLabel *m_previewMeta{nullptr};
 

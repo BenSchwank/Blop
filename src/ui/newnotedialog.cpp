@@ -10,12 +10,15 @@
 #include "uiscale.h"
 
 #include <QAbstractButton>
+#include <QBoxLayout>
 #include <QButtonGroup>
 #include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QResizeEvent>
 #include <QScrollArea>
 #include <QSettings>
@@ -27,104 +30,230 @@
 
 namespace {
 
-constexpr int kSheetWidthDp = 920;
-constexpr qreal kSheetHeightFrac = 0.95;
+constexpr int kSheetWidthDp = 980;
+constexpr qreal kSheetHeightFrac = 0.94;
+constexpr int kStackBelowDp = 740;
 
-/// Checkable Karte fuer die Formatwahl: Lucide-Icon, Titel, Kurzbeschreibung.
+QRect previewSheetRect(const QRect &r, NotePreviewIcon::Kind kind)
+{
+    QRect sheet = r.adjusted(1, 1, -1, -1);
+    if (kind == NotePreviewIcon::Kind::A4) {
+        const int w = int(sheet.height() * 0.72);
+        if (w > 0 && w < sheet.width())
+            sheet = QRect(sheet.center().x() - w / 2, sheet.top(), w,
+                          sheet.height());
+        return sheet;
+    }
+    if (kind == NotePreviewIcon::Kind::Struktur) {
+        const qreal s = r.width();
+        return QRect(int(r.left() + s * 0.18), int(r.top() + s * 0.16),
+                     int(s * 0.56), int(s * 0.74));
+    }
+    return sheet;
+}
+
+void paintThinPattern(QPainter *p, const QRectF &r, int type, const QColor &paper)
+{
+    const bool dark = paper.lightness() < 130;
+    const QColor line =
+        dark ? QColor(255, 255, 255, 70) : QColor(78, 86, 128, 95);
+    const qreal w = r.width();
+    const qreal h = r.height();
+    if (w < 8 || h < 8)
+        return;
+    switch (type) {
+    case 1:
+    case 4: {
+        p->setPen(QPen(line, 1.15, Qt::SolidLine, Qt::FlatCap));
+        const int n = 12;
+        for (int i = 1; i <= n; ++i) {
+            const qreal y = r.top() + h * (qreal(i) / qreal(n + 1));
+            p->drawLine(QPointF(r.left() + w * 0.08, y),
+                        QPointF(r.right() - w * 0.06, y));
+        }
+        if (type == 4) {
+            p->setPen(QPen(QColor(210, 68, 68, 180), 1.3));
+            const qreal x = r.left() + w * 0.18;
+            p->drawLine(QPointF(x, r.top() + h * 0.04),
+                        QPointF(x, r.bottom() - h * 0.04));
+        }
+        break;
+    }
+    case 2: {
+        p->setPen(QPen(line, 1.05));
+        const qreal step = qMax<qreal>(14.0, w / 11.0);
+        for (qreal x = r.left() + step; x < r.right() - 1; x += step)
+            p->drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()));
+        for (qreal y = r.top() + step; y < r.bottom() - 1; y += step)
+            p->drawLine(QPointF(r.left(), y), QPointF(r.right(), y));
+        break;
+    }
+    case 3: {
+        p->setPen(Qt::NoPen);
+        p->setBrush(line);
+        const qreal step = qMax<qreal>(14.0, w / 11.0);
+        for (qreal x = r.left() + step; x < r.right() - 1; x += step) {
+            for (qreal y = r.top() + step; y < r.bottom() - 1; y += step)
+                p->drawEllipse(QPointF(x, y), 1.15, 1.15);
+        }
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+void paintDeskPreview(QPainter *p, const QRect &r, const NotePreviewIcon::Spec &spec)
+{
+    if (!p || r.width() < 8 || r.height() < 8)
+        return;
+    if (spec.kind == NotePreviewIcon::Kind::Struktur) {
+        NotePreviewIcon::paintHero(p, r, spec);
+        return;
+    }
+
+    const QColor paper =
+        spec.paper.isValid() ? spec.paper : QColor(252, 250, 245);
+    const QRect sheet = previewSheetRect(r, spec.kind);
+    const int rad = qMax(10, sheet.width() / 18);
+
+    p->setRenderHint(QPainter::Antialiasing, true);
+    p->setPen(Qt::NoPen);
+    p->setBrush(QColor(0, 0, 0, 28));
+    p->drawRoundedRect(sheet.translated(1, 3), rad, rad);
+
+    p->setBrush(paper);
+    p->setPen(QPen(QColor(0, 0, 0, 32), 1.0));
+    p->drawRoundedRect(sheet, rad, rad);
+
+    QPainterPath clip;
+    clip.addRoundedRect(QRectF(sheet).adjusted(0.5, 0.5, -0.5, -0.5), rad - 1,
+                        rad - 1);
+    p->save();
+    p->setClipPath(clip);
+    const int inset = qMax(10, sheet.width() / 16);
+    paintThinPattern(p, QRectF(sheet).adjusted(inset, inset, -inset, -inset),
+                     spec.backgroundType, paper);
+    p->restore();
+}
+
+NotePreviewIcon::Spec specFor(int formatId, int backgroundType,
+                              const QColor &paper)
+{
+    NotePreviewIcon::Spec spec;
+    if (formatId == 0) {
+        spec.kind = NotePreviewIcon::Kind::Infinite;
+        spec.backgroundType = backgroundType;
+    } else if (formatId == 2) {
+        spec.kind = NotePreviewIcon::Kind::Struktur;
+        spec.backgroundType = 0;
+    } else {
+        spec.kind = NotePreviewIcon::Kind::A4;
+        spec.backgroundType = backgroundType;
+    }
+    spec.paper = paper.isValid() ? paper : QColor(252, 250, 245);
+    return spec;
+}
+
+/// Visual format tile: miniature of the actual sheet, then title + hint.
 class FormatCard : public QPushButton {
 public:
     FormatCard(const QString &title, const QString &desc, QWidget *parent)
-        : QPushButton(parent) {
+        : QPushButton(parent)
+    {
         setObjectName(QStringLiteral("NewNoteFormatCard"));
         setCheckable(true);
         setCursor(Qt::PointingHandCursor);
         setAttribute(Qt::WA_StyledBackground, true);
         setFocusPolicy(Qt::NoFocus);
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        setFixedHeight(UiScale::dp(78));
+        setMinimumHeight(UiScale::dp(132));
         auto *lay = new QVBoxLayout(this);
-        lay->setContentsMargins(UiScale::dp(12), UiScale::dp(10),
-                                UiScale::dp(12), UiScale::dp(9));
-        lay->setSpacing(UiScale::dp(2));
-        m_icon = new QLabel(this);
-        m_icon->setFixedSize(UiScale::dp(20), UiScale::dp(20));
-        m_icon->setAttribute(Qt::WA_TransparentForMouseEvents, true);
-        lay->addWidget(m_icon);
-        lay->addSpacing(UiScale::dp(3));
+        lay->setContentsMargins(UiScale::dp(10), UiScale::dp(10),
+                                UiScale::dp(10), UiScale::dp(10));
+        lay->setSpacing(UiScale::dp(4));
+        m_preview = new QLabel(this);
+        m_preview->setObjectName(QStringLiteral("NewNoteFormatCardPreview"));
+        m_preview->setFixedHeight(UiScale::dp(68));
+        m_preview->setAlignment(Qt::AlignCenter);
+        m_preview->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        lay->addWidget(m_preview);
         auto *titleLbl = new QLabel(title, this);
         titleLbl->setObjectName(QStringLiteral("NewNoteFormatCardTitle"));
+        titleLbl->setAlignment(Qt::AlignHCenter);
         titleLbl->setAttribute(Qt::WA_TransparentForMouseEvents, true);
         lay->addWidget(titleLbl);
         auto *descLbl = new QLabel(desc, this);
         descLbl->setObjectName(QStringLiteral("NewNoteFormatCardDesc"));
+        descLbl->setAlignment(Qt::AlignHCenter);
+        descLbl->setWordWrap(true);
         descLbl->setAttribute(Qt::WA_TransparentForMouseEvents, true);
         lay->addWidget(descLbl);
-        lay->addStretch(1);
     }
 
-    void setGlyphPixmap(const QPixmap &pm) {
-        if (m_icon)
-            m_icon->setPixmap(pm);
+    void setPreviewPixmap(const QPixmap &pm)
+    {
+        if (m_preview)
+            m_preview->setPixmap(pm);
     }
 
 private:
-    QLabel *m_icon{nullptr};
+    QLabel *m_preview{nullptr};
 };
 
-/// Grosse Seiten-Vorschau: malt das echte Papier-Hero inkl. getipptem Titel.
+/// Large sheet on the desk: real paper preview plus the typed title.
 class PreviewSheet : public QWidget {
 public:
     explicit PreviewSheet(QWidget *parent = nullptr) : QWidget(parent) {}
 
-    void setSpec(const NotePreviewIcon::Spec &spec) {
+    void setSpec(const NotePreviewIcon::Spec &spec)
+    {
         m_spec = spec;
         update();
     }
-    void setTitle(const QString &title) {
+    void setTitle(const QString &title)
+    {
         m_title = title;
         update();
     }
 
 protected:
-    void paintEvent(QPaintEvent *) override {
+    void paintEvent(QPaintEvent *) override
+    {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing, true);
-        const int m = UiScale::dp(8);
+        const int m = UiScale::dp(10);
         const QRect r = rect().adjusted(m, m, -m, -m);
-        NotePreviewIcon::paintHero(&p, r, m_spec);
+        paintDeskPreview(&p, r, m_spec);
 
-        // Blatt-Rechteck wie in paintHero nachrechnen, Titel oben drauf.
-        QRect sheet = r.adjusted(1, 1, -1, -1);
-        if (m_spec.kind == NotePreviewIcon::Kind::A4) {
-            const int w = int(sheet.height() * 0.78);
-            if (w > 0 && w < sheet.width())
-                sheet = QRect(sheet.center().x() - w / 2, sheet.top(), w,
-                              sheet.height());
-        }
-        const int inset = qMax(4, sheet.width() / 22);
+        const QRect sheet = previewSheetRect(r, m_spec.kind);
+        const int inset = qMax(8, sheet.width() / 16);
         const QRectF inner =
             QRectF(sheet).adjusted(inset, inset, -inset, -inset);
-        const bool paperDark =
-            m_spec.paper.isValid() && m_spec.paper.lightnessF() < 0.5;
+        const bool struktur = m_spec.kind == NotePreviewIcon::Kind::Struktur;
+        const bool paperDark = !struktur && m_spec.paper.isValid() &&
+                               m_spec.paper.lightnessF() < 0.5;
         const QColor ink =
             paperDark ? QColor(0xE8, 0xEA, 0xF0) : QColor(0x2A, 0x30, 0x3C);
-        QColor faint = ink;
-        faint.setAlpha(70);
         QString t = m_title.trimmed();
         if (t.isEmpty())
             t = QStringLiteral("Neue Notiz");
         QFont tf = font();
-        tf.setPixelSize(qMax(11, int(inner.width() * 0.085)));
+        tf.setPixelSize(qMax(12, int(inner.width() * (struktur ? 0.09 : 0.085))));
         tf.setWeight(QFont::DemiBold);
         p.setFont(tf);
         p.setPen(ink);
         const QFontMetrics fm(tf);
-        p.drawText(QRectF(inner.left(), inner.top() + inner.width() * 0.03,
-                          inner.width(), fm.height() * 1.4),
+        const qreal titleTop =
+            struktur ? inner.top() + inner.height() * 0.20
+                     : inner.top() + inner.width() * 0.03;
+        p.drawText(QRectF(inner.left(), titleTop, inner.width(), fm.height() * 1.4),
                    Qt::AlignLeft | Qt::AlignTop,
                    fm.elidedText(t, Qt::ElideRight, int(inner.width())));
-        // Zwei angedeutete Textzeilen unter dem Titel (nur Papier-Layouts).
-        if (m_spec.kind == NotePreviewIcon::Kind::A4) {
+        if (m_spec.kind == NotePreviewIcon::Kind::A4 &&
+            m_spec.backgroundType == 0) {
+            QColor faint = ink;
+            faint.setAlpha(70);
             const qreal lh = qMax<qreal>(3.0, inner.width() * 0.03);
             const qreal y0 = inner.top() + fm.height() * 2.1;
             p.setPen(Qt::NoPen);
@@ -156,31 +285,35 @@ QIcon pageTemplateIcon(int backgroundType, int w, int h, const QColor &paper)
         return {};
     if (src.size() == QSize(w, h))
         return QIcon(src);
-    return QIcon(src.scaled(w, h, Qt::KeepAspectRatio, Qt::FastTransformation));
+    return QIcon(src.scaled(w, h, Qt::KeepAspectRatio, Qt::SmoothTransformation));
 }
 
 QPixmap paintSwatch(const QColor &color, bool selected, bool dark)
 {
-    const int s = UiScale::dp(28);
+    const int s = UiScale::dp(BlopStyle::touchTargetMinDp());
     QPixmap pm(s, s);
     pm.fill(Qt::transparent);
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(Qt::NoPen);
-    const qreal rad = UiScale::dp(6);
+    const qreal rad = UiScale::dp(8);
+    const qreal inset = UiScale::dp(6);
+    const QColor ring = dark ? QColor(255, 255, 255, 90) : QColor(0x64, 0x74, 0x8B);
     if (selected) {
         p.setBrush(QColor(0x25, 0x63, 0xEB));
         p.drawRoundedRect(QRectF(0.5, 0.5, s - 1, s - 1), rad, rad);
         p.setBrush(dark ? QColor(0x1C, 0x20, 0x28) : QColor(0xFF, 0xFF, 0xFF));
         p.drawRoundedRect(QRectF(2.5, 2.5, s - 5, s - 5), qMax<qreal>(1, rad - 1),
                           qMax<qreal>(1, rad - 1));
+        p.setPen(QPen(ring, 1.2));
         p.setBrush(color);
-        p.drawRoundedRect(QRectF(4.5, 4.5, s - 9, s - 9), qMax<qreal>(1, rad - 2),
-                          qMax<qreal>(1, rad - 2));
+        p.drawRoundedRect(QRectF(inset, inset, s - inset * 2, s - inset * 2),
+                          qMax<qreal>(1, rad - 2), qMax<qreal>(1, rad - 2));
     } else {
-        p.setPen(QPen(dark ? QColor(255, 255, 255, 40) : QColor(0xD1, 0xD5, 0xDB), 1));
+        p.setPen(QPen(ring, 1.4));
         p.setBrush(color);
-        p.drawRoundedRect(QRectF(1, 1, s - 2, s - 2), rad, rad);
+        p.drawRoundedRect(QRectF(inset * 0.5, inset * 0.5, s - inset, s - inset),
+                          rad, rad);
     }
     return pm;
 }
@@ -261,7 +394,7 @@ BlopModal *NewNoteDialog::hostModal() const
 
 void NewNoteDialog::setupUi()
 {
-    const SheetTokens tok = tokens();
+    const int touch = UiScale::dp(BlopStyle::touchTargetMinDp());
 
     m_root = new QWidget(this);
     m_root->setObjectName(QStringLiteral("NewNoteRoot"));
@@ -286,91 +419,95 @@ void NewNoteDialog::setupUi()
     titleBar->setObjectName(QStringLiteral("NewNoteTitleBar"));
     titleBar->setAttribute(Qt::WA_StyledBackground, true);
     auto *titleCol = new QVBoxLayout(titleBar);
-    titleCol->setContentsMargins(UiScale::dp(24), UiScale::dp(14),
-                                 UiScale::dp(24), UiScale::dp(10));
-    titleCol->setSpacing(0);
+    titleCol->setContentsMargins(UiScale::dp(24), UiScale::dp(12),
+                                 UiScale::dp(16), UiScale::dp(10));
+    titleCol->setSpacing(UiScale::dp(2));
 
     auto *titleRow = new QHBoxLayout();
     titleRow->setSpacing(UiScale::dp(8));
+    auto *titleText = new QVBoxLayout();
+    titleText->setContentsMargins(0, 0, 0, 0);
+    titleText->setSpacing(UiScale::dp(2));
     m_composerTitle = new QLabel(QStringLiteral("Neue Notiz erstellen"), titleBar);
     m_composerTitle->setObjectName(QStringLiteral("NewNoteComposerTitle"));
-    titleRow->addWidget(m_composerTitle, 1);
+    titleText->addWidget(m_composerTitle);
+    m_composerHint = new QLabel(
+        QStringLiteral("Name, Format und Papier — die Vorschau zeigt das Blatt."),
+        titleBar);
+    m_composerHint->setObjectName(QStringLiteral("NewNoteComposerHint"));
+    m_composerHint->setWordWrap(true);
+    titleText->addWidget(m_composerHint);
+    titleRow->addLayout(titleText, 1);
     auto *btnClose = new QPushButton(QStringLiteral("\u2715"), titleBar);
     btnClose->setObjectName(QStringLiteral("NewNoteClose"));
-    btnClose->setFixedSize(UiScale::dp(28), UiScale::dp(28));
+    btnClose->setFixedSize(touch, touch);
     btnClose->setCursor(Qt::PointingHandCursor);
     btnClose->setFlat(true);
     btnClose->setAutoDefault(false);
     btnClose->setFocusPolicy(Qt::NoFocus);
     connect(btnClose, &QPushButton::clicked, this, &QDialog::reject);
-    titleRow->addWidget(btnClose, 0, Qt::AlignVCenter);
+    titleRow->addWidget(btnClose, 0, Qt::AlignTop);
     titleCol->addLayout(titleRow);
     titleBar->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     composerLay->addWidget(titleBar);
 
-    // ── Body: Formular links, grosse Live-Vorschau rechts ──────────────────
-    auto *contentRow = new QHBoxLayout();
-    contentRow->setContentsMargins(0, 0, 0, 0);
-    contentRow->setSpacing(0);
-
-    auto *leftCol = new QWidget(m_composer);
-    leftCol->setObjectName(QStringLiteral("NewNoteFormCol"));
-    auto *leftLay = new QVBoxLayout(leftCol);
-    leftLay->setContentsMargins(UiScale::dp(24), UiScale::dp(10),
-                                UiScale::dp(20), UiScale::dp(6));
-    leftLay->setSpacing(UiScale::dp(6));
-
-    // ── Title field ────────────────────────────────────────────────────────
-    auto *titleBlock = new QWidget(leftCol);
-    titleBlock->setObjectName(QStringLiteral("NewNoteTitleBlock"));
-    auto *titleLay = new QVBoxLayout(titleBlock);
-    titleLay->setContentsMargins(0, 0, 0, 0);
-    titleLay->setSpacing(UiScale::dp(6));
-    auto *titleLbl = new QLabel(QStringLiteral("TITEL"), titleBlock);
+    // ── Identity: untitled-page name field ─────────────────────────────────
+    auto *identity = new QWidget(m_composer);
+    identity->setObjectName(QStringLiteral("NewNoteIdentity"));
+    auto *idLay = new QVBoxLayout(identity);
+    idLay->setContentsMargins(UiScale::dp(24), UiScale::dp(14),
+                              UiScale::dp(24), UiScale::dp(8));
+    idLay->setSpacing(UiScale::dp(6));
+    auto *titleLbl = new QLabel(QStringLiteral("NAME"), identity);
     titleLbl->setObjectName(QStringLiteral("NewNoteNameLabel"));
     titleLbl->setProperty("blopSection", true);
-    titleLay->addWidget(titleLbl);
-    m_nameInput = new QLineEdit(titleBlock);
-    m_nameInput->setPlaceholderText(QStringLiteral("Neue Notiz"));
-    m_nameInput->setFixedHeight(UiScale::dp(40));
-    titleLay->addWidget(m_nameInput);
+    idLay->addWidget(titleLbl);
+    m_nameInput = new QLineEdit(identity);
+    m_nameInput->setObjectName(QStringLiteral("NewNoteNameInput"));
+    m_nameInput->setPlaceholderText(QStringLiteral("Wie soll die Notiz heißen?"));
+    m_nameInput->setFixedHeight(UiScale::dp(44));
+    idLay->addWidget(m_nameInput);
     connect(m_nameInput, &QLineEdit::returnPressed, this, &QDialog::accept);
     connect(m_nameInput, &QLineEdit::textChanged, this,
             [this](const QString &) { refreshLivePreview(); });
-    titleBlock->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-    leftLay->addWidget(titleBlock);
+    composerLay->addWidget(identity);
 
-    // ── Format-Karten (Icon + Titel + Kurztext) ────────────────────────────
-    auto *formatLbl = new QLabel(QStringLiteral("FORMAT"), leftCol);
+    // ── Format gallery: three visual type tiles ────────────────────────────
+    auto *formatWrap = new QWidget(m_composer);
+    formatWrap->setObjectName(QStringLiteral("NewNoteFormatWrap"));
+    auto *formatWrapLay = new QVBoxLayout(formatWrap);
+    formatWrapLay->setContentsMargins(UiScale::dp(24), UiScale::dp(4),
+                                      UiScale::dp(24), UiScale::dp(10));
+    formatWrapLay->setSpacing(UiScale::dp(8));
+    auto *formatLbl = new QLabel(QStringLiteral("FORMAT"), formatWrap);
     formatLbl->setProperty("blopSection", true);
-    leftLay->addWidget(formatLbl);
+    formatWrapLay->addWidget(formatLbl);
 
-    m_formatChipBar = new QWidget(leftCol);
+    m_formatChipBar = new QWidget(formatWrap);
     m_formatChipBar->setObjectName(QStringLiteral("NewNoteFormatChips"));
     m_formatChipLay = new QHBoxLayout(m_formatChipBar);
     m_formatChipLay->setContentsMargins(0, 0, 0, 0);
-    m_formatChipLay->setSpacing(UiScale::dp(8));
+    m_formatChipLay->setSpacing(UiScale::dp(10));
     m_formatChipGroup = new QButtonGroup(this);
     m_formatChipGroup->setExclusive(true);
     struct FormatOpt {
         int id;
         const char *title;
         const char *desc;
-        const char *glyph;
     };
     const FormatOpt fmts[] = {
-        {0, "Unendlich", "Endlose Zeichenfläche", "infinity"},
-        {1, "DIN A4", "Klassische Papierseiten", "file"},
-        {2, "Struktur", "Blöcke, Listen, Embeds", "rows-3"},
+        {0, "Unendlich", "Endlose Zeichenfläche"},
+        {1, "DIN A4", "Klassische Papierseiten"},
+        {2, "Struktur", "Blöcke, Listen, Embeds"},
     };
     for (const auto &f : fmts) {
         auto *card = new FormatCard(QString::fromUtf8(f.title),
                                     QString::fromUtf8(f.desc),
                                     m_formatChipBar);
         card->setProperty("blopFormatId", f.id);
-        card->setProperty("blopGlyph", QString::fromUtf8(f.glyph));
         m_formatChipGroup->addButton(card, f.id);
         m_formatChipLay->addWidget(card, 1);
+        BlopRipple::attachPressFeedback(card, 0.97);
     }
     connect(m_formatChipGroup, &QButtonGroup::idClicked, this,
             [this](int id) {
@@ -382,10 +519,47 @@ void NewNoteDialog::setupUi()
                 refreshFormatCardGlyphs();
                 refreshLivePreview();
             });
-    leftLay->addWidget(m_formatChipBar);
+    formatWrapLay->addWidget(m_formatChipBar);
+    composerLay->addWidget(formatWrap);
 
-    // ── Scrollable body ────────────────────────────────────────────────────
-    auto *scroll = new QScrollArea(leftCol);
+    // ── Stage: paper desk + inspector ──────────────────────────────────────
+    m_stage = new QWidget(m_composer);
+    m_stage->setObjectName(QStringLiteral("NewNoteStage"));
+    m_stageLay = new QBoxLayout(QBoxLayout::LeftToRight, m_stage);
+    m_stageLay->setContentsMargins(UiScale::dp(16), 0, UiScale::dp(16),
+                                   UiScale::dp(8));
+    m_stageLay->setSpacing(UiScale::dp(12));
+
+    m_desk = new QWidget(m_stage);
+    m_desk->setObjectName(QStringLiteral("NewNoteDesk"));
+    m_desk->setAttribute(Qt::WA_StyledBackground, true);
+    auto *deskLay = new QVBoxLayout(m_desk);
+    deskLay->setContentsMargins(UiScale::dp(16), UiScale::dp(12),
+                                UiScale::dp(16), UiScale::dp(12));
+    deskLay->setSpacing(UiScale::dp(8));
+    auto *deskLbl = new QLabel(QStringLiteral("VORSCHAU"), m_desk);
+    deskLbl->setProperty("blopSection", true);
+    deskLay->addWidget(deskLbl);
+    auto *pvSheet = new PreviewSheet(m_desk);
+    pvSheet->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    pvSheet->setMinimumHeight(UiScale::dp(220));
+    m_livePreview = pvSheet;
+    deskLay->addWidget(m_livePreview, 1);
+    m_previewMeta = new QLabel(m_desk);
+    m_previewMeta->setObjectName(QStringLiteral("NewNotePreviewMeta"));
+    m_previewMeta->setAlignment(Qt::AlignCenter);
+    m_previewMeta->setWordWrap(true);
+    deskLay->addWidget(m_previewMeta);
+
+    m_inspector = new QWidget(m_stage);
+    m_inspector->setObjectName(QStringLiteral("NewNoteInspector"));
+    m_inspector->setAttribute(Qt::WA_StyledBackground, true);
+    m_inspector->setMinimumWidth(UiScale::dp(280));
+    auto *inspOuter = new QVBoxLayout(m_inspector);
+    inspOuter->setContentsMargins(0, 0, 0, 0);
+    inspOuter->setSpacing(0);
+
+    auto *scroll = new QScrollArea(m_inspector);
     scroll->setObjectName(QStringLiteral("NewNoteScroll"));
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
@@ -396,8 +570,9 @@ void NewNoteDialog::setupUi()
     body->setObjectName(QStringLiteral("NewNoteBody"));
     body->setAttribute(Qt::WA_StyledBackground, true);
     auto *bodyLay = new QVBoxLayout(body);
-    bodyLay->setContentsMargins(0, UiScale::dp(4), 0, UiScale::dp(2));
-    bodyLay->setSpacing(UiScale::dp(6));
+    bodyLay->setContentsMargins(UiScale::dp(14), UiScale::dp(12),
+                                UiScale::dp(14), UiScale::dp(12));
+    bodyLay->setSpacing(UiScale::dp(10));
 
     auto sectionLabel = [](const QString &text, QWidget *parent) {
         auto *lbl = new QLabel(text, parent);
@@ -410,12 +585,13 @@ void NewNoteDialog::setupUi()
     auto *layoutSectionLay = new QVBoxLayout(m_layoutSection);
     layoutSectionLay->setContentsMargins(0, 0, 0, 0);
     layoutSectionLay->setSpacing(UiScale::dp(8));
-    layoutSectionLay->addWidget(sectionLabel(QStringLiteral("VORLAGE"), m_layoutSection));
+    layoutSectionLay->addWidget(
+        sectionLabel(QStringLiteral("VORLAGE"), m_layoutSection));
 
     m_groupLayout = new QButtonGroup(this);
     m_groupLayout->setExclusive(true);
     auto *tplRow = new QHBoxLayout();
-    tplRow->setSpacing(UiScale::dp(8));
+    tplRow->setSpacing(UiScale::dp(6));
 
     struct LayoutOpt {
         int type;
@@ -425,8 +601,8 @@ void NewNoteDialog::setupUi()
         {0, "Leer"}, {1, "Liniert"}, {2, "Kariert"},
         {3, "Punktiert"}, {4, "Legal"},
     };
-    constexpr int kIconW = 34;
-    constexpr int kIconH = 44;
+    constexpr int kIconW = 42;
+    constexpr int kIconH = 54;
     for (const auto &opt : opts) {
         auto *tb = new QToolButton(m_layoutSection);
         tb->setText(QString::fromUtf8(opt.name));
@@ -435,7 +611,8 @@ void NewNoteDialog::setupUi()
         tb->setCursor(Qt::PointingHandCursor);
         tb->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
         tb->setIconSize(QSize(UiScale::dp(kIconW), UiScale::dp(kIconH)));
-        tb->setMinimumHeight(UiScale::dp(76));
+        tb->setMinimumHeight(UiScale::dp(92));
+        tb->setMinimumWidth(touch);
         tb->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         tb->setProperty("blopBgType", opt.type);
         m_groupLayout->addButton(tb, opt.type);
@@ -446,6 +623,8 @@ void NewNoteDialog::setupUi()
     }
     connect(m_groupLayout, &QButtonGroup::idClicked, this, [this](int id) {
         m_backgroundType = id;
+        refreshTemplateIcons();
+        refreshFormatCardGlyphs();
         refreshLivePreview();
     });
     layoutSectionLay->addLayout(tplRow);
@@ -454,38 +633,44 @@ void NewNoteDialog::setupUi()
     auto *paperCol = new QVBoxLayout(m_paperSection);
     paperCol->setContentsMargins(0, UiScale::dp(4), 0, 0);
     paperCol->setSpacing(UiScale::dp(6));
-    paperCol->addWidget(sectionLabel(QStringLiteral("SEITENFARBE"), m_paperSection));
-    auto *paperLay = new QHBoxLayout();
-    paperLay->setSpacing(UiScale::dp(10));
+    paperCol->addWidget(
+        sectionLabel(QStringLiteral("SEITENFARBE"), m_paperSection));
+    auto *paperGrid = new QGridLayout();
+    paperGrid->setContentsMargins(0, 0, 0, 0);
+    paperGrid->setHorizontalSpacing(UiScale::dp(6));
+    paperGrid->setVerticalSpacing(UiScale::dp(6));
     m_paperSwatch = new QPushButton(m_paperSection);
     m_paperSwatch->setObjectName(QStringLiteral("NewNotePaperPreset"));
     m_paperSwatch->setProperty("blopPaperCustom", true);
-    m_paperSwatch->setFixedSize(UiScale::dp(28), UiScale::dp(28));
+    m_paperSwatch->setFixedSize(touch, touch);
     m_paperSwatch->setCursor(Qt::PointingHandCursor);
-    m_paperSwatch->setIconSize(QSize(UiScale::dp(28), UiScale::dp(28)));
-    paperLay->addWidget(m_paperSwatch);
+    m_paperSwatch->setIconSize(QSize(touch, touch));
+    paperGrid->addWidget(m_paperSwatch, 0, 0);
 
     const QColor presets[] = {
         QColor(252, 250, 245), QColor(255, 255, 255), QColor(245, 248, 255),
         QColor(255, 248, 240), QColor(240, 252, 245), QColor(0x16, 0x18, 0x1E),
     };
+    int presetIndex = 1;
     for (const QColor &c : presets) {
         auto *sw = new QPushButton(m_paperSection);
         sw->setObjectName(QStringLiteral("NewNotePaperPreset"));
         sw->setProperty("blopPaperColor", c);
-        sw->setFixedSize(UiScale::dp(28), UiScale::dp(28));
-        sw->setIconSize(QSize(UiScale::dp(28), UiScale::dp(28)));
+        sw->setFixedSize(touch, touch);
+        sw->setIconSize(QSize(touch, touch));
         sw->setCursor(Qt::PointingHandCursor);
         connect(sw, &QPushButton::clicked, this, [this, c]() {
             m_paperColor = c;
             refreshPaperSwatch();
             refreshTemplateIcons();
+            refreshFormatCardGlyphs();
             refreshLivePreview();
         });
-        paperLay->addWidget(sw);
+        paperGrid->addWidget(sw, presetIndex / 4, presetIndex % 4);
+        ++presetIndex;
     }
-    paperLay->addStretch(1);
-    paperCol->addLayout(paperLay);
+    paperGrid->setColumnStretch(4, 1);
+    paperCol->addLayout(paperGrid);
     layoutSectionLay->addWidget(m_paperSection);
     bodyLay->addWidget(m_layoutSection);
 
@@ -505,6 +690,7 @@ void NewNoteDialog::setupUi()
             m_paperColor = c;
             refreshPaperSwatch();
             refreshTemplateIcons();
+            refreshFormatCardGlyphs();
             refreshLivePreview();
         }
     });
@@ -512,7 +698,7 @@ void NewNoteDialog::setupUi()
     auto *tagBlock = new QWidget(body);
     auto *tagBlockLay = new QVBoxLayout(tagBlock);
     tagBlockLay->setContentsMargins(0, 0, 0, 0);
-    tagBlockLay->setSpacing(UiScale::dp(6));
+    tagBlockLay->setSpacing(UiScale::dp(8));
     tagBlockLay->addWidget(sectionLabel(QStringLiteral("TAGS"), tagBlock));
     m_tagChipHost = new QWidget(tagBlock);
     m_tagChipHost->setObjectName(QStringLiteral("NewNoteTagChips"));
@@ -528,11 +714,11 @@ void NewNoteDialog::setupUi()
     tagRow->setSpacing(UiScale::dp(8));
     m_tagInput = new QLineEdit(body);
     m_tagInput->setPlaceholderText(QStringLiteral("Neuen Tag erstellen..."));
-    m_tagInput->setFixedHeight(UiScale::dp(34));
+    m_tagInput->setFixedHeight(touch);
     auto *btnAddTag = new QPushButton(QStringLiteral("+"), body);
     btnAddTag->setObjectName(QStringLiteral("NewNoteAddTag"));
     btnAddTag->setAutoDefault(false);
-    btnAddTag->setFixedSize(UiScale::dp(34), UiScale::dp(34));
+    btnAddTag->setFixedSize(touch, touch);
     btnAddTag->setCursor(Qt::PointingHandCursor);
     tagRow->addWidget(m_tagInput, 1);
     tagRow->addWidget(btnAddTag);
@@ -565,55 +751,32 @@ void NewNoteDialog::setupUi()
     connect(m_tagInput, &QLineEdit::returnPressed, this, addTagFromInput);
 
     scroll->setWidget(body);
-    leftLay->addWidget(scroll, 1);
+    inspOuter->addWidget(scroll, 1);
 
-    // ── Rechte Spalte: grosse Live-Vorschau ────────────────────────────────
-    auto *previewPane = new QWidget(m_composer);
-    previewPane->setObjectName(QStringLiteral("NewNotePreviewPane"));
-    previewPane->setAttribute(Qt::WA_StyledBackground, true);
-    previewPane->setFixedWidth(UiScale::dp(292));
-    auto *pvLay = new QVBoxLayout(previewPane);
-    pvLay->setContentsMargins(UiScale::dp(22), UiScale::dp(18),
-                              UiScale::dp(22), UiScale::dp(16));
-    pvLay->setSpacing(UiScale::dp(8));
-    auto *pvLbl = new QLabel(QStringLiteral("VORSCHAU"), previewPane);
-    pvLbl->setProperty("blopSection", true);
-    pvLay->addWidget(pvLbl);
-    auto *pvSheet = new PreviewSheet(previewPane);
-    pvSheet->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    pvSheet->setMinimumHeight(UiScale::dp(240));
-    m_livePreview = pvSheet;
-    pvLay->addWidget(m_livePreview, 1);
-    m_previewMeta = new QLabel(previewPane);
-    m_previewMeta->setObjectName(QStringLiteral("NewNotePreviewMeta"));
-    m_previewMeta->setAlignment(Qt::AlignCenter);
-    m_previewMeta->setWordWrap(true);
-    pvLay->addWidget(m_previewMeta);
+    m_stageLay->addWidget(m_desk, 3);
+    m_stageLay->addWidget(m_inspector, 2);
+    composerLay->addWidget(m_stage, 1);
 
-    contentRow->addWidget(leftCol, 1);
-    contentRow->addWidget(previewPane, 0);
-    composerLay->addLayout(contentRow, 1);
-
-    // ── Footer (always visible) ────────────────────────────────────────────
+    // ── Footer ─────────────────────────────────────────────────────────────
     auto *footer = new QWidget(m_composer);
     footer->setObjectName(QStringLiteral("NewNoteFooter"));
     footer->setAttribute(Qt::WA_StyledBackground, true);
     auto *actionLay = new QHBoxLayout(footer);
     actionLay->setContentsMargins(UiScale::dp(24), UiScale::dp(10),
-                                  UiScale::dp(24), UiScale::dp(12));
+                                  UiScale::dp(24), UiScale::dp(14));
     actionLay->setSpacing(UiScale::dp(10));
     actionLay->addStretch();
     m_btnCancel = new QPushButton(QStringLiteral("Abbrechen"), footer);
     m_btnCancel->setCursor(Qt::PointingHandCursor);
     m_btnCancel->setAutoDefault(false);
-    m_btnCancel->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
+    m_btnCancel->setMinimumHeight(touch);
     m_btnCancel->setMinimumWidth(UiScale::dp(110));
     connect(m_btnCancel, &QPushButton::clicked, this, &QDialog::reject);
     m_btnCreate = new QPushButton(QStringLiteral("Erstellen"), footer);
     m_btnCreate->setCursor(Qt::PointingHandCursor);
     m_btnCreate->setAutoDefault(true);
     m_btnCreate->setDefault(true);
-    m_btnCreate->setMinimumHeight(UiScale::dp(BlopStyle::touchTargetMinDp() - 4));
+    m_btnCreate->setMinimumHeight(touch);
     m_btnCreate->setMinimumWidth(UiScale::dp(120));
     m_btnCreate->setProperty("blopMagnetic", true);
     connect(m_btnCreate, &QPushButton::clicked, this, &QDialog::accept);
@@ -635,8 +798,6 @@ void NewNoteDialog::setupUi()
 
     connect(&BlopTheme::instance(), &BlopTheme::themeChanged, this,
             [this]() { applyChrome(); });
-
-    Q_UNUSED(tok);
 }
 
 void NewNoteDialog::applyHostModalSize(bool animate)
@@ -656,6 +817,18 @@ void NewNoteDialog::applyHostModalSize(bool animate)
     }
 }
 
+void NewNoteDialog::updateStageLayout()
+{
+    if (!m_stageLay || !m_desk || !m_inspector)
+        return;
+    const bool stack = width() > 0 && width() < UiScale::dp(kStackBelowDp);
+    m_stageLay->setDirection(stack ? QBoxLayout::TopToBottom
+                                   : QBoxLayout::LeftToRight);
+    m_desk->setMinimumHeight(stack ? UiScale::dp(200) : 0);
+    m_inspector->setMinimumWidth(stack ? 0 : UiScale::dp(280));
+    m_inspector->setMinimumHeight(stack ? UiScale::dp(220) : 0);
+}
+
 void NewNoteDialog::applyChrome()
 {
     const SheetTokens tok = tokens();
@@ -669,6 +842,7 @@ void NewNoteDialog::applyChrome()
     const QString soft = rgbaOf(tok.accentSoft);
     const int radLg = UiScale::dp(BlopStyle::radiusLgDp() + 4);
     const int radMd = UiScale::dp(BlopStyle::radiusMdDp());
+    const int touch = UiScale::dp(BlopStyle::touchTargetMinDp());
 
     if (m_root) {
         m_root->setStyleSheet(QStringLiteral(
@@ -681,14 +855,6 @@ void NewNoteDialog::applyChrome()
         m_composer->setStyleSheet(QStringLiteral(
             "QFrame#NewNoteComposer { background: %1; border: none; }")
                                       .arg(surface));
-    }
-    if (auto *scroll =
-            findChild<QScrollArea *>(QStringLiteral("NewNoteScroll"))) {
-        scroll->setStyleSheet(
-            QStringLiteral(
-                "QScrollArea { background: transparent; border: none; }") +
-            (BlopTheme::instance().isDark() ? BlopStyle::darkScrollbarQss()
-                                           : BlopStyle::paperScrollbarQss()));
     }
     if (auto *titleBar =
             findChild<QWidget *>(QStringLiteral("NewNoteTitleBar"))) {
@@ -704,11 +870,16 @@ void NewNoteDialog::applyChrome()
             "color: %1; font-size: 18px; font-weight: 700; background: transparent;")
                                            .arg(ink));
     }
+    if (m_composerHint) {
+        m_composerHint->setStyleSheet(QStringLiteral(
+            "color: %1; font-size: 12px; background: transparent;")
+                                          .arg(muted));
+    }
     if (auto *closeBtn = findChild<QPushButton *>(QStringLiteral("NewNoteClose"))) {
         closeBtn->setStyleSheet(QStringLiteral(
             "QPushButton#NewNoteClose {"
-            "  background: transparent; border: none; border-radius: 6px;"
-            "  color: %1; font-size: 14px;"
+            "  background: transparent; border: none; border-radius: 8px;"
+            "  color: %1; font-size: 16px;"
             "}"
             "QPushButton#NewNoteClose:hover { background: %2; }")
                                     .arg(muted, hover));
@@ -717,7 +888,7 @@ void NewNoteDialog::applyChrome()
         const QString cardQss = QStringLiteral(
             "QPushButton#NewNoteFormatCard {"
             "  background: %1; border: 1px solid %2; border-radius: %3px;"
-            "  text-align: left;"
+            "  text-align: center;"
             "}"
             "QPushButton#NewNoteFormatCard:checked {"
             "  background: %4; border: 1.5px solid %5;"
@@ -730,6 +901,9 @@ void NewNoteDialog::applyChrome()
             "QPushButton#NewNoteFormatCard QLabel#NewNoteFormatCardDesc {"
             "  color: %8; font-size: 11px; background: transparent;"
             "  border: none;"
+            "}"
+            "QPushButton#NewNoteFormatCard QLabel#NewNoteFormatCardPreview {"
+            "  background: transparent; border: none;"
             "}")
                                     .arg(surface, border,
                                          QString::number(radMd), soft, acc,
@@ -742,15 +916,23 @@ void NewNoteDialog::applyChrome()
         }
         refreshFormatCardGlyphs();
     }
-    if (auto *pane =
-            findChild<QWidget *>(QStringLiteral("NewNotePreviewPane"))) {
-        pane->setStyleSheet(QStringLiteral(
-            "QWidget#NewNotePreviewPane {"
-            "  background: %1; border: none; border-left: 1px solid %2;"
-            "  border-top-right-radius: %3px;"
+    if (m_desk) {
+        m_desk->setStyleSheet(QStringLiteral(
+            "QWidget#NewNoteDesk {"
+            "  background: %1; border: 1px solid %2;"
+            "  border-radius: %3px;"
             "}")
-                                .arg(surfaceAlt, border,
-                                     QString::number(radLg)));
+                                  .arg(surfaceAlt, border,
+                                       QString::number(radMd + 2)));
+    }
+    if (m_inspector) {
+        m_inspector->setStyleSheet(QStringLiteral(
+            "QWidget#NewNoteInspector {"
+            "  background: %1; border: 1px solid %2;"
+            "  border-radius: %3px;"
+            "}")
+                                       .arg(surface, border,
+                                            QString::number(radMd + 2)));
     }
     if (m_previewMeta) {
         m_previewMeta->setStyleSheet(QStringLiteral(
@@ -804,14 +986,14 @@ void NewNoteDialog::applyChrome()
             tb->setStyleSheet(QStringLiteral(
                 "QToolButton {"
                 "  background: %1; color: %2; border: 1px solid %3;"
-                "  border-radius: %4px; padding: 8px 6px 6px 6px;"
-                "  font-size: 12px; font-weight: 600;"
+                "  border-radius: %4px; padding: 8px 4px 6px 4px;"
+                "  font-size: 11px; font-weight: 600;"
                 "}"
                 "QToolButton:checked {"
                 "  background: %5; color: %6; border: 1.5px solid %6;"
                 "}"
                 "QToolButton:hover:!checked { background: %7; }")
-                                  .arg(surface, ink, border,
+                                  .arg(surfaceAlt, ink, border,
                                        QString::number(radMd), soft, acc,
                                        hover));
         }
@@ -819,7 +1001,7 @@ void NewNoteDialog::applyChrome()
 
     if (m_strukturHint) {
         m_strukturHint->setStyleSheet(QStringLiteral(
-            "color: %1; font-size: 12px; background: transparent; padding: 4px 0;")
+            "color: %1; font-size: 13px; background: transparent; padding: 8px 2px;")
                                           .arg(muted));
     }
 
@@ -831,7 +1013,7 @@ void NewNoteDialog::applyChrome()
             "QPushButton {"
             "  background: transparent; color: %1;"
             "  border: 1px solid %2; border-radius: 8px;"
-            "  font-weight: 600; font-size: 16px;"
+            "  font-weight: 600; font-size: 18px;"
             "}"
             "QPushButton:hover { background: %3; }")
                                   .arg(ink, border, hover));
@@ -843,25 +1025,26 @@ void NewNoteDialog::applyChrome()
             b->setStyleSheet(QStringLiteral(
                 "QPushButton#NewNoteTagChip {"
                 "  background: %1; border: 1px solid %2;"
-                "  border-radius: 14px; padding: 0 12px;"
-                "  min-height: %3px; max-height: %3px;"
+                "  border-radius: %3px; padding: 0 12px;"
+                "  min-height: %4px; max-height: %4px;"
                 "  color: transparent; font-size: 1px;"
                 "}"
                 "QPushButton#NewNoteTagChip QLabel#NewNoteTagChipText {"
-                "  color: %4; font-size: 12px; font-weight: 500;"
+                "  color: %5; font-size: 12px; font-weight: 500;"
                 "  background: transparent; padding: 0; margin: 0;"
                 "}"
                 "QPushButton#NewNoteTagChip:checked {"
-                "  background: %5; border: 1.5px solid %6;"
+                "  background: %6; border: 1.5px solid %7;"
                 "}"
                 "QPushButton#NewNoteTagChip:checked QLabel#NewNoteTagChipText {"
-                "  color: %6;"
+                "  color: %7;"
                 "}"
-                "QPushButton#NewNoteTagChip:hover:!checked { background: %7; }")
+                "QPushButton#NewNoteTagChip:hover:!checked { background: %8; }")
                                  .arg(tok.dark ? QStringLiteral("transparent")
-                                               : surface,
+                                               : surfaceAlt,
                                       border,
-                                      QString::number(UiScale::dp(28)),
+                                      QString::number(touch / 2),
+                                      QString::number(touch),
                                       tok.dark ? ink : QStringLiteral("#334155"),
                                       soft, acc, hover));
         }
@@ -889,19 +1072,9 @@ void NewNoteDialog::refreshLivePreview()
 {
     if (!m_livePreview)
         return;
-    NotePreviewIcon::Spec spec;
     const int fmt = createFormat();
-    if (fmt == 0) {
-        spec.kind = NotePreviewIcon::Kind::Infinite;
-        spec.backgroundType = 3;
-    } else if (fmt == 2) {
-        spec.kind = NotePreviewIcon::Kind::Struktur;
-        spec.backgroundType = 0;
-    } else {
-        spec.kind = NotePreviewIcon::Kind::A4;
-        spec.backgroundType = m_backgroundType;
-    }
-    spec.paper = m_paperColor.isValid() ? m_paperColor : QColor(252, 250, 245);
+    const NotePreviewIcon::Spec spec =
+        specFor(fmt, m_backgroundType, m_paperColor);
     auto *sheet = static_cast<PreviewSheet *>(m_livePreview);
     sheet->setSpec(spec);
     sheet->setTitle(m_nameInput ? m_nameInput->text() : QString());
@@ -911,7 +1084,7 @@ void NewNoteDialog::refreshLivePreview()
                                          "Punktiert", "Legal"};
         QString meta =
             QString::fromUtf8(fmtNames[qBound(0, fmt, 2)]);
-        if (fmt == 1)
+        if (fmt != 2)
             meta += QStringLiteral(" · ") +
                     QString::fromUtf8(tplNames[qBound(0, m_backgroundType, 4)]);
         m_previewMeta->setText(meta);
@@ -922,17 +1095,17 @@ void NewNoteDialog::refreshFormatCardGlyphs()
 {
     if (!m_formatChipGroup)
         return;
-    const SheetTokens tok = tokens();
-    const int px = UiScale::dp(20);
+    const int px = UiScale::dp(68);
     for (QAbstractButton *b : m_formatChipGroup->buttons()) {
         auto *card = static_cast<FormatCard *>(b);
         if (!card)
             continue;
-        const QString glyph = b->property("blopGlyph").toString();
-        const QColor c =
-            b->isChecked() ? BlopTheme::accentPrimary() : tok.muted;
-        card->setGlyphPixmap(
-            BlopOverlay::glyphIcon(glyph, c, px).pixmap(px, px));
+        const int id = b->property("blopFormatId").toInt();
+        const NotePreviewIcon::Spec spec =
+            specFor(id, m_backgroundType, m_paperColor);
+        const QPixmap src = NotePreviewIcon::pixmap(spec, px);
+        card->setPreviewPixmap(
+            src.scaled(px, px, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     }
 }
 
@@ -963,6 +1136,7 @@ void NewNoteDialog::setLayoutSectionVisible(bool visible)
 void NewNoteDialog::refreshPaperSwatch()
 {
     const bool dark = BlopTheme::instance().isDark();
+    const int touch = UiScale::dp(BlopStyle::touchTargetMinDp());
     bool presetMatch = false;
     const auto presets =
         findChildren<QPushButton *>(QStringLiteral("NewNotePaperPreset"));
@@ -977,7 +1151,7 @@ void NewNoteDialog::refreshPaperSwatch()
         if (!sw || !c.isValid())
             return;
         sw->setIcon(QIcon(paintSwatch(c, selected, dark)));
-        sw->setIconSize(QSize(UiScale::dp(28), UiScale::dp(28)));
+        sw->setIconSize(QSize(touch, touch));
         sw->setStyleSheet(QStringLiteral(
             "QPushButton { background: transparent; border: none; padding: 0; }"));
     };
@@ -995,8 +1169,8 @@ void NewNoteDialog::refreshTemplateIcons()
 {
     if (!m_groupLayout)
         return;
-    constexpr int kIconW = 34;
-    constexpr int kIconH = 44;
+    constexpr int kIconW = 42;
+    constexpr int kIconH = 54;
     for (QAbstractButton *b : m_groupLayout->buttons()) {
         auto *tb = qobject_cast<QToolButton *>(b);
         if (!tb)
@@ -1030,6 +1204,7 @@ void NewNoteDialog::rebuildTagList()
     chipFont.setPixelSize(12);
     chipFont.setWeight(QFont::Medium);
     const QFontMetrics fm(chipFont);
+    const int chipH = UiScale::dp(BlopStyle::touchTargetMinDp());
     for (const QString &tag : catalog) {
         auto *chip = new QPushButton(tag, m_tagChipHost);
         chip->setObjectName(QStringLiteral("NewNoteTagChip"));
@@ -1038,7 +1213,7 @@ void NewNoteDialog::rebuildTagList()
         chip->setCursor(Qt::PointingHandCursor);
         chip->setFocusPolicy(Qt::NoFocus);
         chip->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
-        chip->setFixedHeight(UiScale::dp(28));
+        chip->setFixedHeight(chipH);
         chip->setMinimumWidth(fm.horizontalAdvance(tag) + UiScale::dp(40));
         auto *chipLay = new QHBoxLayout(chip);
         chipLay->setContentsMargins(UiScale::dp(12), 0, UiScale::dp(12), 0);
@@ -1061,6 +1236,7 @@ void NewNoteDialog::rebuildTagList()
         chipLay->addWidget(chipText, 0, Qt::AlignVCenter);
         m_tagGroup->addButton(chip);
         m_tagChipLay->addWidget(chip);
+        BlopRipple::attachPressFeedback(chip, 0.96);
     }
     m_tagChipLay->addStretch(1);
     applyChrome();
@@ -1112,6 +1288,7 @@ QStringList NewNoteDialog::selectedTags() const
 void NewNoteDialog::resizeEvent(QResizeEvent *event)
 {
     QDialog::resizeEvent(event);
+    updateStageLayout();
 }
 
 void NewNoteDialog::showEvent(QShowEvent *event)
@@ -1119,10 +1296,8 @@ void NewNoteDialog::showEvent(QShowEvent *event)
     QDialog::showEvent(event);
     setWindowOpacity(1.0);
     QTimer::singleShot(0, this, [this]() {
-        // Animiert zur bevorzugten Groesse: setPreferred* allein wird waehrend
-        // der laufenden Oeffnen-Animation verschluckt (Float-Pfad returnt in
-        // layoutContent frueh), animateCardToPreferred ersetzt sie sauber.
         applyHostModalSize(/*animate=*/true);
+        updateStageLayout();
         if (m_nameInput)
             m_nameInput->setFocus();
         refreshLivePreview();
