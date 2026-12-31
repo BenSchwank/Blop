@@ -31,6 +31,7 @@
 #include <QShowEvent>
 #include <QTimer>
 #include <QTouchEvent>
+#include <QVariant>
 #include <QVBoxLayout>
 
 #include <functional>
@@ -109,15 +110,16 @@ int BlopModal::execBlocking(QWidget *parent, QDialog *dlg, Mode mode,
   dlg->setAttribute(Qt::WA_TranslucentBackground, false);
   dlg->setAttribute(Qt::WA_DeleteOnClose, false);
 
-  auto *modal = present(parent, dlg, mode, QString(), preferredCardWidth);
+  qreal preferredHeightFrac = 0.0;
+  const QVariant heightProp = dlg->property("blopPreferredHeightFrac");
+  if (heightProp.isValid())
+    preferredHeightFrac = heightProp.toDouble();
+  else if (mode == Mode::Float && preferredCardWidth > 0 && preferredCardWidth <= 600)
+    preferredHeightFrac = 0.42;
+  auto *modal =
+      present(parent, dlg, mode, QString(), preferredCardWidth, preferredHeightFrac);
   if (!modal)
     return QDialog::Rejected;
-  if (mode == Mode::Float ||
-      (mode == Mode::Auto && modal)) {
-    // Neue Notiz pick default; dialog may grow after format choice.
-    if (preferredCardWidth > 0 && preferredCardWidth <= 600)
-      modal->setPreferredCardHeightFrac(0.58);
-  }
 
   int result = QDialog::Rejected;
   QEventLoop loop;
@@ -364,10 +366,13 @@ void BlopModal::animateCardToPreferred(int durationMs) {
   // Keep preferred values in sync so resizeEvent / layoutContent match.
   // Width/height already stored via setters; just animate geometry.
   const QRect start = m_card->geometry();
-  if ((start.topLeft() - target.topLeft()).manhattanLength() < 2 &&
-      qAbs(start.width() - target.width()) < 2 &&
-      qAbs(start.height() - target.height()) < 2) {
+  if (durationMs <= 0 || BlopMotion::reduceMotion() ||
+      ((start.topLeft() - target.topLeft()).manhattanLength() < 2 &&
+       qAbs(start.width() - target.width()) < 2 &&
+       qAbs(start.height() - target.height()) < 2)) {
     m_card->setGeometry(target);
+    layoutContent();
+    syncCardMask();
     return;
   }
   m_cardAnim = new QPropertyAnimation(m_card, "geometry", this);
@@ -749,6 +754,10 @@ void BlopModal::layoutContent() {
     const int y = (H - cardH) / 2;
     m_card->setGeometry(x, y, cardW, cardH);
   }
+  // Soft-shadow cards clip painting to a mask sized for the previous
+  // geometry. Step morphs that skip the geometry animation (reduce motion)
+  // otherwise leave the grown card clipped to the slim opening size.
+  syncCardMask();
 }
 
 void BlopModal::resizeEvent(QResizeEvent *event) {
@@ -811,6 +820,16 @@ void BlopModal::startOpenAnim() {
   });
   return;
 #else
+  if (BlopMotion::reduceMotion()) {
+    setWindowOpacity(1.0);
+    layoutContent();
+    if (m_card) {
+      m_card->show();
+      m_card->raise();
+    }
+    return;
+  }
+
   setWindowOpacity(0.0);
   m_backdropAnim = new QPropertyAnimation(this, "windowOpacity", this);
   m_backdropAnim->setDuration(kBackdropFadeMs);
@@ -844,6 +863,9 @@ void BlopModal::startOpenAnim() {
       auto *anim = qobject_cast<QPropertyAnimation *>(sender());
       if (anim && m_cardAnim == anim)
         m_cardAnim = nullptr;
+      // Size changes made while the enter animation ran were skipped.
+      layoutContent();
+      syncCardMask();
     });
     m_cardAnim->start();
   }

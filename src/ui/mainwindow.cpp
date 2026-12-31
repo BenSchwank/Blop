@@ -15480,7 +15480,8 @@ void MainWindow::onNewPage() {
   }
   auto createNote = [this, createDir](const QString &name, int format,
                                      const A4LayoutDialogResult &layoutResult,
-                                     const QStringList &tags = QStringList()) {
+                                     const QStringList &tags = QStringList(),
+                                     const QString &initialText = QString()) {
     const QString writeRoot =
         (!createDir.isEmpty() && QFileInfo(createDir).isDir())
             ? QFileInfo(createDir).absoluteFilePath()
@@ -15506,6 +15507,9 @@ void MainWindow::onNewPage() {
                QString::number(n++) + ").struct";
       }
       StrukturDocument doc = StrukturDocument::createEmpty(name);
+      if (!initialText.isEmpty() && !doc.blocks.isEmpty() &&
+          doc.blocks.first().type == StrukturBlock::Type::Paragraph)
+        doc.blocks.first().paragraph.text = initialText;
       if (!StrukturDocument::save(doc, path)) {
         BlopDialogs::notify(
             this, QStringLiteral("Notiz erstellen"),
@@ -15561,8 +15565,25 @@ void MainWindow::onNewPage() {
       out << (qint32)style;
       out << (qint32)40;
       out << paper;
-      out << (int)0;
-      out << (qint32)0;
+      out << (int)0;    // strokes
+      out << (qint32)0; // stickies
+      // V5 reader expects textCount next. Stickies are already written above.
+      if (!initialText.isEmpty()) {
+        out << (qint32)1; // texts
+        const QPointF pos(80, 80);
+        const qreal width = 420;
+        const QString html;
+        const QColor ink = paper.lightness() < 130 ? QColor(0xE8, 0xEA, 0xF0)
+                                                   : QColor(0x1F, 0x24, 0x2E);
+        const qint32 fontPt = 16;
+        const QString fontFamily;
+        const bool freeMove = true;
+        out << pos << width << html << initialText << ink << fontPt << fontFamily
+            << freeMove;
+      } else {
+        out << (qint32)0; // texts
+      }
+      out << (quint32)0xB10B1A6E << (qint32)0; // images
       file.close();
       mirrorNoteIfNeeded(path);
       if (!tags.isEmpty())
@@ -15592,6 +15613,15 @@ void MainWindow::onNewPage() {
     p.paperColor = layoutResult.paperColor.isValid() ? layoutResult.paperColor
                                                       : defaultPaper();
     p.backgroundType = qBound(0, layoutResult.backgroundType, 4);
+    if (!initialText.isEmpty()) {
+      TextObject t;
+      t.pos = QPointF(48, 88);
+      t.width = 420;
+      t.text = initialText;
+      t.color = p.paperColor.lightness() < 130 ? QColor(0xE8, 0xEA, 0xF0)
+                                               : QColor(0x1F, 0x24, 0x2E);
+      p.texts.append(t);
+    }
     note.pages.append(p);
     if (!NoteManager::saveNote(note, path)) {
       BlopDialogs::notify(
@@ -15609,7 +15639,7 @@ void MainWindow::onNewPage() {
   NewNoteDialog dlg(this);
   // Pick startet kompakt; Dialog wächst intern nach Formatwahl.
   BlopModal::Mode mode = BlopModal::Mode::Float;
-  int preferredW = UiScale::dp(520);
+  int preferredW = UiScale::dp(456);
   if (UiScale::isAndroidPhoneUi(this)) {
     mode = BlopModal::Mode::BottomSheet;
     preferredW = UiScale::androidScreenWidthPx(this);
@@ -15634,7 +15664,7 @@ void MainWindow::onNewPage() {
         dlg.paperColor().isValid() ? dlg.paperColor() : fallback;
   }
   createNote(dlg.getNoteName(), dlg.createFormat(), layoutResult,
-             dlg.selectedTags());
+             dlg.selectedTags(), dlg.initialText());
 }
 
 void MainWindow::onCreateFolder() {
@@ -25358,7 +25388,7 @@ void MainWindow::runOverlayGallery(const QString &root) {
          defer([this]() {
            NewNoteDialog dlg(this);
            BlopModal::execBlocking(this, &dlg, BlopModal::Mode::Float,
-                                   UiScale::dp(520));
+                                   UiScale::dp(456));
          });
          return true;
        },
