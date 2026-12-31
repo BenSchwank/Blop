@@ -6189,9 +6189,18 @@ bool MultiPageNoteView::importPdfPages(const QString &pdfPath) {
     for (int i = 0; i < count; ++i) {
       // Screen-DPI A4 raster; keeps import responsive while remaining sharp.
       QImage img = doc.render(i, QSize(pageW, pageH));
-      if (!img.isNull() && img.format() != QImage::Format_RGB32)
-        img = img.convertToFormat(QImage::Format_RGB32);
-      out.append(img);
+      if (img.isNull()) {
+        out.append(QImage());
+        continue;
+      }
+      // Qt Pdf paints onto a transparent page. Flattening alpha to RGB32
+      // turns that transparency black and hides the page content.
+      QImage page(img.size(), QImage::Format_RGB32);
+      page.fill(Qt::white);
+      QPainter fit(&page);
+      fit.drawImage(0, 0, img);
+      fit.end();
+      out.append(page);
     }
     return out;
   }));
