@@ -466,8 +466,11 @@ void CalendarDayView::buildOverlayHeader() {
   row1->addWidget(m_btnOverlayAdd, 0, Qt::AlignVCenter);
 
   m_btnClose = new QPushButton(QStringLiteral("✕"), m_overlayHeader);
+  m_btnClose->setObjectName(QStringLiteral("CalOverlayClose"));
   m_btnClose->setCursor(Qt::PointingHandCursor);
-  m_btnClose->setFixedSize(UiScale::dp(32), UiScale::dp(32));
+  m_btnClose->setFocusPolicy(Qt::NoFocus);
+  const int closeHit = UiScale::dp(BlopStyle::touchTargetMinDp());
+  m_btnClose->setFixedSize(closeHit, closeHit);
   connect(m_btnClose, &QPushButton::clicked, this, [this]() {
     if (BlopModal *modal = BlopModal::hostOf(this))
       modal->dismiss();
@@ -485,7 +488,6 @@ void CalendarDayView::buildOverlayHeader() {
   m_emptyBadge->setStyleSheet(QStringLiteral(
       "color: #9CA3AF; font-size: 12px; font-weight: 500; background: transparent;"));
   row2->addWidget(m_emptyBadge, 0, Qt::AlignVCenter);
-  row2->addStretch(1);
 
   auto *nav = new QWidget(m_overlayHeader);
   auto *navLay = new QHBoxLayout(nav);
@@ -524,7 +526,12 @@ void CalendarDayView::buildOverlayHeader() {
   });
   connect(today, &QPushButton::clicked, this,
           [this]() { setDate(QDate::currentDate()); });
+  // Keep day-nav on the left of the date row. The close button sits on the
+  // row above; a right-aligned › used to sit under ×, so a low close click
+  // advanced the day instead of dismissing the calendar.
+  row2->addSpacing(UiScale::dp(8));
   row2->addWidget(nav, 0, Qt::AlignVCenter);
+  row2->addStretch(1);
   col->addLayout(row2);
 
   m_overlayHeader->hide();
@@ -849,6 +856,17 @@ void CalendarDayView::resizeEvent(QResizeEvent *event) {
   QWidget::resizeEvent(event);
   if (m_mode == Mode::Day)
     rebuildDay();
+}
+
+void CalendarDayView::keyPressEvent(QKeyEvent *event) {
+  if (event->key() == Qt::Key_Escape || event->key() == Qt::Key_Back) {
+    if (BlopModal *modal = BlopModal::hostOf(this)) {
+      modal->dismiss();
+      event->accept();
+      return;
+    }
+  }
+  QWidget::keyPressEvent(event);
 }
 
 bool CalendarDayView::eventFilter(QObject *watched, QEvent *event) {

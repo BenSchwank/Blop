@@ -30,6 +30,7 @@ public:
   void setEditMode(bool on);
   bool editMode() const { return m_editMode; }
   void showCalendarMaximized();
+  bool calendarOverlayOpen() const { return m_calModal != nullptr; }
 
   /// Dev-Hook (BLOP_UI_OVERLAYS): oeffnet die Kopf-Menues direkt.
   void debugShowOverflowMenu() { showOverflowMenu(); }

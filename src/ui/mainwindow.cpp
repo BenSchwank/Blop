@@ -8977,6 +8977,26 @@ void MainWindow::setupUi() {
         if (qobject_cast<QLineEdit *>(QApplication::focusWidget()))
           return;
       }
+      BlopModal *topModal = nullptr;
+      const QObjectList kids = children();
+      for (int i = kids.size() - 1; i >= 0; --i) {
+        auto *modal = qobject_cast<BlopModal *>(kids.at(i));
+        if (modal && modal->isVisible()) {
+          topModal = modal;
+          break;
+        }
+      }
+      if (!topModal) {
+        const auto nested = findChildren<BlopModal *>();
+        for (BlopModal *modal : nested) {
+          if (modal && modal->isVisible())
+            topModal = modal;
+        }
+      }
+      if (topModal) {
+        topModal->dismiss();
+        return;
+      }
       if (m_libraryDetail && !m_libraryDetail->isCollapsed() &&
           m_rightStack && m_rightStack->currentWidget() == m_overviewContainer)
         m_libraryDetail->setCollapsed(true);
@@ -12054,7 +12074,6 @@ void MainWindow::setupSidebar() {
               // Open after the rail click finishes so the graph dialog is not
               // created inside QToolButton::mouseReleaseEvent.
               QTimer::singleShot(0, this, [this]() {
-                switchToApp(true);
                 openThoughtThreadsCanvas();
               });
 #endif
@@ -19252,8 +19271,10 @@ void MainWindow::openNotePath(const QString &absolutePath) {
         continue;
       QString tabPath = w->property("filePath").toString();
       if (tabPath.isEmpty()) {
-        if (auto *cv = w->findChild<CanvasView *>())
-          tabPath = cv->property("filePath").toString();
+        if (auto *cv = qobject_cast<CanvasView *>(w))
+          tabPath = cv->filePath();
+        else if (auto *cv = w->findChild<CanvasView *>())
+          tabPath = cv->filePath();
       }
       if (!sameNotePath(tabPath, abs))
         continue;
@@ -19628,7 +19649,14 @@ void MainWindow::openThoughtThreadsCanvas() {
     mirrorNoteIfNeeded(path);
   }
   const QString abs = QFileInfo(path).absoluteFilePath();
-  openNotePath(abs);
+  // The graph is an overlay. Opening it while the calendar card is up must
+  // not switch the page behind or spawn another Gedankenfäden tab.
+  const bool calendarOpen =
+      m_dashboardPage && m_dashboardPage->calendarOverlayOpen();
+  if (!calendarOpen) {
+    switchToApp(true);
+    openNotePath(abs);
+  }
   if (m_libraryIconRail)
     m_libraryIconRail->setActiveId(QStringLiteral("network"));
 
@@ -19817,12 +19845,14 @@ void MainWindow::onFileDoubleClicked(const QModelIndex &index) {
       canvas->setPenWidth(m_penWidth);
       canvas->setPenMode(m_penOnlyMode);
       canvas->setFilePath(path);
+      canvas->setProperty("filePath", QFileInfo(path).absoluteFilePath());
       canvas->loadFromFile();
       connect(canvas, &CanvasView::contentModified, this,
               &MainWindow::onContentModified);
 
       // Wrapper widget so we can overlay a 3-dot action button on top of the canvas
       QWidget *canvasWrapper = new QWidget(this);
+      canvasWrapper->setProperty("filePath", QFileInfo(path).absoluteFilePath());
       canvasWrapper->setContentsMargins(0,0,0,0);
       canvasWrapper->setStyleSheet(
           QStringLiteral("background-color: %1;")

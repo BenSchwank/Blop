@@ -105,6 +105,7 @@ BlopModal *BlopModal::present(QWidget *parent, QWidget *content, Mode mode,
       layer->raise();
     }
   }
+  modal->setFocus(Qt::OtherFocusReason);
   modal->startOpenAnim();
   return modal;
 }
@@ -942,6 +943,30 @@ bool BlopModal::eventFilter(QObject *watched, QEvent *event) {
     if (parentWidget())
       setGeometry(parentWidget()->rect());
     layoutContent();
+  }
+  // Window shortcuts can swallow Escape before this overlay sees it.
+  // Catch the key on the host window so the calendar card still closes.
+  if (m_parentFilterTarget == watched && event->type() == QEvent::KeyPress) {
+    auto *ke = static_cast<QKeyEvent *>(event);
+    if ((ke->key() == Qt::Key_Escape || ke->key() == Qt::Key_Back) &&
+        isVisible() && !m_dismissing) {
+      BlopModal *top = nullptr;
+      if (QWidget *host = parentWidget()) {
+        const QObjectList kids = host->children();
+        for (int i = kids.size() - 1; i >= 0; --i) {
+          auto *modal = qobject_cast<BlopModal *>(kids.at(i));
+          if (modal && modal->isVisible()) {
+            top = modal;
+            break;
+          }
+        }
+      }
+      if (top != this)
+        return false;
+      if (!dismissLocked())
+        dismiss();
+      return true;
+    }
   }
   return QWidget::eventFilter(watched, event);
 }
