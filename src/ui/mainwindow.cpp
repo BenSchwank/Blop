@@ -576,6 +576,17 @@ public:
     refreshFilter();
   }
 
+  // The grid root is a directory row. Search hides ordinary folders, so the
+  // open library folder (and its ancestors) must stay mapped or the view
+  // falls back to the filesystem root and shows a folder named "/".
+  void setPinnedRootPath(const QString &path) {
+    const QString next = QDir::cleanPath(path);
+    if (m_pinnedRoot == next)
+      return;
+    m_pinnedRoot = next;
+    refreshFilter();
+  }
+
   void setRequiredTags(const QStringList &tags) {
     if (m_tags == tags)
       return;
@@ -645,6 +656,9 @@ protected:
     if (path.contains(QLatin1String("/.blop-embeds/")) ||
         path.contains(QLatin1String("\\.blop-embeds\\")))
       return false;
+
+    if (isDir && isPinnedRootOrAncestor(path))
+      return true;
 
     // Favorites / Recent / Untagged: do not force every folder through.
     // Name/All still pass dirs so nested navigation stays mappable.
@@ -774,8 +788,20 @@ private:
     sort(0, m_sortOrder);
   }
 
+  bool isPinnedRootOrAncestor(const QString &path) const {
+    if (m_pinnedRoot.isEmpty() || path.isEmpty())
+      return false;
+    const QString dir = QDir::cleanPath(path);
+    if (dir == m_pinnedRoot)
+      return true;
+    if (dir == QLatin1String("/"))
+      return m_pinnedRoot.startsWith(QLatin1Char('/'));
+    return m_pinnedRoot.startsWith(dir + QLatin1Char('/'));
+  }
+
   QString m_search;
   QStringList m_tags;
+  QString m_pinnedRoot;
   SmartView m_smartView{SmartView::All};
   SortMode m_sortMode{SortMode::Name};
   Qt::SortOrder m_sortOrder{Qt::AscendingOrder};
@@ -12312,6 +12338,8 @@ void MainWindow::setupSidebar() {
             }
             if (m_libraryExplorer)
               m_libraryExplorer->setFilterText(t);
+            if (m_libraryExplorerMode)
+              applyLibraryFilters();
             // Library mode: filter sidebar nav rows only — not the note grid.
             if (m_navSidebar) {
               const QString needle = t.trimmed().toLower();
@@ -12954,6 +12982,7 @@ void MainWindow::setLibraryRootFromSource(const QModelIndex &sourceIndex) {
   } else if (m_libraryProxy) {
     if (m_fileListView->model() != m_libraryProxy)
       m_fileListView->setModel(m_libraryProxy);
+    static_cast<LibraryFilterProxy *>(m_libraryProxy)->setPinnedRootPath(path);
     QModelIndex proxyRoot = m_libraryProxy->mapFromSource(sourceIndex);
     if (!proxyRoot.isValid()) {
       // Proxy may lag one filter refresh behind; retry once.
@@ -12964,8 +12993,11 @@ void MainWindow::setLibraryRootFromSource(const QModelIndex &sourceIndex) {
       m_fileListView->setRootIndex(proxyRoot);
       if (m_libraryProxy->canFetchMore(proxyRoot))
         m_libraryProxy->fetchMore(proxyRoot);
-    } else
+    } else {
+      // An invalid root index is the filesystem root. Keep the previous
+      // library folder instead of showing a tile named "/".
       qWarning() << "setLibraryRootFromSource: invalid proxy root for" << path;
+    }
   } else {
     m_fileListView->setRootIndex(sourceIndex);
   }
@@ -13006,6 +13038,14 @@ void MainWindow::navigateLibraryToPath(const QString &path) {
   const QModelIndex idx =
       fromSet.isValid() ? fromSet : m_fileModel->index(abs);
   setLibraryRootFromSource(idx);
+  // QFileSystemModel does not emit directoryLoaded again for a folder that is
+  // already cached, so a fixed skeleton timer would otherwise hold the tiles.
+  const bool diskEmpty =
+      QDir(abs)
+          .entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden)
+          .isEmpty();
+  if (idx.isValid() && (m_fileModel->rowCount(idx) > 0 || diskEmpty))
+    setLibraryLoading(false);
   updateOverviewBackButton();
   updateLibraryHeader();
   updateSidebarBadges();
@@ -14166,8 +14206,13 @@ void MainWindow::applyLibraryFilters() {
   auto *proxy = static_cast<LibraryFilterProxy *>(m_libraryProxy);
   if (!proxy)
     return;
-  const QString search =
+  QString search =
       m_overviewSearchBar ? m_overviewSearchBar->text() : QString();
+#ifndef Q_OS_ANDROID
+  // Explorer filter is the visible search in that mode; tiles must match it.
+  if (m_libraryExplorerMode && m_sidebarSearch)
+    search = m_sidebarSearch->text();
+#endif
   const QStringList tags =
       m_libraryTagsPanel ? m_libraryTagsPanel->selectedTags() : QStringList();
   proxy->setSearchText(search);
@@ -14175,6 +14220,22 @@ void MainWindow::applyLibraryFilters() {
   if (m_libraryOrgBar) {
     proxy->setSmartView(
         static_cast<LibraryFilterProxy::SmartView>(m_libraryOrgBar->smartView()));
+  }
+  // Filter changes can drop the view root. Rebind the open library folder so
+  // clearing search restores the note tiles.
+  if (m_fileModel && m_fileListView &&
+      m_fileListView->model() == m_libraryProxy) {
+    QString path;
+    const QModelIndex viewRoot = m_fileListView->rootIndex();
+    if (viewRoot.isValid())
+      path = m_fileModel->filePath(proxy->mapToSource(viewRoot));
+    if (path.isEmpty() || !QFileInfo(path).isDir())
+      path = m_fileModel->rootPath();
+    if (path.isEmpty() || !QFileInfo(path).isDir())
+      path = m_rootPath;
+    const QModelIndex idx = m_fileModel->index(path);
+    if (idx.isValid())
+      setLibraryRootFromSource(idx);
   }
   updateSidebarBadges();
   updateLibraryHeader();
@@ -14555,25 +14616,39 @@ void MainWindow::updateSidebarBadges() {
       total = LibraryOrgStore::favoritePaths().size();
       favoritesEmpty = true;
     } else {
-      const QModelIndex viewRoot = m_fileListView->rootIndex();
+      QModelIndex viewRoot = m_fileListView->rootIndex();
       if (m_fileListView->model() == m_fileModel) {
         visible = m_fileModel->rowCount(viewRoot);
         total = visible;
       } else {
-        visible = m_libraryProxy ? m_libraryProxy->rowCount(viewRoot)
-                                 : m_fileModel->rowCount(viewRoot);
-        QModelIndex sourceRoot = viewRoot;
+        QModelIndex sourceRoot;
         if (m_libraryProxy && viewRoot.isValid())
           sourceRoot = m_libraryProxy->mapToSource(viewRoot);
-        else if (m_libraryProxy && !viewRoot.isValid())
-          sourceRoot = m_fileModel->index(m_fileModel->rootPath());
+        if (!sourceRoot.isValid()) {
+          const QString fallback =
+              !m_fileModel->rootPath().isEmpty() ? m_fileModel->rootPath()
+                                                : m_rootPath;
+          sourceRoot = m_fileModel->index(fallback);
+          if (m_libraryProxy && sourceRoot.isValid())
+            viewRoot = m_libraryProxy->mapFromSource(sourceRoot);
+        }
+        visible = m_libraryProxy ? m_libraryProxy->rowCount(viewRoot)
+                                 : m_fileModel->rowCount(sourceRoot);
         total = m_fileModel->rowCount(sourceRoot);
       }
     }
     if (visible == 0) {
-      const bool searchActive =
+      const bool overviewSearch =
           m_overviewSearchBar &&
           !m_overviewSearchBar->text().trimmed().isEmpty();
+#ifndef Q_OS_ANDROID
+      const bool explorerSearch =
+          m_libraryExplorerMode && m_sidebarSearch &&
+          !m_sidebarSearch->text().trimmed().isEmpty();
+#else
+      const bool explorerSearch = false;
+#endif
+      const bool searchActive = overviewSearch || explorerSearch;
       const bool filtered =
           favoritesEmpty ? false
                          : (cloudEmpty ? searchActive : (total > 0));
@@ -15173,8 +15248,25 @@ void MainWindow::setLibraryLoading(bool on, bool immediate) {
     // Kurze Ladevorgaenge (Ordner im Cache) sollen nicht aufblitzen.
     QTimer::singleShot(120, this, reveal);
   }
-  // Der Dateisystem-Scan meldet bereits geladene Ordner nicht erneut —
-  // das Skeleton darf deshalb nie haengen bleiben.
+  // Der Dateisystem-Scan meldet bereits geladene Ordner nicht erneut.
+  // Sofort pruefen, sonst bleibt das Skeleton bis zum Sicherheits-Timeout.
+  QTimer::singleShot(0, this, [this, epoch]() {
+    if (epoch != m_libraryLoadEpoch || !m_fileModel)
+      return;
+    const QString path = !m_pendingLibraryRootPath.isEmpty()
+                             ? m_pendingLibraryRootPath
+                             : m_fileModel->rootPath();
+    if (path.isEmpty())
+      return;
+    const QModelIndex idx = m_fileModel->index(path);
+    const bool diskEmpty =
+        QDir(path)
+            .entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden)
+            .isEmpty();
+    if (idx.isValid() && (m_fileModel->rowCount(idx) > 0 || diskEmpty))
+      setLibraryLoading(false);
+  });
+  // Sicherheitsnetz, falls directoryLoaded ausbleibt.
   QTimer::singleShot(2500, this, [this, epoch]() {
     if (epoch == m_libraryLoadEpoch)
       setLibraryLoading(false);
@@ -22862,6 +22954,7 @@ void MainWindow::applyLibrarySidebarMode() {
   }
   if (m_libraryModeSwitch)
     m_libraryModeSwitch->show();
+  applyLibraryFilters();
 #else
   Q_UNUSED(m_libraryExplorerMode);
 #endif
