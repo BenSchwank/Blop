@@ -37,6 +37,7 @@ signals:
 private:
   void applyChrome();
   void refreshEmptyState();
+  void rebindRootIndex();
   QString pathFor(const QModelIndex &viewIndex) const;
 
   QTreeView *m_tree{nullptr};
@@ -48,4 +49,5 @@ private:
   QToolButton *m_btnNewNote{nullptr};
   QColor m_accent;
   QString m_filterText;
+  QString m_rootPath;
 };
