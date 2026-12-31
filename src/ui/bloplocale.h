@@ -6,6 +6,7 @@
 #include <QString>
 
 /// App UI/date locale — chosen in Settings (Darstellung), never mixed per widget.
+/// Unset preference defaults to German so dates and greetings match the German UI.
 class BlopLocale : public QObject {
   Q_OBJECT
 public:

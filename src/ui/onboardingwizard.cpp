@@ -886,7 +886,7 @@ void OnboardingWizard::buildPages() {
   storageLay->addWidget(bodyLabel(
       QStringLiteral(
           "Auf dem Handy bleiben Notizen auf dem Gerät. Web-Clouds öffnest "
-          "du später in der Sidebar — ein Sync-Ordner wird hier nicht "
+          "du später in der Seitenleiste — ein Sync-Ordner wird hier nicht "
           "verknüpft. „Nur Cloud“ und „Beides“ merken wir uns als lokal, "
           "bis ein Ordner verfügbar ist."),
       storageCol));
@@ -981,7 +981,7 @@ void OnboardingWizard::buildPages() {
           "Die Bibliothek zeigt deine Dateien. Mehrere Notizen markierst du "
           "und verschiebst sie mit Entf in den Papierkorb — dort kannst du "
           "sie wiederherstellen.\n\n"
-          "Tags filterst du in der Sidebar unter CLOUD. CLOUD selbst öffnet "
+          "Tags filterst du in der Seitenleiste unter Cloud. Cloud selbst öffnet "
           "Web-Clouds und synchronisiert die Notizen nicht von allein."),
       libCol));
   m_stack->addWidget(centered(m_stack, libCol));

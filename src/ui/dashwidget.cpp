@@ -36,7 +36,6 @@
 #include <QBoxLayout>
 #include <functional>
 #include <QLabel>
-#include <QLocale>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -1861,7 +1860,8 @@ QWidget *DashWidget::buildToday() {
   const QDate today = QDate::currentDate();
   const QDateTime now = QDateTime::currentDateTime();
   if (m_calRange)
-    m_calRange->setText(QLocale().toString(today, QStringLiteral("ddd, d. MMM")));
+    m_calRange->setText(BlopLocale::instance().formatDate(
+        today, QStringLiteral("ddd, d. MMM")));
 
   auto *body = new QWidget();
   auto *lay = new QVBoxLayout(body);
@@ -2437,7 +2437,7 @@ QWidget *DashWidget::buildFocus() {
   presetLink->setFlat(true);
   presetLink->setCursor(Qt::PointingHandCursor);
   presetLink->setStyleSheet(quietLinkQss());
-  presetLink->setToolTip(tr("Preset wählen"));
+  presetLink->setToolTip(tr("Vorlage wählen"));
   connect(presetLink, &QPushButton::clicked, this, [this, presetLink]() {
     auto &svc2 = FocusTimerService::instance();
     QMenu menu(presetLink);
@@ -2716,24 +2716,24 @@ QWidget *DashWidget::buildCalendar() {
   // Header range label per view.
   if (m_calRange) {
     if (m_calView == QLatin1String("monat")) {
-      m_calRange->setText(QLocale().toString(
+      m_calRange->setText(BlopLocale::instance().formatDate(
           QDate(m_calSelected.year(), m_calSelected.month(), 1),
           QStringLiteral("MMMM yyyy")));
     } else if (m_calView == QLatin1String("woche")) {
       const QDate mon = m_calSelected.addDays(1 - m_calSelected.dayOfWeek());
-      m_calRange->setText(QStringLiteral("%1 – %2")
-                              .arg(QLocale().toString(
-                                  mon, QStringLiteral("d. MMM")),
-                                   QLocale().toString(
-                                       mon.addDays(6),
-                                       QStringLiteral("d. MMM yyyy"))));
+      m_calRange->setText(
+          QStringLiteral("%1 – %2")
+              .arg(BlopLocale::instance().formatDate(mon,
+                                                     QStringLiteral("d. MMM")),
+                   BlopLocale::instance().formatDate(
+                       mon.addDays(6), QStringLiteral("d. MMM yyyy"))));
     } else {
-      m_calRange->setText(QStringLiteral("%1 – %2")
-                              .arg(QLocale().toString(
-                                  m_calSelected, QStringLiteral("d. MMM")),
-                                   QLocale().toString(
-                                       m_calSelected.addDays(6),
-                                       QStringLiteral("d. MMM"))));
+      m_calRange->setText(
+          QStringLiteral("%1 – %2")
+              .arg(BlopLocale::instance().formatDate(m_calSelected,
+                                                     QStringLiteral("d. MMM")),
+                   BlopLocale::instance().formatDate(
+                       m_calSelected.addDays(6), QStringLiteral("d. MMM"))));
     }
   }
 

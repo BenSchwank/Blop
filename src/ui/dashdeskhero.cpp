@@ -41,7 +41,7 @@ DashDeskHero::DashDeskHero(const QString &bannerId, QWidget *parent)
   m_btnPick->setCursor(Qt::PointingHandCursor);
   m_btnPick->setVisible(false);
   m_btnPick->setFixedHeight(UiScale::dp(BlopStyle::touchTargetMinDp()));
-  m_btnPick->setToolTip(QStringLiteral("Wash oder eigenes Bild"));
+  m_btnPick->setToolTip(QStringLiteral("Schleier oder eigenes Bild"));
   connect(m_btnPick, &QPushButton::clicked, this,
           &DashDeskHero::showLibraryMenu);
 
@@ -296,9 +296,9 @@ void DashDeskHero::showLibraryMenu() {
     it.checked = (w == m_wash);
     items.push_back(it);
   };
-  addWash(QStringLiteral("Wash: Soft"), Wash::Soft);
-  addWash(QStringLiteral("Wash: Mist"), Wash::Mist);
-  addWash(QStringLiteral("Wash: Dusk"), Wash::Dusk);
+  addWash(QStringLiteral("Schleier: Sanft"), Wash::Soft);
+  addWash(QStringLiteral("Schleier: Nebel"), Wash::Mist);
+  addWash(QStringLiteral("Schleier: Dämmerung"), Wash::Dusk);
 
   BlopInWindowMenu::Item sep;
   sep.separator = true;
@@ -334,7 +334,7 @@ void DashDeskHero::showSecondaryMenu() {
   }
 
   BlopInWindowMenu::Item reset;
-  reset.label = QStringLiteral("Bild / Wash zurücksetzen");
+  reset.label = QStringLiteral("Bild / Schleier zurücksetzen");
   reset.glyph = QStringLiteral("undo");
   reset.handler = [this]() { resetCover(); };
   items.push_back(reset);

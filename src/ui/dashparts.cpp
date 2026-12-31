@@ -1,6 +1,7 @@
 #include "dashparts.h"
 
 #include "blop_theme.h"
+#include "bloplocale.h"
 #include "blopstyle.h"
 #include "libraryorgstore.h"
 #include "moderntoolbar.h"
@@ -1807,7 +1808,7 @@ void FocusWeekChart::paintEvent(QPaintEvent *) {
   const qreal x0 = (width() - span) / 2.0;
   QFont dayFont = font();
   dayFont.setPixelSize(UiScale::dp(8));
-  const QLocale loc;
+  const QLocale loc = BlopLocale::instance().locale();
   for (int i = 0; i < 7; ++i) {
     const qreal x = x0 + i * (bw + gap);
     const bool today = i == todayIdx;
@@ -2041,7 +2042,8 @@ void WeekHeader::paintEvent(QPaintEvent *) {
   for (int i = 0; i < 7; ++i) {
     const QDate d = m_monday.addDays(i);
     const QRectF hd(axisW + i * colW, 0, colW, height());
-    const QString txt = QLocale().toString(d, QStringLiteral("ddd d."));
+    const QString txt =
+        BlopLocale::instance().formatDate(d, QStringLiteral("ddd d."));
     p.setFont(hf);
     if (d == today) {
       const QFontMetrics fm(hf);
@@ -2140,7 +2142,7 @@ void WeekGrid::paintEvent(QPaintEvent *) {
       const bool isToday = d == today;
       p.setFont(hf);
       const QString txt =
-          QLocale().toString(d, QStringLiteral("ddd d."));
+          BlopLocale::instance().formatDate(d, QStringLiteral("ddd d."));
       if (isToday) {
         const QFontMetrics fm(hf);
         const qreal pw = fm.horizontalAdvance(txt) + UiScale::dp(12);
@@ -2346,7 +2348,8 @@ void AgendaList::setStart(const QDate &start, int days) {
                                     ? DashParts::accent().name(QColor::HexRgb)
                                     : DashParts::inkCss()));
     hl->addWidget(num, 0, Qt::AlignBottom);
-    QString sub = QLocale().toString(d, QStringLiteral("dddd, MMMM"));
+    QString sub =
+        BlopLocale::instance().formatDate(d, QStringLiteral("dddd, MMMM"));
     if (d == today)
       sub = QStringLiteral("Heute · ") + sub;
     else if (d == today.addDays(1))

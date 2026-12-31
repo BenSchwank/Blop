@@ -174,7 +174,7 @@ QString DashRightRail::moduleTitle(const QString &id) {
       {QStringLiteral("nextup"), QStringLiteral("Als Nächstes")},
       {QStringLiteral("focus"), QStringLiteral("Fokus")},
       {QStringLiteral("capture"), QStringLiteral("Schnellnotiz")},
-      {QStringLiteral("shortcuts"), QStringLiteral("Shortcuts")},
+      {QStringLiteral("shortcuts"), QStringLiteral("Schnellzugriff")},
       {QStringLiteral("search"), QStringLiteral("Suche")},
       {QStringLiteral("favorites"), QStringLiteral("Favoriten")},
       {QStringLiteral("recent"), QStringLiteral("Zuletzt")},
@@ -837,7 +837,10 @@ QWidget *DashRightRail::buildNextUpContent() {
       const QString when =
           e.allDay ? BlopLocale::instance().formatDate(e.start.date(),
                                                        QStringLiteral("d. MMM"))
-                   : e.start.toString(QStringLiteral("ddd · HH:mm"));
+                   : QStringLiteral("%1 · %2")
+                         .arg(BlopLocale::instance().formatDate(
+                                  e.start.date(), QStringLiteral("ddd")),
+                              e.start.time().toString(QStringLiteral("HH:mm")));
       auto *meta = new QLabel(when, col);
       meta->setStyleSheet(
           QStringLiteral("color: %1; font-size: 11px; background: transparent;")

@@ -98,7 +98,7 @@ FocusTimerService::FocusTimerService(QObject *parent) : QObject(parent) {
 
 QVector<FocusTimerService::Preset> FocusTimerService::builtinPresets() {
   return {{QStringLiteral("Pomodoro"), 25, 5, 15, 4},
-          {QStringLiteral("Deep Work"), 50, 10, 20, 2},
+          {QStringLiteral("Tiefenarbeit"), 50, 10, 20, 2},
           {QStringLiteral("Kurz"), 15, 3, 10, 4}};
 }
 
@@ -115,6 +115,8 @@ void FocusTimerService::load() {
   m_activePreset =
       st.value(QStringLiteral("activePreset"), QStringLiteral("Pomodoro"))
           .toString();
+  if (m_activePreset == QLatin1String("Deep Work"))
+    m_activePreset = QStringLiteral("Tiefenarbeit");
   const QJsonDocument doc = QJsonDocument::fromJson(
       st.value(QStringLiteral("presets")).toByteArray());
   m_userPresets.clear();
