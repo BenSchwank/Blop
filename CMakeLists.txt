@@ -90,11 +90,12 @@ elseif(BLOP_DESKTOP_WEBENGINE)
     # error instead of a nested WebEngineWidgets failure.
     find_package(Qt6 REQUIRED COMPONENTS WebChannel)
     find_package(Qt6 REQUIRED COMPONENTS WebEngineWidgets)
-    # PDF support for import — required on desktop so Windows builds don't
-    # ship with a dead "PDF-Unterstützung nicht verfügbar" path.
-    find_package(Qt6 REQUIRED COMPONENTS Pdf)
-else()
-    message(STATUS "Desktop WebEngine/Pdf disabled — study and PDF-import features will be unavailable.")
+endif()
+
+# PDF import uses Qt Pdf and does not need WebEngine. Keep it available when
+# the desktop WebEngine option is off, as long as the Qt kit ships Pdf.
+if(NOT ANDROID)
+    find_package(Qt6 QUIET COMPONENTS Pdf)
 endif()
 
 qt_add_executable(Blop
@@ -573,6 +574,9 @@ elseif(BLOP_DESKTOP_WEBENGINE)
     # Desktop: WebEngine linken und Define setzen
     target_link_libraries(Blop PRIVATE Qt6::WebEngineWidgets)
     target_compile_definitions(Blop PRIVATE BLOP_HAS_WEBENGINE)
+endif()
+
+if(NOT ANDROID AND TARGET Qt6::Pdf)
     target_link_libraries(Blop PRIVATE Qt6::Pdf)
     target_compile_definitions(Blop PRIVATE BLOP_HAS_PDF)
 endif()

@@ -1,12 +1,16 @@
 #include "documenttabbar.h"
 
+#include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QRegion>
+#include <QResizeEvent>
 #include <QPropertyAnimation>
 #include <QPushButton>
 #include <QScrollArea>
@@ -155,10 +159,25 @@ DocumentTab::DocumentTab(const QString &title, const QString &iconName,
   refreshChromeStyle();
 }
 
+void DocumentTab::syncJoinedHeight() {
+  if (m_readingMarkMode && m_noteChromeMode)
+    setFixedHeight(UiScale::dp(44));
+  else if (m_readingMarkMode)
+    setFixedHeight(UiScale::dp(32));
+  else
+    setFixedHeight(UiScale::dp(36));
+  if (QLayout *lay = layout()) {
+    const bool joined = m_readingMarkMode && m_noteChromeMode && m_active;
+    const int ear = joined ? UiScale::dp(8) : 0;
+    lay->setContentsMargins(UiScale::dp(12) + ear, 0, UiScale::dp(8) + ear, 0);
+  }
+}
+
 void DocumentTab::setNoteChromeMode(bool on) {
   if (m_noteChromeMode == on)
     return;
   m_noteChromeMode = on;
+  syncJoinedHeight();
   refreshChromeStyle();
   update();
 }
@@ -167,9 +186,8 @@ void DocumentTab::setReadingMarkMode(bool on) {
   if (m_readingMarkMode == on)
     return;
   m_readingMarkMode = on;
-  // Reading-mark tabs sit flush on the bar bottom so concave ears morph in.
-  const int tabH = UiScale::dp(on ? 32 : 36);
-  setFixedHeight(tabH);
+  // Joined note tabs fill the title bar so the active bookmark meets the note.
+  syncJoinedHeight();
   if (auto *iconLbl = findChild<QLabel *>(QStringLiteral("DocumentTabIcon"))) {
     if (on) {
       iconLbl->show();
@@ -191,16 +209,19 @@ void DocumentTab::setReadingMarkMode(bool on) {
 
 void DocumentTab::refreshChromeStyle() {
   const bool darkBar = m_readingMarkMode && readingMarkUsesDarkBar();
+  const bool joined = m_readingMarkMode && m_noteChromeMode && m_active;
+  const bool joinedDark = joined && NoteChrome::canvasBg().lightness() < 148;
   const bool studioActive =
       m_readingMarkMode && m_noteChromeMode && m_active && darkBar;
   const QColor fg =
-      m_readingMarkMode
-          ? (m_active ? (studioActive || darkBar ? QColor(0xF8, 0xFA, 0xFC)
-                                                 : QColor(0x1C, 0x1E, 0x24))
-                      : (darkBar ? QColor(0xB0, 0xB6, 0xC2)
-                                 : QColor(0x6B, 0x72, 0x80)))
-          : (m_noteChromeMode ? NoteChrome::textPrimary()
-                              : BlopTheme::textPrimary());
+      joined ? (joinedDark ? QColor(0xF8, 0xFA, 0xFC) : QColor(0x1C, 0x1E, 0x24))
+             : m_readingMarkMode
+                   ? (m_active ? (studioActive || darkBar ? QColor(0xF8, 0xFA, 0xFC)
+                                                          : QColor(0x1C, 0x1E, 0x24))
+                               : (darkBar ? QColor(0xB0, 0xB6, 0xC2)
+                                          : QColor(0x6B, 0x72, 0x80)))
+                   : (m_noteChromeMode ? NoteChrome::textPrimary()
+                                       : BlopTheme::textPrimary());
   if (auto *iconLbl = findChild<QLabel *>(QStringLiteral("DocumentTabIcon"))) {
     const QColor accent =
         m_accentColor.isValid()
@@ -229,11 +250,14 @@ void DocumentTab::refreshChromeStyle() {
   }
   if (auto *closeBtn =
           findChild<QPushButton *>(QStringLiteral("DocumentTabClose"))) {
-    const QString idle = m_readingMarkMode
-                             ? QStringLiteral("#9CA3AF")
-                             : (m_noteChromeMode
-                                    ? NoteChrome::textSecondary().name(QColor::HexRgb)
-                                    : BlopTheme::textTertiary().name(QColor::HexRgb));
+    const QString idle =
+        joined && !joinedDark
+            ? QStringLiteral("#5C6370")
+            : (m_readingMarkMode
+                   ? QStringLiteral("#9CA3AF")
+                   : (m_noteChromeMode
+                          ? NoteChrome::textSecondary().name(QColor::HexRgb)
+                          : BlopTheme::textTertiary().name(QColor::HexRgb)));
     const QString hoverFg =
         m_readingMarkMode
             ? QStringLiteral("#F87171")
@@ -256,8 +280,9 @@ void DocumentTab::refreshChromeStyle() {
                        "  background-color: %3; color: %2;"
                        "}")
             .arg(idle, hoverFg, hoverBg));
-    // Keep hover-only visibility when chrome refreshes.
-    closeBtn->setVisible(m_hovered || closeBtn->underMouse() ||
+    // Drawboard keeps the close mark on every document tab.
+    closeBtn->setVisible(m_noteChromeMode || m_hovered ||
+                         closeBtn->underMouse() ||
                          (m_noteChromeMode && m_active));
     // Close visibility changes layout width — always re-fit so ✕ never
     // overlaps the trailing title glyphs (e.g. "3)").
@@ -301,7 +326,9 @@ void DocumentTab::setActive(bool active, const QColor &accent) {
     return;
   m_active = active;
   m_accentColor = accent;
+  syncJoinedHeight();
   refreshChromeStyle();
+  setFixedWidth(sizeHint().width());
   update();
 }
 
@@ -332,7 +359,8 @@ QSize DocumentTab::sizeHint() const {
           w += UiScale::dp(8) + UiScale::dp(16);
       }
     }
-    return QSize(qMin(w, tabMaxWidthPx()), UiScale::dp(32));
+    const int h = m_noteChromeMode ? UiScale::dp(44) : UiScale::dp(32);
+    return QSize(qMin(w, tabMaxWidthPx()), h);
   }
   QFontMetrics fm(font());
   const QString shown = m_textLbl ? m_textLbl->text() : m_title;
@@ -353,23 +381,24 @@ void DocumentTab::paintEvent(QPaintEvent *) {
   p.setRenderHint(QPainter::Antialiasing);
 
   if (m_readingMarkMode && m_noteChromeMode) {
-    // Studio pill on charcoal title bar.
-    const QRectF r = QRectF(rect()).adjusted(1, 1, -1, -1);
-    QPainterPath path;
-    path.addRoundedRect(r, 8, 8);
     const bool darkBar = readingMarkUsesDarkBar();
     p.setPen(Qt::NoPen);
     if (m_active) {
-      p.setBrush(readingMarkActiveFill(true));
-      p.drawPath(path);
-      p.setPen(QPen(QColor(255, 255, 255, 36), 1.0));
-      p.setBrush(Qt::NoBrush);
-      p.drawPath(path);
-    } else if (m_hovered) {
-      p.setBrush(darkBar ? QColor(255, 255, 255, 28) : QColor(0xF3, 0xF4, 0xF6));
-      p.drawPath(path);
+      // Bookmark of the open note: same fill as the canvas, flush to the
+      // bottom so the tab joins the note with no title-bar gap.
+      const QRectF r = QRectF(rect());
+      p.fillPath(chromeTabPath(r, UiScale::dp(8), UiScale::dp(9)),
+                 NoteChrome::canvasBg());
     } else {
-      p.setBrush(darkBar ? QColor(255, 255, 255, 18) : QColor(0xF3, 0xF4, 0xF6));
+      // Inactive notes stay Drawboard pills, inset above the canvas join.
+      const QRectF r =
+          QRectF(rect()).adjusted(0.5, UiScale::dp(7), -0.5, -UiScale::dp(7));
+      QPainterPath path;
+      path.addRoundedRect(r, 7, 7);
+      p.setBrush(m_hovered ? (darkBar ? QColor(255, 255, 255, 22)
+                                      : QColor(0xF3, 0xF4, 0xF6))
+                           : (darkBar ? QColor(255, 255, 255, 10)
+                                      : QColor(0xF7, 0xF8, 0xFA)));
       p.drawPath(path);
     }
     return;
@@ -507,8 +536,8 @@ void DocumentTab::syncCloseButtonVisibility() {
   auto *closeBtn = findChild<QPushButton *>(QStringLiteral("DocumentTabClose"));
   if (!closeBtn)
     return;
-  const bool show =
-      m_hovered || closeBtn->underMouse() || (m_noteChromeMode && m_active);
+  const bool show = m_noteChromeMode || m_hovered || closeBtn->underMouse() ||
+                    (m_noteChromeMode && m_active);
   if (closeBtn->isVisible() == show)
     return;
   closeBtn->setVisible(show);
@@ -658,11 +687,23 @@ void DocumentTabBar::setTabText(int index, const QString &title) {
   m_tabs[index]->setTitle(title);
   syncScrollToContent();
   updateIndicator(false);
+  updateGeometry();
 }
 
 void DocumentTabBar::syncScrollToContent() {
   if (!m_scroll || !m_scrollContent)
     return;
+  if (m_paperSlipMode) {
+    const int w = paperSlipWidth();
+    if (m_homeTab)
+      m_homeTab->hide();
+    if (m_scroll)
+      m_scroll->hide();
+    setFixedWidth(w);
+    return;
+  }
+  if (m_scroll)
+    m_scroll->show();
   int contentW = 0;
   for (DocumentTab *t : m_tabs)
     contentW += t->sizeHint().width() + UiScale::dp(6);
@@ -670,6 +711,46 @@ void DocumentTabBar::syncScrollToContent() {
   m_scrollContent->setFixedWidth(contentW);
   // Cap the viewport to content so Preferred layout packs against "+".
   m_scroll->setFixedWidth(contentW);
+}
+
+QString DocumentTabBar::tabTitle(int index) const {
+  if (index < 0 || index >= m_tabs.size() || !m_tabs[index])
+    return {};
+  return m_tabs[index]->title();
+}
+
+namespace {
+int paperSlipOuterWidth(const QString &title) {
+  QFont f;
+  f.setPixelSize(UiScale::dp(13));
+  f.setWeight(QFont::DemiBold);
+  const QString shown =
+      title.isEmpty() ? QStringLiteral("Notiz") : title;
+  const int textW =
+      qMin(QFontMetrics(f).horizontalAdvance(shown), UiScale::dp(180));
+  // Spine plus a book wider than the slip, so the page block stays visible
+  // on both sides of the hanging paper.
+  // Book stays wider than the slip. The slip itself must still fit the
+  // title, the close mark, and the folded corner.
+  return qBound(UiScale::dp(176),
+                UiScale::dp(28) + UiScale::dp(16) + textW + UiScale::dp(56),
+                UiScale::dp(280));
+}
+} // namespace
+
+int DocumentTabBar::paperSlipWidth() const {
+  QString title = QStringLiteral("Notiz");
+  if (m_currentIndex >= 0 && m_currentIndex < m_tabs.size() && m_tabs[m_currentIndex])
+    title = m_tabs[m_currentIndex]->title();
+  return paperSlipOuterWidth(title);
+}
+
+void DocumentTabBar::setPaperSlipMode(bool on) {
+  if (m_paperSlipMode == on)
+    return;
+  m_paperSlipMode = on;
+  syncScrollToContent();
+  updateGeometry();
 }
 
 int DocumentTabBar::currentIndex() const { return m_currentIndex; }
@@ -716,6 +797,37 @@ void DocumentTabBar::setTabTitle(int index, const QString &title) {
   if (index < 0 || index >= m_tabs.size() || !m_tabs[index])
     return;
   m_tabs[index]->setTitle(title);
+  if (m_paperSlipMode)
+    syncScrollToContent();
+}
+
+void DocumentTabBar::syncJoinedChrome() {
+  const int h = UiScale::dp((m_readingMarkMode && m_noteChromeMode) ? 44 : 40);
+  setFixedHeight(h);
+  if (m_scroll)
+    m_scroll->setFixedHeight(h);
+  if (m_scrollContent)
+    m_scrollContent->setFixedHeight(h);
+  if (m_homeTab)
+    m_homeTab->syncJoinedHeight();
+  for (DocumentTab *tab : m_tabs) {
+    if (tab)
+      tab->syncJoinedHeight();
+  }
+  if (m_tabsLayout) {
+    if (m_readingMarkMode && m_noteChromeMode) {
+      // Active bookmark reaches the bar bottom; inactive pills stay inset.
+      m_tabsLayout->setContentsMargins(UiScale::dp(2), 0, UiScale::dp(2), 0);
+      m_tabsLayout->setSpacing(UiScale::dp(4));
+      m_tabsLayout->setAlignment(Qt::AlignBottom);
+    } else {
+      m_tabsLayout->setContentsMargins(0, UiScale::dp(m_readingMarkMode ? 4 : 2),
+                                       0, UiScale::dp(m_readingMarkMode ? 4 : 2));
+      m_tabsLayout->setSpacing(UiScale::dp(m_readingMarkMode ? 8 : 6));
+      m_tabsLayout->setAlignment(Qt::Alignment());
+    }
+  }
+  syncScrollToContent();
 }
 
 void DocumentTabBar::setNoteChromeMode(bool on) {
@@ -728,6 +840,7 @@ void DocumentTabBar::setNoteChromeMode(bool on) {
     m_homeTab->setNoteChromeMode(on);
   for (DocumentTab *tab : m_tabs)
     tab->setNoteChromeMode(on);
+  syncJoinedChrome();
   updateIndicator(false);
 }
 
@@ -735,20 +848,11 @@ void DocumentTabBar::setReadingMarkMode(bool on) {
   if (m_readingMarkMode == on)
     return;
   m_readingMarkMode = on;
-  setFixedHeight(UiScale::dp(40));
-  if (m_scroll)
-    m_scroll->setFixedHeight(UiScale::dp(40));
-  if (m_scrollContent)
-    m_scrollContent->setFixedHeight(UiScale::dp(40));
   if (m_homeTab)
     m_homeTab->setReadingMarkMode(on);
   for (DocumentTab *tab : m_tabs)
     tab->setReadingMarkMode(on);
-  if (m_tabsLayout) {
-    // Top inset only — bottom flush so the active tab morphs into the strip.
-    m_tabsLayout->setContentsMargins(0, UiScale::dp(6), 0, 0);
-    m_tabsLayout->setSpacing(UiScale::dp(on ? 8 : 6));
-  }
+  syncJoinedChrome();
   if (m_indicator)
     m_indicator->setVisible(!on);
   updateIndicator(false);
@@ -779,8 +883,11 @@ void DocumentTabBar::setCurrentIndex(int index) {
   m_currentIndex = index;
   if (m_currentIndex >= 0)
     m_tabs[m_currentIndex]->setActive(true, m_accentColor);
+  syncScrollToContent();
   updateIndicator(true);
   ensureTabVisible(m_currentIndex);
+  if (m_paperSlipMode)
+    syncScrollToContent();
   emit currentChanged(m_currentIndex);
 }
 
@@ -902,4 +1009,227 @@ DocumentTab *DocumentTabBar::tabAt(int index) const {
   if (index < 0 || index >= m_tabs.size())
     return nullptr;
   return m_tabs[index];
+}
+
+NotePaperSlip::NotePaperSlip(QWidget *parent) : QWidget(parent) {
+  // A shaped mask keeps the hanging paper visible on opaque X11 surfaces.
+  // WA_TranslucentBackground stayed blank there until a modal forced a repaint.
+  setAttribute(Qt::WA_NoSystemBackground, true);
+  setAttribute(Qt::WA_OpaquePaintEvent, false);
+  setAutoFillBackground(false);
+  setMouseTracking(true);
+  setCursor(Qt::ArrowCursor);
+}
+
+void NotePaperSlip::setTitle(const QString &title) {
+  if (m_title == title)
+    return;
+  m_title = title;
+  updateGeometry();
+  updateSlipMask();
+  update();
+}
+
+void NotePaperSlip::setOpenCount(int count) {
+  m_openCount = qMax(1, count);
+  updateSlipMask();
+  update();
+}
+
+int NotePaperSlip::bookHeight() const { return UiScale::dp(28); }
+
+int NotePaperSlip::hangHeight() const { return UiScale::dp(78); }
+
+QSize NotePaperSlip::slipSize() const {
+  return QSize(paperSlipOuterWidth(m_title), bookHeight() + hangHeight());
+}
+
+QRectF NotePaperSlip::bookRect() const {
+  return QRectF(0.5, 0.5, width() - UiScale::dp(2), bookHeight() - 1);
+}
+
+QRectF NotePaperSlip::slipRect() const {
+  // Narrower than the book, pulled out of the page block and hanging
+  // straight down like a paper slip rather than a rounded tag.
+  const qreal left = UiScale::dp(28);
+  const qreal right = width() - UiScale::dp(16);
+  return QRectF(left, UiScale::dp(14), right - left,
+                height() - UiScale::dp(14) - UiScale::dp(1));
+}
+
+QRect NotePaperSlip::closeRect() const {
+  const QRectF slip = slipRect();
+  const int s = UiScale::dp(18);
+  const int hangTop = bookHeight() + UiScale::dp(4);
+  return QRect(int(slip.right()) - s - UiScale::dp(8),
+               hangTop + (height() - hangTop - s) / 2, s, s);
+}
+
+QPainterPath NotePaperSlip::slipPath() const {
+  const QRectF body = slipRect();
+  const qreal fold = UiScale::dp(16);
+  QPainterPath slip;
+  slip.moveTo(body.left(), body.top());
+  slip.lineTo(body.right(), body.top());
+  slip.lineTo(body.right(), body.bottom() - fold);
+  // Dog-ear: the free corner folds back, so the hang reads as paper.
+  slip.lineTo(body.right() - fold, body.bottom());
+  slip.lineTo(body.left() + UiScale::dp(1), body.bottom() - UiScale::dp(1));
+  slip.closeSubpath();
+  return slip;
+}
+
+QPainterPath NotePaperSlip::maskPath() const {
+  QPainterPath mask;
+  mask.addRoundedRect(bookRect(), UiScale::dp(3), UiScale::dp(3));
+  mask.addPath(slipPath());
+  // Soft shadow falls just outside the paper.
+  mask.addRect(slipRect().adjusted(UiScale::dp(2), UiScale::dp(2),
+                                   UiScale::dp(4), UiScale::dp(4)));
+  return mask;
+}
+
+void NotePaperSlip::updateSlipMask() {
+  if (width() <= 0 || height() <= 0)
+    return;
+  // Unite the shapes as regions. A single fill polygon of several subpaths
+  // can drop the slip interior, which left only an empty outline.
+  QRegion mask(bookRect().toAlignedRect());
+  mask += QRegion(slipPath().toFillPolygon().toPolygon());
+  // Shadow only, kept inside the folded corner so the hang stays cut paper.
+  mask += QRegion(slipPath().translated(UiScale::dp(2), UiScale::dp(3))
+                      .toFillPolygon()
+                      .toPolygon());
+  setMask(mask);
+}
+
+void NotePaperSlip::resizeEvent(QResizeEvent *event) {
+  QWidget::resizeEvent(event);
+  updateSlipMask();
+}
+
+void NotePaperSlip::paintEvent(QPaintEvent *) {
+  QPainter p(this);
+  p.setRenderHint(QPainter::Antialiasing, true);
+
+  const QColor paper(0xF7, 0xF1, 0xE4);
+  const QColor ink(0x2A, 0x28, 0x24);
+  const QColor edge(0xC4, 0xB6, 0xA2);
+  const QRectF book = bookRect();
+  const QRectF slip = slipRect();
+  const QPainterPath paperPath = slipPath();
+
+  // Shadow on the note surface, under the hanging paper.
+  p.setPen(Qt::NoPen);
+  p.setBrush(QColor(0, 0, 0, 60));
+  p.drawPath(paperPath.translated(UiScale::dp(2), UiScale::dp(3)));
+
+  p.setBrush(paper);
+  p.setPen(QPen(edge, 1));
+  p.drawPath(paperPath);
+
+  // Folded corner, slightly darker than the slip face.
+  const qreal fold = UiScale::dp(16);
+  QPainterPath ear;
+  ear.moveTo(slip.right(), slip.bottom() - fold);
+  ear.lineTo(slip.right() - fold, slip.bottom());
+  ear.lineTo(slip.right() - fold, slip.bottom() - fold);
+  ear.closeSubpath();
+  p.setPen(QPen(QColor(0xB7, 0xAB, 0x98), 1));
+  p.setBrush(QColor(0xE7, 0xDC, 0xC8));
+  p.drawPath(ear);
+
+  // Book seen from the fore-edge. Cover and spine stay lighter than the
+  // charcoal title bar so the book still reads at idle.
+  const qreal spineW = UiScale::dp(10);
+  p.setPen(QPen(QColor(0xC4, 0x96, 0x6A), 1));
+  p.setBrush(QColor(0x8A, 0x58, 0x38));
+  p.drawRoundedRect(book, UiScale::dp(3), UiScale::dp(3));
+  p.setPen(Qt::NoPen);
+  p.setBrush(QColor(0xA8, 0x6C, 0x44));
+  p.drawRoundedRect(QRectF(book.left() + 1, book.top() + 1, spineW,
+                           book.height() - 2),
+                    UiScale::dp(2), UiScale::dp(2));
+  p.setPen(QPen(QColor(0xE2, 0xC4, 0x96), 1));
+  p.drawLine(QPointF(book.left() + spineW + 1, book.top() + 3),
+             QPointF(book.left() + spineW + 1, book.bottom() - 3));
+
+  const QRectF pages(book.left() + spineW + UiScale::dp(4),
+                     book.top() + UiScale::dp(4),
+                     book.width() - spineW - UiScale::dp(9),
+                     book.height() - UiScale::dp(7));
+  p.setPen(QPen(QColor(0xC8, 0xB8, 0x9E), 1));
+  p.setBrush(QColor(0xF0, 0xE6, 0xD4));
+  p.drawRoundedRect(pages, UiScale::dp(2), UiScale::dp(2));
+  p.setPen(QPen(QColor(0xC2, 0xB3, 0x9A), 1));
+  for (int i = 1; i <= 3; ++i) {
+    const qreal y = pages.top() + pages.height() * i / 4.0;
+    p.drawLine(QPointF(pages.left() + 3, y), QPointF(pages.right() - 3, y));
+  }
+
+  // The slip stays visible where it leaves the page block.
+  p.setClipPath(paperPath);
+  p.setPen(Qt::NoPen);
+  p.setBrush(paper);
+  const qreal emerge = book.bottom() - UiScale::dp(6);
+  p.drawRect(QRectF(slip.left(), emerge, slip.width(), book.bottom() - emerge + 1));
+  p.setClipping(false);
+
+  // Fold where the paper clears the book and hangs into the note.
+  p.setPen(QPen(QColor(0xB7, 0xAB, 0x98), 1));
+  p.drawLine(QPointF(slip.left() + 1, book.bottom()),
+             QPointF(slip.right() - 1, book.bottom()));
+
+  QFont f = font();
+  f.setPixelSize(UiScale::dp(13));
+  f.setWeight(QFont::DemiBold);
+  p.setFont(f);
+  p.setPen(ink);
+  const QRect cr = closeRect();
+  const QRect textR(int(slip.left()) + UiScale::dp(10),
+                    bookHeight() + UiScale::dp(2),
+                    cr.left() - int(slip.left()) - UiScale::dp(14),
+                    height() - bookHeight() - UiScale::dp(16));
+  const QString shown = QFontMetrics(f).elidedText(
+      m_title.isEmpty() ? QStringLiteral("Notiz") : m_title, Qt::ElideRight,
+      textR.width());
+  p.drawText(textR, Qt::AlignVCenter | Qt::AlignLeft, shown);
+
+  if (m_closeHot) {
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 22));
+    p.drawEllipse(cr);
+  }
+  p.setPen(QPen(m_closeHot ? QColor(0x8A, 0x32, 0x32) : QColor(0x6A, 0x62, 0x58),
+                1.4, Qt::SolidLine, Qt::RoundCap));
+  const QPoint c = cr.center();
+  p.drawLine(c + QPoint(-4, -4), c + QPoint(4, 4));
+  p.drawLine(c + QPoint(4, -4), c + QPoint(-4, 4));
+}
+
+void NotePaperSlip::mousePressEvent(QMouseEvent *event) {
+  if (event->button() == Qt::LeftButton && closeRect().contains(event->pos())) {
+    emit closeRequested();
+    event->accept();
+    return;
+  }
+  QWidget::mousePressEvent(event);
+}
+
+void NotePaperSlip::mouseMoveEvent(QMouseEvent *event) {
+  const bool hot = closeRect().contains(event->pos());
+  if (hot != m_closeHot) {
+    m_closeHot = hot;
+    setCursor(hot ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    update();
+  }
+}
+
+void NotePaperSlip::leaveEvent(QEvent *event) {
+  QWidget::leaveEvent(event);
+  if (m_closeHot) {
+    m_closeHot = false;
+    setCursor(Qt::ArrowCursor);
+    update();
+  }
 }

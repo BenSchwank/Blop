@@ -7,7 +7,12 @@
 
 #include <QColor>
 #include <QList>
+#include <QPainterPath>
+#include <QSize>
 #include <QWidget>
+
+class QMouseEvent;
+class QPaintEvent;
 
 class QHBoxLayout;
 class QPropertyAnimation;
@@ -38,6 +43,12 @@ public:
   void setReadingMarkMode(bool on);
   bool readingMarkMode() const { return m_readingMarkMode; }
   void refreshTheme();
+  /// Desktop note: optional legacy slip slot. Off keeps Drawboard-style tabs
+  /// visible in the title bar. The active tab joins the note surface.
+  void setPaperSlipMode(bool on);
+  bool paperSlipMode() const { return m_paperSlipMode; }
+  QString tabTitle(int index) const;
+  int paperSlipWidth() const;
 
 signals:
   void currentChanged(int index);
@@ -57,6 +68,7 @@ private:
   void ensureTabVisible(int index);
   void rebindTabSignals();
   void syncScrollToContent();
+  void syncJoinedChrome();
   DocumentTab *tabAt(int index) const;
 
   QHBoxLayout *m_outerLayout{nullptr};
@@ -68,6 +80,7 @@ private:
   QColor m_accentColor{QColor(QStringLiteral("#5B9DFF"))};
   bool m_noteChromeMode{false};
   bool m_readingMarkMode{false};
+  bool m_paperSlipMode{false};
 
   QWidget *m_indicator{nullptr};
   QPropertyAnimation *m_indicatorAnim{nullptr};
@@ -79,6 +92,40 @@ private:
 // -----------------------------------------------------------------------------
 // DocumentTab - one floating squircle tab button.
 // -----------------------------------------------------------------------------
+/// Paper slip for the active note: sits in the title bar and hangs into the
+/// note well, like a bookmark pulled out of a book.
+class NotePaperSlip : public QWidget {
+  Q_OBJECT
+public:
+  explicit NotePaperSlip(QWidget *parent = nullptr);
+  void setTitle(const QString &title);
+  void setOpenCount(int count);
+  QSize slipSize() const;
+  int bookHeight() const;
+
+signals:
+  void closeRequested();
+
+protected:
+  void paintEvent(QPaintEvent *event) override;
+  void resizeEvent(QResizeEvent *event) override;
+  void mousePressEvent(QMouseEvent *event) override;
+  void mouseMoveEvent(QMouseEvent *event) override;
+  void leaveEvent(QEvent *event) override;
+
+private:
+  int hangHeight() const;
+  QRectF bookRect() const;
+  QRectF slipRect() const;
+  QRect closeRect() const;
+  QPainterPath slipPath() const;
+  QPainterPath maskPath() const;
+  void updateSlipMask();
+  QString m_title;
+  int m_openCount{1};
+  bool m_closeHot{false};
+};
+
 class DocumentTab : public QWidget {
   Q_OBJECT
 public:
@@ -88,10 +135,12 @@ public:
   void setActive(bool active, const QColor &accent);
   void setAccentColor(const QColor &color);
   void setTitle(const QString &title);
+  QString title() const { return m_title; }
   void setNoteChromeMode(bool on);
   void setReadingMarkMode(bool on);
   void refreshChromeStyle();
   bool isActive() const { return m_active; }
+  void syncJoinedHeight();
 
   QSize sizeHint() const override;
   QSize minimumSizeHint() const override;

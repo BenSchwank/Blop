@@ -20,8 +20,9 @@
 #include "notetoolbars.h"
 #include "notesettingspopup.h"
 #include "notetoolsettings.h"
-#include "NoteManager.h"
+#include "notemanager.h"
 #include <QApplication>
+#include <QFile>
 #include <QTextCursor>
 #include <QWheelEvent>
 #include <functional>
@@ -1534,7 +1535,7 @@ static int a4hPx() {
 #endif
 }
 static int pageSpacingPx() { return UiScale::dp(24); }
-static int pageTopInsetPx() { return UiScale::dp(88); }
+static int pageTopInsetPx() { return UiScale::dp(148); }
 static float kBottomRevealPull() { return UiScale::dp(100); }
 /// Abstand Seitenunterkante → Panel (Szenenkoordinaten)
 static qreal kSheetGapBelowPage() { return UiScale::dp(40); }
@@ -4543,7 +4544,7 @@ void MultiPageNoteView::pickAndImportPdf() {
   return;
 #else
   const QString path = QFileDialog::getOpenFileName(
-      this, QStringLiteral("PDF importieren"), QString(),
+      window(), QStringLiteral("PDF importieren"), QString(),
       QStringLiteral("PDF (*.pdf);;Alle Dateien (*)"));
   if (path.isEmpty())
     return;
@@ -4553,8 +4554,6 @@ void MultiPageNoteView::pickAndImportPdf() {
         QStringLiteral(
             "PDF konnte nicht importiert werden (Datei ungültig oder PDF-Unterstützung "
             "nicht verfügbar)."));
-  } else if (note_) {
-    scrollToPage(note_->pages.size() - 1);
   }
 #endif
 }
@@ -4631,9 +4630,72 @@ void MultiPageNoteView::autoFitPageToViewportWidth() {
   m_isAutoFitting = false;
 }
 
+void MultiPageNoteView::setTopChromeClearance(int px) {
+  const int next = qMax(0, px);
+  if (m_topChromeClearance == next)
+    return;
+  m_topChromeClearance = next;
+  if (viewport())
+    viewport()->update();
+}
+
+bool MultiPageNoteView::pageTopWouldSitUnderChrome(int pageIndex) const {
+  if (!viewport() || pageItems_.isEmpty() || m_topChromeClearance <= 0)
+    return false;
+  if (pageIndex < 0 || pageIndex >= pageItems_.size())
+    return false;
+  const QRectF r = pageRect(pageIndex);
+  const qreal scale = qMax<qreal>(0.01, transform().m11());
+  const int pageHpx = qRound(r.height() * scale);
+  const int room =
+      viewport()->height() - m_topChromeClearance - UiScale::dp(20);
+  // A tall sheet cannot be centered without sliding its top under the toolbar.
+  if (pageHpx > room)
+    return true;
+  const int centeredTop = (viewport()->height() - pageHpx) / 2;
+  return centeredTop < m_topChromeClearance;
+}
+
+void MultiPageNoteView::ensurePageTopClearOfChrome() {
+  if (!viewport() || pageItems_.isEmpty() || m_topChromeClearance <= 0)
+    return;
+  const int idx = qBound(0, currentPageIndex(), pageCount() - 1);
+  const QPoint viewPt = mapFromScene(pageRect(idx).topLeft());
+  // Lift only while the page top is still near the viewport top. A later
+  // scroll down the sheet must stay where the reader left it.
+  if (viewPt.y() < m_topChromeClearance &&
+      viewPt.y() > -m_topChromeClearance)
+    alignPageTopBelowChrome(idx);
+}
+
+void MultiPageNoteView::alignCurrentPageTopBelowChrome() {
+  if (!viewport() || pageItems_.isEmpty())
+    return;
+  alignPageTopBelowChrome(qBound(0, currentPageIndex(), pageCount() - 1));
+}
+
+void MultiPageNoteView::alignPageTopBelowChrome(int pageIndex) {
+  if (!viewport() || pageItems_.isEmpty())
+    return;
+  if (pageIndex < 0 || pageIndex >= pageCount())
+    return;
+  const QRectF r = pageRect(pageIndex);
+  const qreal scale = qMax<qreal>(0.01, transform().m11());
+  const int clearance =
+      qMax(m_topChromeClearance > 0 ? m_topChromeClearance : UiScale::dp(72),
+           UiScale::dp(16));
+  // Place the page top just below the floating toolbar instead of centering
+  // the sheet, which slid the page edge up under the tools.
+  const qreal focusY =
+      r.top() + (qreal(viewport()->height()) * 0.5 - qreal(clearance)) / scale;
+  centerOn(QPointF(r.center().x(), focusY));
+  persistViewState(property("viewStateKey").toString());
+}
+
 void MultiPageNoteView::fitToWidth() {
   m_userTouchedZoom = false;
   autoFitPageToViewportWidth();
+  alignCurrentPageTopBelowChrome();
   m_userTouchedZoom = true;
 }
 
@@ -4644,11 +4706,14 @@ void MultiPageNoteView::fitPage() {
   const int viewH = viewport()->height();
   if (viewW <= UiScale::dp(80) || viewH <= UiScale::dp(80))
     return;
+  const int clearance =
+      qMax(m_topChromeClearance > 0 ? m_topChromeClearance : UiScale::dp(72),
+           UiScale::dp(16));
   const qreal sx = qreal(viewW - UiScale::dp(56)) / qreal(a4wPx());
-  const qreal sy = qreal(viewH - UiScale::dp(56)) / qreal(a4hPx());
+  const qreal sy =
+      qreal(viewH - clearance - UiScale::dp(28)) / qreal(a4hPx());
   setZoomFactor(qBound<qreal>(0.25, qMin(sx, sy), 4.0));
-  const int idx = qBound(0, currentPageIndex(), pageCount() - 1);
-  scrollToPage(idx, false);
+  alignCurrentPageTopBelowChrome();
 }
 
 void MultiPageNoteView::requestAutoFit() {
@@ -5903,13 +5968,18 @@ bool MultiPageNoteView::exportNoteToPdf(const QString &path) {
   if (!note_ || note_->pages.isEmpty() || path.isEmpty())
     return false;
 
+  QString out = path;
+  if (!out.endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive))
+    out += QStringLiteral(".pdf");
+
   auto progress = BlopDialogs::presentProgress(
       window(), QStringLiteral("PDF exportieren"),
       QStringLiteral("Seiten werden vorbereitet…"));
   progress.setRange(0, note_->pages.size());
 
-  QPdfWriter pdf(path);
+  QPdfWriter pdf(out);
   pdf.setPageSize(QPageSize(QPageSize::A4));
+  pdf.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Millimeter);
   pdf.setResolution(150);
   pdf.setCreator(QStringLiteral("Blop Notes"));
   QPainter p(&pdf);
@@ -5925,10 +5995,18 @@ bool MultiPageNoteView::exportNoteToPdf(const QString &path) {
     progress.setValue(i);
     progress.setMessage(
         QStringLiteral("Seite %1 von %2…").arg(i + 1).arg(note_->pages.size()));
-    if (i > 0)
-      pdf.newPage();
+    if (i > 0 && !pdf.newPage()) {
+      p.end();
+      progress.close();
+      return false;
+    }
     const QImage pageImg =
         renderFullPageImage(note_->pages[i], pageW, pageH);
+    if (pageImg.isNull()) {
+      p.end();
+      progress.close();
+      return false;
+    }
     p.fillRect(target, Qt::white);
     p.drawImage(target, pageImg);
     QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
@@ -5936,7 +6014,8 @@ bool MultiPageNoteView::exportNoteToPdf(const QString &path) {
   p.end();
   progress.setValue(note_->pages.size());
   progress.close();
-  return true;
+  const QFileInfo written(out);
+  return written.exists() && written.size() > 0;
 }
 
 void MultiPageNoteView::movePage(int fromIndex, int toIndex) {
@@ -6056,6 +6135,11 @@ void MultiPageNoteView::scrollToPage(int pageIndex, bool animate) {
   const QPointF focus(r.center().x(), r.top() + r.height() * 0.42);
   QScrollBar *vb = verticalScrollBar();
   QScrollBar *hb = horizontalScrollBar();
+  if (pageTopWouldSitUnderChrome(pageIndex)) {
+    alignPageTopBelowChrome(pageIndex);
+    return;
+  }
+
   if (!animate || !vb) {
     centerOn(focus);
     persistViewState(property("viewStateKey").toString());
@@ -6147,6 +6231,27 @@ void MultiPageNoteView::applyLayoutToPages(const QList<int> &pageIndices,
 void MultiPageNoteView::drawForeground(QPainter *painter, const QRectF &rect) {
   QGraphicsView::drawForeground(painter, rect);
 
+  // While the current sheet is parked under the floating toolbar, the
+  // previous sheet and its "Seite X von Y" label can sit in the title-bar
+  // band. Cover that strip so only the current page shows under the tools.
+  if (viewport() && !pageItems_.isEmpty() && m_topChromeClearance > 0) {
+    const int idx = qBound(0, currentPageIndex(), pageCount() - 1);
+    const int pageTop = mapFromScene(pageRect(idx).topLeft()).y();
+    if (pageTop > UiScale::dp(8) &&
+        pageTop <= m_topChromeClearance + UiScale::dp(12)) {
+      const QRectF visible = mapToScene(viewport()->rect()).boundingRect();
+      const qreal coverBottom = pageRect(idx).top();
+      if (coverBottom > visible.top()) {
+        painter->save();
+        painter->setClipRect(rect, Qt::IntersectClip);
+        painter->fillRect(QRectF(visible.left(), visible.top(), visible.width(),
+                                 coverBottom - visible.top()),
+                          NoteChrome::canvasBg());
+        painter->restore();
+      }
+    }
+  }
+
   AbstractTool *tool = ToolManager::instance().activeTool();
   if (tool) {
     painter->save();
@@ -6187,11 +6292,29 @@ bool MultiPageNoteView::importPdfPages(const QString &pdfPath) {
     const int count = doc.pageCount();
     out.reserve(count);
     for (int i = 0; i < count; ++i) {
-      // Screen-DPI A4 raster; keeps import responsive while remaining sharp.
-      QImage img = doc.render(i, QSize(pageW, pageH));
-      if (!img.isNull() && img.format() != QImage::Format_RGB32)
-        img = img.convertToFormat(QImage::Format_RGB32);
-      out.append(img);
+      // Fit the PDF page into A4 without stretching a non-A4 source.
+      QSize renderSize(pageW, pageH);
+      const QSizeF pt = doc.pagePointSize(i);
+      if (pt.width() > 1.0 && pt.height() > 1.0) {
+        const qreal scale =
+            qMin(qreal(pageW) / pt.width(), qreal(pageH) / pt.height());
+        renderSize = QSize(qMax(1, int(pt.width() * scale)),
+                           qMax(1, int(pt.height() * scale)));
+      }
+      QImage img = doc.render(i, renderSize);
+      if (img.isNull()) {
+        out.append(QImage());
+        continue;
+      }
+      // Qt Pdf paints onto a transparent page. Flattening alpha to RGB32
+      // turns that transparency black and hides the page content.
+      QImage page(pageW, pageH, QImage::Format_RGB32);
+      page.fill(Qt::white);
+      QPainter fit(&page);
+      fit.setRenderHint(QPainter::SmoothPixmapTransform, true);
+      fit.drawImage((pageW - img.width()) / 2, (pageH - img.height()) / 2, img);
+      fit.end();
+      out.append(page);
     }
     return out;
   }));
@@ -6204,6 +6327,15 @@ bool MultiPageNoteView::importPdfPages(const QString &pdfPath) {
     return false;
   }
 
+  auto pageIsBlank = [](const NotePage &pg) {
+    return pg.strokes.isEmpty() && pg.graphs.isEmpty() && pg.stickies.isEmpty() &&
+           pg.texts.isEmpty() && pg.images.isEmpty() && pg.backgroundImage.isNull();
+  };
+  int firstIdx = note_->pages.size();
+  if (note_->pages.size() == 1 && pageIsBlank(note_->pages.first()))
+    firstIdx = 0;
+
+  int placed = 0;
   progress.setRange(0, images.size());
   for (int i = 0; i < images.size(); ++i) {
     progress.setValue(i);
@@ -6211,22 +6343,28 @@ bool MultiPageNoteView::importPdfPages(const QString &pdfPath) {
         QStringLiteral("Seite %1 von %2 einfügen…")
             .arg(i + 1)
             .arg(images.size()));
-    const int pageIdx = note_->pages.size();
+    if (images[i].isNull())
+      continue;
+    const int pageIdx = firstIdx + placed;
     note_->ensurePage(pageIdx);
     note_->pages[pageIdx].title = QStringLiteral("PDF S.%1").arg(i + 1);
     note_->pages[pageIdx].backgroundType =
         static_cast<int>(PageBackgroundType::Blank);
     note_->pages[pageIdx].paperColor = Qt::white;
-    if (!images[i].isNull())
-      note_->pages[pageIdx].backgroundImage = images[i];
+    note_->pages[pageIdx].backgroundImage = images[i];
+    ++placed;
     QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
   }
   progress.setValue(images.size());
   progress.close();
+  if (placed == 0)
+    return false;
 
   setNote(note_);
+  scrollToPage(firstIdx);
   if (onSaveRequested)
     onSaveRequested(note_);
+  emit pagesChanged();
   return true;
 #else
   Q_UNUSED(pdfPath);

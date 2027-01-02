@@ -106,6 +106,10 @@ public:
     /// Fit current page width / whole page into the viewport (Drawboard utilities).
     void fitToWidth();
     void fitPage();
+    /// Viewport pixels kept clear above the page so the floating toolbar
+    /// does not cover the sheet after fit-to-width.
+    void setTopChromeClearance(int px);
+    void ensurePageTopClearOfChrome();
     /// Refresh selection HUD colors/icons for NoteChrome theme toggles.
     void applyNoteChrome();
     /// Persist / restore zoom + page index via QSettings.
@@ -183,6 +187,9 @@ protected:
     void focusOutEvent(QFocusEvent *event) override;
 
     /// Apply a fit-to-width transform so the A4 page fits the viewport.
+    void alignCurrentPageTopBelowChrome();
+    void alignPageTopBelowChrome(int pageIndex);
+    bool pageTopWouldSitUnderChrome(int pageIndex) const;
 signals:
     void pagesChanged();
     /// Fired when scene selection becomes empty or non-empty (chrome refresh).
@@ -213,6 +220,7 @@ private:
     int currentPage_{0};
     /// True once the user has manually zoomed. Suppresses auto-fit.
     bool m_userTouchedZoom{false};
+    int m_topChromeClearance{0};
     /// True until the very first auto-fit has been applied.
     bool m_pendingInitialFit{true};
     /// Reentrancy lock for autoFitPageToViewportWidth().

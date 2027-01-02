@@ -291,6 +291,12 @@ private slots:
   void checkForUpdates();
 
   void onNewPage();
+  void showNotePlusOverlay();
+  void refreshNotePaperSlip();
+  void positionNotePaperSlip();
+  void positionPageHud();
+  void importPdfIntoCurrentNote();
+  void exportCurrentNoteToPdf();
   void onCreateFolder();
 
   void onToggleSidebar();
@@ -751,6 +757,7 @@ private:
   /// Desktop: four mockup toolbars replacing the ModernToolbar rail.
   NoteToolbarHost *m_noteToolbars{nullptr};
   QMetaObject::Connection m_noteSelChromeConn;
+  QMetaObject::Connection m_notePagesChromeConn;
   QPushButton *m_strukturBackPill{nullptr};
   QPointer<StrukturNoteEditor> m_strukturReturnEditor;
   QPointer<QWidget> m_strukturReturnNote;
@@ -923,6 +930,7 @@ private:
   QPushButton *m_btnNoteFitWidth{nullptr};
   QPushButton *m_btnNoteFitPage{nullptr};
   QPushButton *m_btnNewTab{nullptr};
+  class NotePaperSlip *m_notePaperSlip{nullptr};
   QWidget *m_pageHud{nullptr};
   QWidget *m_zoomHud{nullptr};
   QLabel *m_lblPageHud{nullptr};
