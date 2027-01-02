@@ -174,7 +174,7 @@ QString DashRightRail::moduleTitle(const QString &id) {
       {QStringLiteral("nextup"), QStringLiteral("Als Nächstes")},
       {QStringLiteral("focus"), QStringLiteral("Fokus")},
       {QStringLiteral("capture"), QStringLiteral("Schnellnotiz")},
-      {QStringLiteral("shortcuts"), QStringLiteral("Shortcuts")},
+      {QStringLiteral("shortcuts"), QStringLiteral("Schnellzugriff")},
       {QStringLiteral("search"), QStringLiteral("Suche")},
       {QStringLiteral("favorites"), QStringLiteral("Favoriten")},
       {QStringLiteral("recent"), QStringLiteral("Zuletzt")},
@@ -837,7 +837,10 @@ QWidget *DashRightRail::buildNextUpContent() {
       const QString when =
           e.allDay ? BlopLocale::instance().formatDate(e.start.date(),
                                                        QStringLiteral("d. MMM"))
-                   : e.start.toString(QStringLiteral("ddd · HH:mm"));
+                   : QStringLiteral("%1 · %2")
+                         .arg(BlopLocale::instance().formatDate(
+                                  e.start.date(), QStringLiteral("ddd")),
+                              e.start.time().toString(QStringLiteral("HH:mm")));
       auto *meta = new QLabel(when, col);
       meta->setStyleSheet(
           QStringLiteral("color: %1; font-size: 11px; background: transparent;")
@@ -1084,7 +1087,7 @@ QWidget *DashRightRail::buildFocusContent() {
           .arg(railInk()));
   lay->addWidget(lbl);
 
-  auto *hint = new QLabel(QStringLiteral("Fokus · Pomodoro"), box);
+  auto *hint = new QLabel(QStringLiteral("Fokus · Klassisch"), box);
   hint->setStyleSheet(
       QStringLiteral("color: %1; font-size: 11px; background: transparent;")
           .arg(railMuted()));
@@ -1096,7 +1099,7 @@ QWidget *DashRightRail::buildFocusContent() {
   rowLay->setSpacing(UiScale::dp(8));
 
   auto *toggle = new QPushButton(
-      m_focusRunning ? QStringLiteral("Pause") : QStringLiteral("Start"), row);
+      m_focusRunning ? QStringLiteral("Pause") : QStringLiteral("Starten"), row);
   toggle->setCursor(Qt::PointingHandCursor);
   toggle->setFlat(false);
   toggle->setStyleSheet(actionBtnQss());

@@ -789,12 +789,12 @@ void OnboardingWizard::buildPages() {
   welcomeLay->addWidget(btnGoogle);
 
   auto *btnStudy =
-      new QPushButton(QStringLiteral("Study-Konto"), welcomeCol);
+      new QPushButton(QStringLiteral("Lernen-Konto"), welcomeCol);
   btnStudy->setCursor(Qt::PointingHandCursor);
   btnStudy->setFixedHeight(UiScale::dp(44));
   btnStudy->setStyleSheet(outline);
   connect(btnStudy, &QPushButton::clicked, this, [this]() {
-    m_accountLine = QStringLiteral("Mit Study-Konto angemeldet");
+    m_accountLine = QStringLiteral("Mit Lernen-Konto angemeldet");
     refreshWelcome();
     QDesktopServices::openUrl(
         QUrl(QStringLiteral("https://www.blop-study.com/login")));
@@ -828,8 +828,8 @@ void OnboardingWizard::buildPages() {
           "Ordner, den du im nächsten Schritt wählst (lokal, in einem "
           "Cloud-Sync-Ordner oder in beiden).\n\n"
           "Blop verkauft deine Notizen nicht und lädt sie nicht automatisch "
-          "auf einen Blop-Server. Ein optionales Blop-Study-Konto betrifft nur "
-          "Anmeldung, Lernen und Teilen über Study — nicht den Notizordner.\n\n"
+          "auf einen Blop-Server. Ein optionales Lernen-Konto betrifft nur "
+          "Anmeldung, Lernen und Teilen — nicht den Notizordner.\n\n"
           "Wenn du einen Cloud-Ordner wählst (zum Beispiel Google Drive oder "
           "Nextcloud), gelten zusätzlich die Bedingungen dieses Anbieters, "
           "weil die Dateien dann in dessen Sync-Ordner liegen.\n\n"
@@ -886,7 +886,7 @@ void OnboardingWizard::buildPages() {
   storageLay->addWidget(bodyLabel(
       QStringLiteral(
           "Auf dem Handy bleiben Notizen auf dem Gerät. Web-Clouds öffnest "
-          "du später in der Sidebar — ein Sync-Ordner wird hier nicht "
+          "du später in der Seitenleiste — ein Sync-Ordner wird hier nicht "
           "verknüpft. „Nur Cloud“ und „Beides“ merken wir uns als lokal, "
           "bis ein Ordner verfügbar ist."),
       storageCol));
@@ -904,7 +904,7 @@ void OnboardingWizard::buildPages() {
       QStringLiteral(
           "Wähle hier den Speicher. Neue Notizen legt Blop dann dort ab, "
           "im Ordner „BlopNotizen“.\n\n"
-          "Google Drive, Nextcloud und OneDrive machen das über ihre API. "
+          "Google Drive, Nextcloud und OneDrive machen das über ihre Schnittstelle. "
           "iCloud nutzt den Ordner von iCloud für Windows."),
       folderCol));
   const QString cloudBtn = QStringLiteral(
@@ -981,7 +981,7 @@ void OnboardingWizard::buildPages() {
           "Die Bibliothek zeigt deine Dateien. Mehrere Notizen markierst du "
           "und verschiebst sie mit Entf in den Papierkorb — dort kannst du "
           "sie wiederherstellen.\n\n"
-          "Tags filterst du in der Sidebar unter CLOUD. CLOUD selbst öffnet "
+          "Tags filterst du in der Seitenleiste unter Cloud. Cloud selbst öffnet "
           "Web-Clouds und synchronisiert die Notizen nicht von allein."),
       libCol));
   m_stack->addWidget(centered(m_stack, libCol));

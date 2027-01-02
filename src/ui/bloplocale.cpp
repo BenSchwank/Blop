@@ -38,8 +38,10 @@ QString BlopLocale::codeFromPref(Pref p) {
 
 void BlopLocale::applyFromSettings() {
   QSettings st(QStringLiteral("Blop"), QStringLiteral("BlopApp"));
-  m_pref = prefFromCode(st.value(QLatin1String(kKey), QStringLiteral("system"))
-                            .toString());
+  // UI-Texte sind deutsch (noch keine Übersetzungskataloge). Ohne eigene
+  // Wahl folgt Datum und Begrüßung deshalb Deutsch, nicht der OS-Sprache.
+  m_pref = prefFromCode(
+      st.value(QLatin1String(kKey), QStringLiteral("de")).toString());
   QLocale::setDefault(locale());
 }
 

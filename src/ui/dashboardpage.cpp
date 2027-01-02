@@ -833,10 +833,10 @@ void DashboardPage::syncBlocksPanel() {
       {QStringLiteral("recent"),
        QStringLiteral("Zuletzt geöffnete Notizen")},
       {QStringLiteral("focus"), QStringLiteral("Fokus-Timer mit Pausen")},
-      {QStringLiteral("study"), QStringLiteral("Einstieg in Study")},
+      {QStringLiteral("study"), QStringLiteral("Einstieg in Lernen")},
       {QStringLiteral("calendar"),
-       QStringLiteral("Monat, Woche oder Agenda")},
-      {QStringLiteral("stats"), QStringLiteral("Notizen, Favoriten, Streak")},
+       QStringLiteral("Monat, Woche oder Liste")},
+      {QStringLiteral("stats"), QStringLiteral("Notizen, Favoriten, Serie")},
       {QStringLiteral("todos"), QStringLiteral("Offene Aufgabenliste")},
       {QStringLiteral("shortcuts"), QStringLiteral("Schnellzugriff-Links")},
   };
