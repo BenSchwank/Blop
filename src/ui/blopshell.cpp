@@ -11,11 +11,16 @@
 namespace BlopShell {
 
 QColor frameColor() { return BlopStyle::libraryTitleBar(); }
+QColor gapColor() {
+  if (BlopTheme::instance().isDark())
+    return frameColor();
+  return QColor(0xE4, 0xE4, 0xE4);
+}
 QColor navCardColor() { return BlopStyle::librarySidebar(); }
 int sheetGapDp() { return 6; }
 int sheetRadiusDp() { return 14; }
 
-/// One fillet: paints frameColor() in the square area outside the quarter
+/// One fillet: paints gapColor() in the square area outside the quarter
 /// circle that forms the sheet's rounded corner. `quadrant` is Qt corner
 /// order: 0 = top-left, 1 = top-right, 2 = bottom-left, 3 = bottom-right.
 class SheetCorners::Corner : public QWidget {
@@ -45,7 +50,7 @@ protected:
     square.addRect(rect());
     QPainterPath circle;
     circle.addEllipse(c, r, r);
-    p.fillPath(square.subtracted(circle), frameColor());
+    p.fillPath(square.subtracted(circle), gapColor());
   }
 
 private:

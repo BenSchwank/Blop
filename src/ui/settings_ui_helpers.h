@@ -43,7 +43,8 @@ void applyRowSearchFilter(QWidget *sectionRoot, const QString &needle,
                           bool sectionTitleHit = false);
 
 QWidget *makePropertyRow(QWidget *parent, const QString &label, QWidget *action,
-                         bool last = false, const QString &searchKeys = QString());
+                         bool last = false, const QString &searchKeys = QString(),
+                         const QString &description = QString());
 QWidget *makeNamedPropertyRow(QWidget *parent, const QString &title,
                               const QString &status, QWidget *actions,
                               bool last = false,

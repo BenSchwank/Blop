@@ -116,6 +116,7 @@ bool useSettingsPaper() { return !BlopTheme::instance().isDark(); }
 #endif
 
 QColor settingsContentBg() {
+    // Chrome-like settings page: one continuous surface, not a floating card.
     return useSettingsPaper() ? BlopStyle::paperBg()
                               : BlopStyle::obsidianContent();
 }
@@ -128,17 +129,14 @@ QColor settingsContentRowBg() {
 void paintSettingsContentSurface(QWidget *w, const QString &objectName) {
     if (!w)
         return;
-    if (useSettingsPaper()) {
-        BlopStyle::paintPaperSurface(w, objectName);
-        return;
-    }
     if (!objectName.isEmpty())
         w->setObjectName(objectName);
     w->setAttribute(Qt::WA_StyledBackground, true);
     w->setAutoFillBackground(true);
     w->setProperty("blopOwnsBackground", true);
     const QColor bg = settingsContentBg();
-    const QColor ink = BlopTheme::textPrimary();
+    const QColor ink = useSettingsPaper() ? BlopStyle::paperInk()
+                                          : BlopTheme::textPrimary();
     QPalette pal = w->palette();
     pal.setColor(QPalette::Window, bg);
     pal.setColor(QPalette::Base, bg);
@@ -264,10 +262,10 @@ QString segmentedControlQss() {
                    "  color: %1;"
                    "  border: none;"
                    "  border-radius: 8px;"
-                   "  padding: 0px 10px;"
-                   "  min-height: 26px;"
-                   "  max-height: 26px;"
-                   "  font-size: 12px;"
+                   "  padding: 0px 14px;"
+                   "  min-height: %4px;"
+                   "  max-height: %4px;"
+                   "  font-size: %5px;"
                    "  font-weight: 550;"
                    "}"
                    "QPushButton:checked {"
@@ -280,12 +278,14 @@ QString segmentedControlQss() {
                    "QPushButton[blopGlide=\"true\"]:checked,"
                    "QPushButton[blopGlide=\"true\"]:pressed { background: "
                    "transparent; }")
-            .arg(BlopStyle::paperInkMuted().name(QColor::HexRgb),
+            .arg(BlopStyle::paperInk().name(QColor::HexRgb),
                  QStringLiteral("rgba(%1,%2,%3,0.16)")
                      .arg(acc.red())
                      .arg(acc.green())
                      .arg(acc.blue()),
-                 BlopStyle::paperInk().name(QColor::HexRgb));
+                 BlopStyle::paperInk().name(QColor::HexRgb),
+                 QString::number(settingsSegmentMinHeight()),
+                 QString::number(UiScale::dp(14)));
     }
     // Dark Settings: soft pills on Obsidian content.
     return QStringLiteral(
@@ -294,10 +294,10 @@ QString segmentedControlQss() {
                "  color: %1;"
                "  border: none;"
                "  border-radius: 8px;"
-               "  padding: 0px 10px;"
-               "  min-height: 26px;"
-               "  max-height: 26px;"
-               "  font-size: 12px;"
+               "  padding: 0px 14px;"
+               "  min-height: %4px;"
+               "  max-height: %4px;"
+               "  font-size: %5px;"
                "  font-weight: 550;"
                "}"
                "QPushButton:checked {"
@@ -315,7 +315,9 @@ QString segmentedControlQss() {
                  .arg(acc.red())
                  .arg(acc.green())
                  .arg(acc.blue()),
-             BlopTheme::textPrimary().name(QColor::HexRgb));
+             BlopTheme::textPrimary().name(QColor::HexRgb),
+             QString::number(settingsSegmentMinHeight()),
+             QString::number(UiScale::dp(14)));
 }
 
 /// Fill der gleitenden Segment-Pill (gleiche Farbe wie :checked im
@@ -328,11 +330,11 @@ QColor segmentCheckedFill() {
     return QColor(acc.red(), acc.green(), acc.blue(), int(alpha * 255));
 }
 
-/// Compact desktop segment height for settings property rows (not phone touch).
+/// Desktop settings segments stay mouse-sized; phone keeps the touch target.
 int settingsSegmentMinHeight() {
     if (UiScale::isAndroidPhoneUi(nullptr))
         return UiScale::dp(BlopStyle::touchTargetMinDp());
-    return UiScale::dp(26);
+    return UiScale::dp(32);
 }
 
 void styleSegmentTrack(QWidget *track) {
@@ -341,7 +343,7 @@ void styleSegmentTrack(QWidget *track) {
     track->setObjectName(QStringLiteral("SettingsSegmentTrack"));
     track->setAttribute(Qt::WA_StyledBackground, true);
     const QString trackBg = useSettingsPaper()
-                                ? QStringLiteral("rgba(55,53,47,0.045)")
+                                ? QStringLiteral("rgba(0,0,0,0.06)")
                                 : QStringLiteral("rgba(255,255,255,0.06)");
     track->setStyleSheet(QStringLiteral(
                              "QWidget {"
@@ -380,18 +382,21 @@ void retintSettingsControls(QWidget *root) {
         for (QLabel *lbl : row->findChildren<QLabel *>()) {
             if (!lbl)
                 continue;
-            if (lbl->objectName() == QLatin1String("PropStatus")) {
+            if (lbl->objectName() == QLatin1String("PropStatus") ||
+                lbl->objectName() == QLatin1String("PropDesc")) {
                 setLiteralQss(lbl,
-                              QStringLiteral("color: %1; font-size: 10px; "
+                              QStringLiteral("color: %1; font-size: %2px; "
                                              "font-weight: 400; background: "
                                              "transparent;")
-                                  .arg(settingsInkMuted()));
+                                  .arg(settingsInkMuted())
+                                  .arg(UiScale::dp(13)));
             } else {
                 setLiteralQss(lbl,
-                              QStringLiteral("color: %1; font-size: 12px; "
+                              QStringLiteral("color: %1; font-size: %2px; "
                                              "font-weight: 500; background: "
                                              "transparent;")
-                                  .arg(settingsInk()));
+                                  .arg(settingsInk())
+                                  .arg(UiScale::dp(15)));
             }
         }
     }
@@ -402,17 +407,17 @@ void retintSettingsControls(QWidget *root) {
     }
 }
 
-/// Soft continuous list — faint inset rules, no boxed corners.
+/// Chrome-style settings rows: hairline rules, no boxed cards.
 QString propertyRowShellQss(bool last) {
     const QString rule = useSettingsPaper()
-                             ? QStringLiteral("1px solid rgba(55,53,47,0.05)")
-                             : QStringLiteral("1px solid rgba(255,255,255,0.06)");
+                             ? QStringLiteral("1px solid #E6E6E6")
+                             : QStringLiteral("1px solid rgba(255,255,255,0.10)");
     const QString hover = useSettingsPaper()
-                              ? QStringLiteral("rgba(55,53,47,0.035)")
-                              : QStringLiteral("rgba(255,255,255,0.05)");
+                              ? QStringLiteral("rgba(0,0,0,0.03)")
+                              : QStringLiteral("rgba(255,255,255,0.04)");
     const QString press = useSettingsPaper()
-                              ? QStringLiteral("rgba(55,53,47,0.06)")
-                              : QStringLiteral("rgba(255,255,255,0.08)");
+                              ? QStringLiteral("rgba(0,0,0,0.05)")
+                              : QStringLiteral("rgba(255,255,255,0.07)");
     return QStringLiteral(
                "QWidget#SettingsPropRow {"
                "  background: transparent;"
@@ -423,7 +428,7 @@ QString propertyRowShellQss(bool last) {
                "}"
                "QWidget#SettingsPropRow:hover {"
                "  background: %2;"
-               "  border-radius: 8px;"
+               "  border-radius: 0px;"
                "}"
                "QWidget#SettingsPropRow:pressed { background: %3; }")
         .arg(last ? QStringLiteral("none") : rule, hover, press);
@@ -445,8 +450,8 @@ QString propertyActionQss(bool destructive) {
                "QPushButton {"
                "  background: %1; color: %2;"
                "  border: 1px solid %3; border-radius: 6px;"
-               "  text-align: center; font-size: 12px; font-weight: 600;"
-               "  padding: 0 12px; min-height: 32px; max-height: 32px;"
+               "  text-align: center; font-size: 13px; font-weight: 600;"
+               "  padding: 0 12px; min-height: %5px; max-height: %5px;"
                "}"
                "QPushButton:hover { background: %4; }"
                "QPushButton:pressed { background: %4; }"
@@ -458,39 +463,67 @@ QString propertyActionQss(bool destructive) {
                  ? QStringLiteral("rgba(255,255,255,0.12)")
                  : QStringLiteral("#E5E7EB"),
              BlopTheme::instance().isDark() ? QStringLiteral("#262B34")
-                                            : QStringLiteral("#F9FAFB"));
+                                            : QStringLiteral("#F9FAFB"))
+        .arg(settingsSegmentMinHeight());
 }
 
 QWidget *makePropertyRow(QWidget *parent, const QString &label,
-                         QWidget *action, bool last, const QString &searchKeys) {
+                         QWidget *action, bool last, const QString &searchKeys,
+                         const QString &description) {
     auto *row = new QWidget(parent);
     row->setObjectName(QStringLiteral("SettingsPropRow"));
     row->setProperty("blopPropLast", last);
-    tagSearchKeys(row, searchKeys.isEmpty()
-                           ? label
-                           : (label + QLatin1Char(' ') + searchKeys));
+    QString keys = label;
+    if (!searchKeys.isEmpty())
+        keys += QLatin1Char(' ') + searchKeys;
+    if (!description.isEmpty())
+        keys += QLatin1Char(' ') + description;
+    tagSearchKeys(row, keys);
     row->setAttribute(Qt::WA_StyledBackground, true);
     row->setAttribute(Qt::WA_Hover, true);
     const bool phoneStack = UiScale::isAndroidPhoneUi(parent);
-    row->setMinimumHeight(phoneStack
-                              ? UiScale::dp(BlopStyle::touchTargetMinDp())
-                              : UiScale::dp(48));
+    const int rowH = phoneStack
+                         ? UiScale::dp(BlopStyle::touchTargetMinDp())
+                         : UiScale::dp(description.isEmpty() ? 56 : 68);
+    row->setMinimumHeight(rowH);
     row->setMaximumHeight(QWIDGETSIZE_MAX);
     row->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
     row->setCursor(Qt::PointingHandCursor);
     row->setStyleSheet(propertyRowShellQss(last));
-    auto *lbl = new QLabel(label, row);
+
+    auto *textCol = new QWidget(row);
+    textCol->setAttribute(Qt::WA_StyledBackground, true);
+    textCol->setStyleSheet(QStringLiteral("background: transparent; border: none;"));
+    auto *textLay = new QVBoxLayout(textCol);
+    textLay->setContentsMargins(0, 0, 0, 0);
+    textLay->setSpacing(UiScale::dp(2));
+    auto *lbl = new QLabel(label, textCol);
+    lbl->setObjectName(QStringLiteral("PropLabel"));
     lbl->setWordWrap(false);
     lbl->setStyleSheet(QStringLiteral(
-                           "color: %1; font-size: 12px; font-weight: 500;"
+                           "color: %1; font-size: %2px; font-weight: 500;"
                            "background: transparent;")
-                           .arg(settingsInk()));
+                           .arg(settingsInk())
+                           .arg(UiScale::dp(phoneStack ? 13 : 15)));
+    textLay->addWidget(lbl);
+    if (!description.isEmpty()) {
+        auto *desc = new QLabel(description, textCol);
+        desc->setObjectName(QStringLiteral("PropDesc"));
+        desc->setWordWrap(true);
+        desc->setStyleSheet(QStringLiteral(
+                                "color: %1; font-size: %2px; font-weight: 400;"
+                                "background: transparent;")
+                                .arg(settingsInkMuted())
+                                .arg(UiScale::dp(13)));
+        textLay->addWidget(desc);
+    }
+
     if (phoneStack) {
         auto *lay = new QVBoxLayout(row);
-        lay->setContentsMargins(UiScale::dp(12), UiScale::dp(6), UiScale::dp(12),
-                                UiScale::dp(6));
+        lay->setContentsMargins(UiScale::dp(12), UiScale::dp(8), UiScale::dp(12),
+                                UiScale::dp(8));
         lay->setSpacing(UiScale::dp(6));
-        lay->addWidget(lbl);
+        lay->addWidget(textCol);
         if (action) {
             action->setParent(row);
             action->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
@@ -503,11 +536,9 @@ QWidget *makePropertyRow(QWidget *parent, const QString &label,
         }
     } else {
         auto *lay = new QHBoxLayout(row);
-        lay->setContentsMargins(UiScale::dp(10), UiScale::dp(10), UiScale::dp(8),
-                                UiScale::dp(10));
-        lay->setSpacing(UiScale::dp(8));
-        lay->addWidget(lbl, 0, Qt::AlignVCenter);
-        lay->addStretch(1);
+        lay->setContentsMargins(0, UiScale::dp(12), 0, UiScale::dp(12));
+        lay->setSpacing(UiScale::dp(16));
+        lay->addWidget(textCol, 1, Qt::AlignVCenter);
         if (action) {
             action->setParent(row);
             if (auto *btn = qobject_cast<QPushButton *>(action)) {
@@ -535,7 +566,7 @@ QWidget *makeNamedPropertyRow(QWidget *parent, const QString &title,
     row->setAttribute(Qt::WA_StyledBackground, true);
     row->setAttribute(Qt::WA_Hover, true);
     const bool phoneStack = UiScale::isAndroidPhoneUi(parent);
-    row->setMinimumHeight(phoneStack ? UiScale::dp(44) : UiScale::dp(48));
+    row->setMinimumHeight(phoneStack ? UiScale::dp(44) : UiScale::dp(68));
     row->setMaximumHeight(QWIDGETSIZE_MAX);
     row->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
     row->setStyleSheet(propertyRowShellQss(last));
@@ -546,16 +577,17 @@ QWidget *makeNamedPropertyRow(QWidget *parent, const QString &title,
     auto *titleLbl = new QLabel(title, row);
     titleLbl->setWordWrap(false);
     titleLbl->setStyleSheet(QStringLiteral(
-        "color: %1; font-size: 12px; font-weight: 600;"
+        "color: %1; font-size: %2px; font-weight: 600;"
         "background: transparent;")
-                                .arg(settingsInk()));
+                                .arg(settingsInk())
+                                .arg(UiScale::dp(15)));
     textCol->addWidget(titleLbl);
     if (!status.isEmpty()) {
         auto *st = new QLabel(status, row);
         st->setObjectName(QStringLiteral("PropStatus"));
         st->setWordWrap(true);
         st->setStyleSheet(QStringLiteral(
-            "color: %1; font-size: 12px; font-weight: 400;"
+            "color: %1; font-size: 13px; font-weight: 400;"
             "background: transparent; padding-bottom: 1px;")
                               .arg(settingsInkMuted()));
         textCol->addWidget(st);
@@ -574,9 +606,8 @@ QWidget *makeNamedPropertyRow(QWidget *parent, const QString &title,
         }
     } else {
         auto *lay = new QHBoxLayout(row);
-        lay->setContentsMargins(UiScale::dp(10), UiScale::dp(10), UiScale::dp(8),
-                                UiScale::dp(10));
-        lay->setSpacing(UiScale::dp(6));
+        lay->setContentsMargins(0, UiScale::dp(12), 0, UiScale::dp(12));
+        lay->setSpacing(UiScale::dp(16));
         lay->addLayout(textCol, 1);
         if (actions) {
             actions->setParent(row);

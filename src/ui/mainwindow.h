@@ -433,7 +433,8 @@ private:
   /// Same minimal title bar as A4, but without drawing toolbars.
   void switchToStrukturChrome();
   void switchToWorkspaceChrome();
-  void openSettingsShell();
+  void openSettingsShell(bool fromRight = false);
+  void animateSettingsShellOpen(bool fromRight);
   void closeSettingsShell();
   void rebuildSettingsShellNav();
   void setLibraryMidChromeVisible(bool visible);
@@ -823,7 +824,9 @@ private:
 
   /// Settings as full app shell (sidebar nav + right content), like Hauptmenü.
   bool m_settingsShellActive{false};
+  bool m_settingsOpenFromRight{false};
   QWidget *m_settingsShellPage{nullptr};
+  QWidget *m_settingsShellHost{nullptr};
   class SettingsDialog *m_settingsShellDlg{nullptr};
   QListWidget *m_settingsNavList{nullptr};
 
