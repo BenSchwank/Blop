@@ -80,13 +80,13 @@ export default function QuizSession({ questions, onComplete }: Props) {
         const pct = Math.round((100 * correctCount) / items.length);
         return (
             <div className="max-w-xl mx-auto space-y-6 pb-12">
-                <div className="rounded-2xl border border-[#45484F] bg-[#353840] p-8 text-center">
+                <div className="rounded-2xl border border-[#3E3E3E] bg-[#2E2E2E] p-8 text-center">
                     <p className="text-xs uppercase tracking-widest text-[#8B89F0] mb-2">Ergebnis</p>
                     <p className="text-5xl font-semibold text-white mb-2">{pct}%</p>
                     <p className="text-sm text-gray-400">
                         {correctCount} richtig · {wrongCount} falsch · {items.length} Fragen
                     </p>
-                    <div className="mt-6 h-2 rounded-full bg-[#23252A] overflow-hidden border border-[#45484F]">
+                    <div className="mt-6 h-2 rounded-full bg-[#202020] overflow-hidden border border-[#3E3E3E]">
                         <div className="h-full bg-[#5B9DFF] transition-all" style={{ width: `${pct}%` }} />
                     </div>
                 </div>
@@ -164,11 +164,11 @@ export default function QuizSession({ questions, onComplete }: Props) {
                 </span>
                 <span>{progress}%</span>
             </div>
-            <div className="h-1.5 rounded-full bg-[#23252A] border border-[#45484F] overflow-hidden">
+            <div className="h-1.5 rounded-full bg-[#202020] border border-[#3E3E3E] overflow-hidden">
                 <div className="h-full bg-[#5B9DFF] transition-all duration-300" style={{ width: `${(index / Math.max(total, 1)) * 100}%` }} />
             </div>
 
-            <div className="rounded-2xl border border-[#2A3140] bg-[#1A1F2A] p-6 shadow-md">
+            <div className="rounded-2xl border border-[#333333] bg-[#1A1F2A] p-6 shadow-md">
                 <div className="mb-5">
                     <MathMarkdown className="text-lg font-medium text-white">{q.question}</MathMarkdown>
                 </div>
@@ -182,7 +182,7 @@ export default function QuizSession({ questions, onComplete }: Props) {
                                 if (e.key === "Enter") submitOpen();
                             }}
                             placeholder={String(q.type || "") === "cloze" ? "Lücke ausfüllen" : "Antwort eingeben"}
-                            className="w-full rounded-xl border border-[#4A4E58] bg-[#12141A] px-4 py-3 text-white outline-none focus:border-[#5B9DFF]/60"
+                            className="w-full rounded-xl border border-[#4A4A4A] bg-[#1A1A1A] px-4 py-3 text-white outline-none focus:border-[#5B9DFF]/60"
                         />
                         {!revealed ? (
                             <button
@@ -204,9 +204,9 @@ export default function QuizSession({ questions, onComplete }: Props) {
                         {options.map((opt, idx) => {
                             const isSelected = selected === opt;
                             const isCorrect = opt === q.answer;
-                            let styles = "border-[#4A4E58] hover:bg-[#243044] cursor-pointer text-gray-200 min-h-[48px]";
+                            let styles = "border-[#4A4A4A] hover:bg-[#243044] cursor-pointer text-gray-200 min-h-[48px]";
                             if (revealed) {
-                                styles = "border-[#2A3140] opacity-60 cursor-default min-h-[48px]";
+                                styles = "border-[#333333] opacity-60 cursor-default min-h-[48px]";
                                 if (isCorrect) styles = "border-green-500/50 bg-green-500/10 text-green-300 font-medium opacity-100 min-h-[48px]";
                                 if (isSelected && !isCorrect) styles = "border-red-500/50 bg-red-500/10 text-red-300 font-medium opacity-100 min-h-[48px]";
                             }
@@ -233,7 +233,7 @@ export default function QuizSession({ questions, onComplete }: Props) {
                 {revealed ? (
                     <div className="mt-5 space-y-4">
                         {q.explanation ? (
-                            <div className="rounded-xl border border-[#2A3140] bg-[#12141A] px-4 py-3 text-sm text-gray-300 leading-relaxed">
+                            <div className="rounded-xl border border-[#333333] bg-[#1A1A1A] px-4 py-3 text-sm text-gray-300 leading-relaxed">
                                 <p className="text-[11px] uppercase tracking-wide text-gray-500 mb-1">Erklärung</p>
                                 <MathMarkdown compact>{q.explanation}</MathMarkdown>
                             </div>

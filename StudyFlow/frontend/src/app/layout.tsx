@@ -25,7 +25,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="de">
-      <body className={`${inter.className} antialiased bg-[#1A1916]`}>
+      <body className={`${inter.className} antialiased bg-[#131313]`}>
         <AuthCheck>
           <ClientLayout>
             {children}

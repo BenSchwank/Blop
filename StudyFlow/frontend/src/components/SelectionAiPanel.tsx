@@ -52,7 +52,7 @@ export default function SelectionAiPanel({
 
     return (
         <div ref={setRefs} className={OVERLAY_SELECTION_AI_PANEL} role="dialog" aria-label="Markierung mit KI bearbeiten">
-            <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#2A3140] bg-[#1A1F2A] shrink-0">
+            <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#333333] bg-[#1A1F2A] shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-8 h-8 rounded-full bg-[#5B9DFF]/15 text-[#5B9DFF] flex items-center justify-center ring-1 ring-[#5B9DFF]/25 shrink-0">
                         <Sparkles size={16} />
@@ -76,7 +76,7 @@ export default function SelectionAiPanel({
             <div className="flex-1 overflow-y-auto p-4 space-y-3 custom-scrollbar min-h-0">
                 <div>
                     <p className="text-[11px] uppercase tracking-wide text-gray-500 mb-1.5">Auswahl</p>
-                    <div className="rounded-xl border border-[#2A3140] bg-[#0E1117] px-3 py-2.5 text-xs text-gray-300 leading-relaxed max-h-36 overflow-y-auto whitespace-pre-wrap">
+                    <div className="rounded-xl border border-[#333333] bg-[#181818] px-3 py-2.5 text-xs text-gray-300 leading-relaxed max-h-36 overflow-y-auto whitespace-pre-wrap">
                         {preview || "—"}
                     </div>
                 </div>
@@ -86,14 +86,14 @@ export default function SelectionAiPanel({
                         value={instruction}
                         onChange={(e) => onInstructionChange(e.target.value)}
                         placeholder="z. B. kürzer, einfacher, professioneller formulieren …"
-                        className="w-full bg-[#0E1117] border border-[#2A3140] text-gray-200 rounded-xl px-3 py-2.5 text-sm min-h-[100px] focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40 focus:border-[#5B9DFF]/50 resize-y"
+                        className="w-full bg-[#181818] border border-[#333333] text-gray-200 rounded-xl px-3 py-2.5 text-sm min-h-[100px] focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40 focus:border-[#5B9DFF]/50 resize-y"
                         disabled={busy}
                     />
                 </div>
                 {error ? <p className="text-xs text-red-400">{error}</p> : null}
             </div>
 
-            <div className="flex gap-2 p-4 border-t border-[#2A3140] bg-[#1A1F2A] shrink-0">
+            <div className="flex gap-2 p-4 border-t border-[#333333] bg-[#1A1F2A] shrink-0">
                 <button
                     type="button"
                     onClick={onClose}

@@ -16,9 +16,18 @@ except ImportError:
 
 DATA_DIR = "user_data"
 
+
+def coerce_archived_flag(value) -> bool:
+    """Normalize DB/JSON archive flags. bool('false') is True in Python, so strings need care."""
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "t", "yes", "y"}
+    return bool(value)
+
+
 class DataManager:
     _supabase: Client = None
     _supabase_signing: Client = None
+    coerce_archived_flag = staticmethod(coerce_archived_flag)
 
     @staticmethod
     def _init_supabase_signing() -> Optional[Client]:
@@ -801,7 +810,7 @@ class DataManager:
             if "archived" not in f:
                 f["archived"] = False
             else:
-                f["archived"] = bool(f.get("archived"))
+                f["archived"] = coerce_archived_flag(f.get("archived"))
             if include_content:
                 content = f.get("content")
                 if content and isinstance(content, str) and (content.startswith("[") or content.startswith("{")):
@@ -840,7 +849,7 @@ class DataManager:
         if not res.data:
             return None
         f = res.data[0]
-        f["archived"] = bool(f.get("archived")) if "archived" in f else False
+        f["archived"] = coerce_archived_flag(f.get("archived")) if "archived" in f else False
         content = f.get("content")
         if content and isinstance(content, str) and (content.startswith("[") or content.startswith("{")):
             try:
@@ -855,16 +864,31 @@ class DataManager:
         db = DataManager._init_supabase()
         if not db:
             return False
+        wanted = bool(archived)
         try:
             res = (
                 db.table("files")
-                .update({"archived": bool(archived), "updated_at": datetime.now().isoformat()})
+                .update({"archived": wanted, "updated_at": datetime.now().isoformat()})
                 .eq("id", str(file_id))
                 .eq("username", username)
                 .eq("folder_id", str(folder_id))
                 .execute()
             )
-            return len(res.data or []) > 0
+            if res.data:
+                return True
+            # Some PostgREST configs return an empty body after a successful update.
+            check = (
+                db.table("files")
+                .select("id, archived")
+                .eq("id", str(file_id))
+                .eq("username", username)
+                .eq("folder_id", str(folder_id))
+                .limit(1)
+                .execute()
+            )
+            if not check.data:
+                return False
+            return coerce_archived_flag(check.data[0].get("archived")) == wanted
         except Exception as e:
             print(f"set_file_archived: {e}")
             return False

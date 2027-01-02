@@ -51,8 +51,8 @@ export default function XpStreakHud() {
             <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/10 text-amber-200 border border-amber-500/20">
                 <Flame size={12} /> {stats.streak_days}d
             </span>
-            <span className="hidden lg:inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-[#2A3140] bg-[#12141A]">
-                <span className="w-12 h-1.5 rounded-full bg-[#2A3140] overflow-hidden">
+            <span className="hidden lg:inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-[#333333] bg-[#1A1A1A]">
+                <span className="w-12 h-1.5 rounded-full bg-[#333333] overflow-hidden">
                     <span className="block h-full bg-[#5B9DFF]" style={{ width: `${pct}%` }} />
                 </span>
                 <span className="text-[10px] text-gray-500">{stats.daily_xp}/{goal}</span>

@@ -112,14 +112,14 @@ export default function MarkdownSplitEditor({
 
     return (
         <div
-            className={`fixed inset-0 z-[100] flex flex-col overflow-hidden bg-[#1A1916] animate-in fade-in duration-200 ${contentShiftClass}`}
+            className={`fixed inset-0 z-[100] flex flex-col overflow-hidden bg-[#1C1C1C] animate-in fade-in duration-200 ${contentShiftClass}`}
         >
-            <div className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] bg-[#23252A] px-3 sm:px-4">
+            <div className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] bg-[#202020] px-3 sm:px-4">
                 <div className="flex min-w-0 items-center gap-2">
                     <button
                         type="button"
                         onClick={requestClose}
-                        className="shrink-0 rounded-xl p-2 text-gray-400 hover:bg-[#3A3D45] hover:text-white"
+                        className="shrink-0 rounded-xl p-2 text-gray-400 hover:bg-[#363636] hover:text-white"
                         aria-label="Schließen"
                     >
                         <X size={18} />
@@ -146,7 +146,7 @@ export default function MarkdownSplitEditor({
                         type="button"
                         disabled={isSaving}
                         onClick={() => void handleSave(true)}
-                        className="inline-flex h-[34px] items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 text-[13px] font-medium text-white hover:bg-[#1D4ED8] disabled:opacity-50"
+                        className="inline-flex h-[34px] items-center gap-1.5 rounded-lg bg-[#5B9DFF] px-3 text-[13px] font-medium text-white hover:bg-[#4C8FEF] disabled:opacity-50"
                     >
                         Speichern &amp; Schließen
                     </button>
@@ -176,7 +176,7 @@ export default function MarkdownSplitEditor({
 
             {youtubeVideoId ? (
                 <div className="shrink-0 border-b border-white/[0.06] bg-black px-4 py-3">
-                    <div className="mx-auto aspect-video max-h-[220px] w-full max-w-3xl overflow-hidden rounded-xl border border-[#45484F]">
+                    <div className="mx-auto aspect-video max-h-[220px] w-full max-w-3xl overflow-hidden rounded-xl border border-[#3E3E3E]">
                         <iframe
                             title="YouTube"
                             className="h-full w-full"
@@ -196,7 +196,7 @@ export default function MarkdownSplitEditor({
                         value={value}
                         onChange={(e) => setValue(e.target.value)}
                         spellCheck={false}
-                        className="min-h-0 flex-1 resize-none bg-[#12141A] px-4 py-3 font-mono text-[13px] leading-[1.6] text-[#E5E7EB] outline-none"
+                        className="min-h-0 flex-1 resize-none bg-[#1A1A1A] px-4 py-3 font-mono text-[13px] leading-[1.6] text-[#E5E7EB] outline-none"
                         style={{
                             fontFamily:
                                 "JetBrains Mono, Fira Code, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",

@@ -32,7 +32,7 @@ function SubfolderChip({
             className={`group flex h-[42px] items-center gap-2 rounded-lg border px-3 transition-all ${
                 isOver
                     ? "border-[#5B9DFF] bg-[#5B9DFF]/15 shadow-md shadow-[#5B9DFF]/20"
-                    : "border-[#45484F] bg-[#353840] hover:border-[#5B9DFF]/40 hover:bg-[#3A3D45]"
+                    : "border-[#3E3E3E] bg-[#2E2E2E] hover:border-[#5B9DFF]/40 hover:bg-[#363636]"
             }`}
         >
             <button type="button" onClick={onClick} className="flex min-w-0 flex-1 items-center gap-2 text-left h-full">

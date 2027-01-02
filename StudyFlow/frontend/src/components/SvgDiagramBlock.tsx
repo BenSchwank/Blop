@@ -16,7 +16,7 @@ export default function SvgDiagramBlock({ code, caption }: Props) {
 
     if (!clean) {
         return (
-            <div className="blop-svg-diagram not-prose my-5 space-y-2 rounded-[10px] border border-amber-500/30 bg-[#181B22] p-4">
+            <div className="blop-svg-diagram not-prose my-5 space-y-2 rounded-[10px] border border-amber-500/30 bg-[#1A1A1A] p-4">
                 <p className="text-sm text-amber-200/90">SVG-Diagramm konnte nicht angezeigt werden.</p>
                 <pre className="max-h-48 overflow-auto whitespace-pre-wrap font-mono text-xs text-gray-400">
                     {String(code || "").slice(0, 1200)}

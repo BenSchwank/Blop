@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Archive, Check, ChevronDown, ChevronRight, Clock, FileText, Search, Trash2, FolderInput, Target } from "lucide-react";
+import { Archive, ArchiveRestore, Check, ChevronDown, ChevronRight, Clock, FileText, Search, Trash2, FolderInput, Target } from "lucide-react";
 import FolderFileRow from "@/components/folder/FolderFileRow";
 import StudyFilterChips from "@/components/StudyFilterChips";
 import type { SubfolderRow } from "@/components/folder/SubfolderChipGrid";
@@ -9,6 +9,7 @@ import {
     activeAiContextIds,
     filterSearch,
     groupFiles,
+    isArchived,
     matchesAiSourceFilter,
     matchesTypeTab,
     sortFiles,
@@ -125,6 +126,8 @@ export default function FolderFileManager({
     const selectionCount = selectedIds.size;
     const visibleSelectedCount = flatVisible.filter((f) => selectedIds.has(f.id)).length;
     const allVisibleSelected = flatVisible.length > 0 && visibleSelectedCount === flatVisible.length;
+    const selectedFiles = files.filter((f) => selectedIds.has(f.id));
+    const bulkRestore = tab === "archive" || (selectedFiles.length > 0 && selectedFiles.every((f) => isArchived(f)));
 
     const applyToggle = (id: string, checked: boolean, ev?: React.MouseEvent | React.ChangeEvent) => {
         const idx = flatVisible.findIndex((f) => f.id === id);
@@ -190,14 +193,14 @@ export default function FolderFileManager({
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         placeholder="Name oder Typ suchen..."
-                        className="h-8 w-[240px] max-w-[70vw] rounded-lg border border-[#45484F] bg-[#1A1916] pl-8 pr-3 text-[13px] text-white placeholder:text-gray-600 outline-none focus:border-[#5B9DFF]/50"
+                        className="h-8 w-[240px] max-w-[70vw] rounded-lg border border-[#3E3E3E] bg-[#1C1C1C] pl-8 pr-3 text-[13px] text-white placeholder:text-gray-600 outline-none focus:border-[#5B9DFF]/50"
                     />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                     <select
                         value={sortMode}
                         onChange={(e) => setSortMode(e.target.value as FileSortMode)}
-                        className="h-8 rounded-lg border border-[#45484F] bg-[#23252A] px-2 text-[12px] text-gray-300"
+                        className="h-8 rounded-lg border border-[#3E3E3E] bg-[#202020] px-2 text-[12px] text-gray-300"
                     >
                         <option value="newest">Sortieren: Neueste zuerst</option>
                         <option value="oldest">Älteste zuerst</option>
@@ -207,7 +210,7 @@ export default function FolderFileManager({
                     <select
                         value={groupMode}
                         onChange={(e) => setGroupMode(e.target.value as FileGroupMode)}
-                        className="h-8 rounded-lg border border-[#45484F] bg-[#23252A] px-2 text-[12px] text-gray-300"
+                        className="h-8 rounded-lg border border-[#3E3E3E] bg-[#202020] px-2 text-[12px] text-gray-300"
                     >
                         <option value="none">Gruppieren: Keine</option>
                         <option value="time">Nach Zeitraum</option>
@@ -224,7 +227,7 @@ export default function FolderFileManager({
                 onAiChange={setAiFilter}
             />
 
-            <div className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.06] bg-[#1A1916] px-1.5 py-1 relative z-40">
+            <div className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.06] bg-[#1C1C1C] px-1.5 py-1 relative z-40">
                 <button type="button" className={quickBtn} onClick={selectAllVisible}>
                     <Check size={12} /> {allVisibleSelected ? "Sichtbare abwählen" : "Alle auswählen"}
                 </button>
@@ -250,7 +253,7 @@ export default function FolderFileManager({
                         <button
                             type="button"
                             onClick={onBulkUseAsAi}
-                            className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium bg-[#2563EB] text-white hover:bg-[#1D4ED8]"
+                            className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium bg-[#5B9DFF] text-white hover:bg-[#4C8FEF]"
                         >
                             <Target size={12} /> Als KI-Quelle
                         </button>
@@ -258,13 +261,13 @@ export default function FolderFileManager({
                             <button
                                 type="button"
                                 onClick={() => setMoveOpen((v) => !v)}
-                                className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium bg-[#353840] border border-[#45484F] text-gray-200"
+                                className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium bg-[#2E2E2E] border border-[#3E3E3E] text-gray-200"
                             >
                                 <FolderInput size={12} /> Verschieben
                                 <ChevronDown size={11} />
                             </button>
                             {moveOpen && !rowMoveFile ? (
-                                <div className="absolute right-0 top-full mt-1 w-56 rounded-xl border border-[#45484F] bg-[#23252A] shadow-2xl overflow-hidden z-50">
+                                <div className="absolute right-0 top-full mt-1 w-56 rounded-xl border border-[#3E3E3E] bg-[#202020] shadow-2xl overflow-hidden z-50">
                                     {subfolders.length === 0 ? (
                                         <p className="px-3 py-2 text-xs text-gray-500">Keine Unterordner</p>
                                     ) : (
@@ -276,20 +279,20 @@ export default function FolderFileManager({
                                                     setMoveOpen(false);
                                                     onBulkMove(sf.id);
                                                 }}
-                                                className="w-full text-left px-3 py-2 text-sm text-gray-300 hover:bg-[#3A3D45] truncate"
+                                                className="w-full text-left px-3 py-2 text-sm text-gray-300 hover:bg-[#363636] truncate"
                                             >
                                                 {sf.name}
                                             </button>
                                         ))
                                     )}
-                                    <div className="h-px bg-[#3A3D45]" />
+                                    <div className="h-px bg-[#363636]" />
                                     <button
                                         type="button"
                                         onClick={() => {
                                             setMoveOpen(false);
                                             onCreateSubfolder();
                                         }}
-                                        className="w-full text-left px-3 py-2 text-sm text-[#93C5FD] hover:bg-[#3A3D45]"
+                                        className="w-full text-left px-3 py-2 text-sm text-[#93C5FD] hover:bg-[#363636]"
                                     >
                                         + Neuer Unterordner
                                     </button>
@@ -299,9 +302,10 @@ export default function FolderFileManager({
                         <button
                             type="button"
                             onClick={onBulkArchive}
-                            className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium bg-[#353840] border border-[#45484F] text-gray-200"
+                            className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium bg-[#2E2E2E] border border-[#3E3E3E] text-gray-200"
                         >
-                            <Archive size={12} /> Archivieren
+                            {bulkRestore ? <ArchiveRestore size={12} /> : <Archive size={12} />}
+                            {bulkRestore ? "Wiederherstellen" : "Archivieren"}
                         </button>
                         <button
                             type="button"
@@ -314,7 +318,7 @@ export default function FolderFileManager({
                 ) : null}
             </div>
 
-            <div className="rounded-xl border border-[#45484F] bg-[#1A1916] overflow-visible">
+            <div className="rounded-[14px] border border-[#3E3E3E] bg-[#1C1C1C] overflow-visible">
                 {filtered.length === 0 ? (
                     <p className="px-4 py-10 text-center text-sm text-gray-500">
                         {emptyHint || (query || tab !== "all" || aiFilter !== "all" ? "Keine Dateien für diesen Filter." : "Keine Dateien in dieser Ansicht.")}
@@ -345,9 +349,9 @@ export default function FolderFileManager({
                                                 aria-checked={allSelected}
                                                 className={`shrink-0 flex !h-[18px] !w-[18px] !min-h-0 !p-0 items-center justify-center rounded-[5px] border-[1.5px] ${
                                                     allSelected
-                                                        ? "border-[#2563EB] bg-[#2563EB] text-white"
+                                                        ? "border-[#5B9DFF] bg-[#5B9DFF] text-white"
                                                         : someSelected
-                                                          ? "border-[#2563EB] bg-[#2563EB]/40 text-white"
+                                                          ? "border-[#5B9DFF] bg-[#5B9DFF]/40 text-white"
                                                           : "border-[#4B5563] bg-transparent text-transparent"
                                                 }`}
                                                 onClick={() => onSelectMany(groupIds, !allSelected)}
@@ -399,10 +403,10 @@ export default function FolderFileManager({
             {rowMoveFile ? (
                 <div className="fixed inset-0 z-[1000] flex items-end sm:items-center justify-center bg-black/50 p-4" onClick={() => setRowMoveFile(null)}>
                     <div
-                        className="w-full max-w-sm rounded-2xl border border-[#45484F] bg-[#23252A] shadow-2xl overflow-hidden"
+                        className="w-full max-w-sm rounded-2xl border border-[#3E3E3E] bg-[#202020] shadow-2xl overflow-hidden"
                         onClick={(e) => e.stopPropagation()}
                     >
-                        <div className="px-4 py-3 border-b border-[#45484F] text-sm text-white font-medium">
+                        <div className="px-4 py-3 border-b border-[#3E3E3E] text-sm text-white font-medium">
                             Verschieben: {rowMoveFile.name}
                         </div>
                         <div className="max-h-64 overflow-y-auto">
@@ -418,7 +422,7 @@ export default function FolderFileManager({
                                             setRowMoveFile(null);
                                             onMoveFile(id, sf.id);
                                         }}
-                                        className="w-full text-left px-4 py-2.5 text-sm text-gray-300 hover:bg-[#3A3D45]"
+                                        className="w-full text-left px-4 py-2.5 text-sm text-gray-300 hover:bg-[#363636]"
                                     >
                                         {sf.name}
                                     </button>
@@ -427,7 +431,7 @@ export default function FolderFileManager({
                         </div>
                         <button
                             type="button"
-                            className="w-full px-4 py-2.5 text-sm text-[#93C5FD] border-t border-[#45484F] hover:bg-[#3A3D45]"
+                            className="w-full px-4 py-2.5 text-sm text-[#93C5FD] border-t border-[#3E3E3E] hover:bg-[#363636]"
                             onClick={() => {
                                 setRowMoveFile(null);
                                 onCreateSubfolder();

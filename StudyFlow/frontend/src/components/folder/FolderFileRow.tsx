@@ -135,7 +135,7 @@ export default function FolderFileRow({
     };
 
     const menuItem =
-        "w-full min-h-9 flex items-center gap-2 px-3 py-2 text-sm text-gray-300 hover:bg-[#3A3D45] text-left";
+        "w-full min-h-9 flex items-center gap-2 px-3 py-2 text-sm text-gray-300 hover:bg-[#363636] text-left";
 
     return (
         <div
@@ -167,7 +167,7 @@ export default function FolderFileRow({
                 onPointerDown={(e) => e.stopPropagation()}
                 className={`shrink-0 flex !h-[18px] !w-[18px] !min-h-0 !p-0 items-center justify-center rounded-[5px] border-[1.5px] transition-colors ${
                     checked
-                        ? "border-[#2563EB] bg-[#2563EB] text-white"
+                        ? "border-[#5B9DFF] bg-[#5B9DFF] text-white"
                         : "border-[#4B5563] bg-transparent text-transparent"
                 }`}
             >
@@ -197,7 +197,7 @@ export default function FolderFileRow({
                         }}
                         onPointerDown={(e) => e.stopPropagation()}
                         onClick={(e) => e.stopPropagation()}
-                        className="w-full max-w-xs h-7 rounded-md bg-[#12141A] border border-[#5B9DFF]/40 px-2 text-[13px] text-white outline-none"
+                        className="w-full max-w-xs h-7 rounded-md bg-[#1A1A1A] border border-[#5B9DFF]/40 px-2 text-[13px] text-white outline-none"
                     />
                 ) : (
                     <button
@@ -219,7 +219,7 @@ export default function FolderFileRow({
                         type="button"
                         className={`inline shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium !min-h-0 ${
                             aiActive
-                                ? "bg-[#2563EB]/15 text-[#93C5FD]"
+                                ? "bg-[#5B9DFF]/15 text-[#93C5FD]"
                                 : "bg-white/[0.04] text-gray-500 hover:text-gray-300"
                         }`}
                         title={aiActive ? "KI-Quelle entfernen" : "Als KI-Quelle setzen"}
@@ -230,6 +230,21 @@ export default function FolderFileRow({
                         onPointerDown={(e) => e.stopPropagation()}
                     >
                         {aiActive ? "KI-Quelle" : "KI"}
+                    </button>
+                ) : null}
+                {archived ? (
+                    <button
+                        type="button"
+                        className="inline-flex items-center gap-1 shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[#5B9DFF] hover:bg-[#5B9DFF]/12 !min-h-0"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onArchive(file, false);
+                        }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        title="Wiederherstellen"
+                    >
+                        <ArchiveRestore size={12} />
+                        Wiederherstellen
                     </button>
                 ) : null}
                 {canRename && !editing ? (
@@ -277,7 +292,7 @@ export default function FolderFileRow({
                     ? createPortal(
                           <div
                               ref={menuRef}
-                              className="w-48 bg-[#23252A] border border-[#45484F] rounded-xl shadow-2xl z-[9999]"
+                              className="w-48 bg-[#202020] border border-[#3E3E3E] rounded-xl shadow-2xl z-[9999]"
                               style={{
                                   position: "fixed",
                                   top: menuPos.openUp ? undefined : menuPos.top,

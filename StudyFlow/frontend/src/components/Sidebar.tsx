@@ -72,7 +72,7 @@ export default function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
 
     return (
         <aside
-            className="h-screen bg-[#1A1916] border-r border-white/10 flex flex-col sticky top-0 shrink-0 transition-all duration-300 overflow-x-visible overflow-y-hidden ml-0 pl-0"
+            className="h-screen md:h-[calc(100vh-12px)] bg-[#1C1C1C] md:rounded-[14px] md:border md:border-white/[0.06] flex flex-col sticky top-0 md:top-1.5 shrink-0 transition-all duration-300 overflow-x-visible overflow-y-hidden ml-0 pl-0"
             style={{ width: isCollapsed ? '64px' : '220px' }}
         >
             {/* Header */}

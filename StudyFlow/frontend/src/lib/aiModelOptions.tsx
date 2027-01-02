@@ -193,7 +193,7 @@ export function AiModelSelector({
                         onChange(slug);
                     }}
                     placeholder="z. B. anthropic/claude-sonnet-4 or openai/gpt-4o"
-                    className="w-full bg-[#353840] border border-[#45484F] text-gray-200 rounded-xl px-4 py-2 text-sm font-mono"
+                    className="w-full bg-[#2E2E2E] border border-[#3E3E3E] text-gray-200 rounded-xl px-4 py-2 text-sm font-mono"
                     spellCheck={false}
                 />
             ) : null}

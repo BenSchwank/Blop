@@ -43,7 +43,7 @@ const MenuBar = ({ editor, onSave, onClose, onCancel, onExportPdf, isSaving, sav
     };
 
     return (
-        <div className="flex items-center justify-between p-4 border-b border-[#333] bg-[#1A1916] sticky top-0 z-50 w-full overflow-x-auto custom-scrollbar">
+        <div className="flex items-center justify-between p-4 border-b border-[#333] bg-[#1C1C1C] sticky top-0 z-50 w-full overflow-x-auto custom-scrollbar">
             <div className="flex items-center gap-4 min-w-max">
                 <button
                     onClick={onClose}
@@ -54,7 +54,7 @@ const MenuBar = ({ editor, onSave, onClose, onCancel, onExportPdf, isSaving, sav
                 </button>
                 <div className="h-6 w-px bg-[#333] mx-2 shrink-0"></div>
 
-                <div className="flex bg-[#252526] rounded-lg p-1 border border-[#333] shrink-0">
+                <div className="flex bg-[#242424] rounded-lg p-1 border border-[#333] shrink-0">
                     <button
                         onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
                         className={`p-2 rounded-md transition-colors ${editor.isActive('heading', { level: 1 }) ? 'bg-[#5B9DFF] text-white' : 'text-gray-400 hover:text-white hover:bg-[#333]'}`}
@@ -135,7 +135,7 @@ const MenuBar = ({ editor, onSave, onClose, onCancel, onExportPdf, isSaving, sav
                 <button
                     type="button"
                     onClick={onExportPdf}
-                    className="flex items-center gap-2 bg-[#252526] hover:bg-[#333] border border-[#444] text-white px-4 py-2 rounded-xl text-sm font-semibold transition-colors"
+                    className="flex items-center gap-2 bg-[#242424] hover:bg-[#333] border border-[#444] text-white px-4 py-2 rounded-xl text-sm font-semibold transition-colors"
                     title="Als PDF exportieren (Druckdialog – „Als PDF speichern“)"
                 >
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
@@ -153,7 +153,7 @@ const MenuBar = ({ editor, onSave, onClose, onCancel, onExportPdf, isSaving, sav
                 <button
                     onClick={onSave}
                     disabled={isSaving}
-                    className="flex items-center gap-2 bg-[#2563EB] hover:bg-[#1D4ED8] text-white px-5 py-2 rounded-xl text-sm font-semibold transition-colors disabled:opacity-50"
+                    className="flex items-center gap-2 bg-[#5B9DFF] hover:bg-[#4C8FEF] text-white px-5 py-2 rounded-xl text-sm font-semibold transition-colors disabled:opacity-50"
                 >
                     {isSaving || saveStatus === 'saving' ? (
                         <>
@@ -253,7 +253,7 @@ export default function RichTextEditor({ initialContent, title, onSave, onClose,
         content: finalHtml,
         editorProps: {
             attributes: {
-                class: 'prose-blop focus:outline-none min-h-[500px] max-w-4xl mx-auto py-10 px-6 prose-img:rounded-xl prose-img:shadow-lg prose-pre:bg-[#353840] prose-pre:border prose-pre:border-[#45484F] [&_.blop-math-inline]:mx-0.5 [&_.blop-math-display]:my-4 [&_.blop-math-display]:overflow-x-auto',
+                class: 'prose-blop focus:outline-none min-h-[500px] max-w-4xl mx-auto py-10 px-6 prose-img:rounded-xl prose-img:shadow-lg prose-pre:bg-[#2E2E2E] prose-pre:border prose-pre:border-[#3E3E3E] [&_.blop-math-inline]:mx-0.5 [&_.blop-math-display]:my-4 [&_.blop-math-display]:overflow-x-auto',
             },
         },
         onCreate: ({ editor }) => {
@@ -495,11 +495,11 @@ export default function RichTextEditor({ initialContent, title, onSave, onClose,
     }, []);
 
     return (
-        <div className={`print-friendly-viewer fixed inset-0 z-[100] bg-[#1A1916] flex flex-col w-screen h-screen overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-300 ${contentShiftClass}`}>
+        <div className={`print-friendly-viewer fixed inset-0 z-[100] bg-[#1C1C1C] flex flex-col w-screen h-screen overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-300 ${contentShiftClass}`}>
             <MenuBar editor={editor} onSave={handleSave} onClose={requestClose} onCancel={requestClose} onExportPdf={runPdfExport} isSaving={isSaving} saveStatus={saveStatus} />
             {youtubeVideoId ? (
                 <div className="shrink-0 border-b border-[#333] bg-[#14141f] px-4 py-4">
-                    <div className="max-w-4xl mx-auto aspect-video max-h-[min(40vh,360px)] rounded-xl overflow-hidden border border-[#45484F] bg-black shadow-lg">
+                    <div className="max-w-4xl mx-auto aspect-video max-h-[min(40vh,360px)] rounded-xl overflow-hidden border border-[#3E3E3E] bg-black shadow-lg">
                         <iframe
                             title="YouTube"
                             className="w-full h-full"
@@ -511,14 +511,14 @@ export default function RichTextEditor({ initialContent, title, onSave, onClose,
                 </div>
             ) : null}
             <div
-                className={`flex-1 overflow-y-auto bg-[#1A1916] min-h-0 transition-[padding] duration-200 ${
+                className={`flex-1 overflow-y-auto bg-[#1C1C1C] min-h-0 transition-[padding] duration-200 ${
                     selectionOpen ? 'pr-[min(100vw-1.5rem,22rem)] sm:pr-[calc(min(100vw-1.5rem,22rem)+1rem)]' : ''
                 }`}
             >
                 <div className="max-w-6xl mx-auto flex flex-col lg:flex-row gap-4 items-start">
                     {editorHeadings.length >= 2 ? (
                         <div className="lg:hidden px-6 pt-4 no-print w-full">
-                            <details className="rounded-xl border border-[#2A3140] bg-[#1A1F2A] p-3">
+                            <details className="rounded-xl border border-[#333333] bg-[#1A1F2A] p-3">
                                 <summary className="text-sm text-gray-200 cursor-pointer">Inhaltsverzeichnis</summary>
                                 <nav className="mt-2 space-y-0.5">
                                     {editorHeadings.map((h) => (
@@ -539,7 +539,7 @@ export default function RichTextEditor({ initialContent, title, onSave, onClose,
                         </div>
                     ) : null}
                     {editorHeadings.length >= 2 ? (
-                        <aside className="hidden lg:block no-print sticky top-4 self-start w-52 shrink-0 max-h-[calc(100vh-8rem)] overflow-y-auto custom-scrollbar rounded-2xl border border-[#2A3140] bg-[#1A1F2A]/90 p-3 mt-6 ml-4">
+                        <aside className="hidden lg:block no-print sticky top-4 self-start w-52 shrink-0 max-h-[calc(100vh-8rem)] overflow-y-auto custom-scrollbar rounded-2xl border border-[#333333] bg-[#1A1F2A]/90 p-3 mt-6 ml-4">
                             <p className="text-[11px] uppercase tracking-widest text-[#5B9DFF] mb-2">Inhalt</p>
                             <nav aria-label="Inhaltsverzeichnis" className="space-y-0.5">
                                 {editorHeadings.map((h) => (
@@ -598,14 +598,14 @@ export default function RichTextEditor({ initialContent, title, onSave, onClose,
                     pointer-events: none;
                 }
                 .ProseMirror pre {
-                    background: #3A3D45;
+                    background: #363636;
                     color: #fff;
                     font-family: 'JetBrains Mono', 'Fira Code', monospace;
                     padding: 1rem;
                     border-radius: 0.75rem;
                     margin: 1.5rem 0;
                     overflow-x: auto;
-                    border: 1px solid #4A4E58;
+                    border: 1px solid #4A4A4A;
                 }
                 .ProseMirror pre code {
                     color: inherit;

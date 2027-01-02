@@ -4108,7 +4108,7 @@ def _get_folder_context(username: str, folder_id: str, included_file_ids: Option
 
     # Soft-archived files never feed AI, even if still listed in ai_context_file_ids.
     before_arch = len(files)
-    files = [f for f in files if not bool(f.get("archived"))]
+    files = [f for f in files if not DataManager.coerce_archived_flag(f.get("archived"))]
     if before_arch != len(files):
         debug_log.append(f"Excluded {before_arch - len(files)} archived files")
 

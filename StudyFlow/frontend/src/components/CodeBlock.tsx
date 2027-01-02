@@ -27,7 +27,7 @@ export default function CodeBlock({ language, children, className }: Props) {
     };
 
     return (
-        <div className="blop-code-block not-prose my-5 overflow-hidden rounded-[10px] border border-white/[0.08] bg-[#12141A]">
+        <div className="blop-code-block not-prose my-5 overflow-hidden rounded-[10px] border border-white/[0.08] bg-[#1A1A1A]">
             <div className="flex h-8 items-center justify-between border-b border-white/[0.06] bg-[#1E222B] px-3">
                 <span className="text-[11px] font-medium uppercase tracking-wide text-gray-400">{label}</span>
                 <button

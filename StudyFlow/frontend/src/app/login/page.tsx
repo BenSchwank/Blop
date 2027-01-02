@@ -280,7 +280,7 @@ export default function LoginPage() {
 
     return (
         <div
-            className={`min-h-screen bg-[#23252A] flex flex-col items-center p-4 ${
+            className={`min-h-screen bg-[#131313] flex flex-col items-center p-4 ${
                 isNativeApp ? 'justify-start pt-6' : 'justify-center'
             }`}
             style={isNativeApp ? { paddingTop: 12 } : undefined}
@@ -310,7 +310,7 @@ export default function LoginPage() {
                                         value={forgotEmail}
                                         onChange={(e) => setForgotEmail(e.target.value)}
                                         required
-                                        className="w-full px-4 py-3 bg-[#252526] border border-[#444] rounded-lg text-white placeholder-[#888] focus:outline-none focus:border-[#5B9DFF] focus:ring-2 focus:ring-[#5B9DFF]/20"
+                                        className="w-full px-4 py-3 bg-[#242424] border border-[#444] rounded-lg text-white placeholder-[#888] focus:outline-none focus:border-[#5B9DFF] focus:ring-2 focus:ring-[#5B9DFF]/20"
                                         placeholder="deine@email.de"
                                     />
                                 </div>
@@ -352,7 +352,7 @@ export default function LoginPage() {
                             onClick={() => { setIsLogin(true); setError(''); }}
                             className={`flex-1 py-3 rounded-lg font-semibold transition-all ${isLogin
                                 ? 'bg-[#5B9DFF] text-white'
-                                : 'bg-[#252526] text-[#888] hover:bg-[#333]'
+                                : 'bg-[#242424] text-[#888] hover:bg-[#333]'
                                 }`}
                         >
                             Anmelden
@@ -361,7 +361,7 @@ export default function LoginPage() {
                             onClick={() => { setIsLogin(false); setError(''); setSuccessMessage(''); }}
                             className={`flex-1 py-3 rounded-lg font-semibold transition-all ${!isLogin
                                 ? 'bg-[#5B9DFF] text-white'
-                                : 'bg-[#252526] text-[#888] hover:bg-[#333]'
+                                : 'bg-[#242424] text-[#888] hover:bg-[#333]'
                                 }`}
                         >
                             Registrieren
@@ -378,7 +378,7 @@ export default function LoginPage() {
                                 value={username}
                                 onChange={(e) => setUsername(e.target.value)}
                                 required
-                                className="w-full px-4 py-3 bg-[#252526] border border-[#444] rounded-lg text-white placeholder-[#888] focus:outline-none focus:border-[#5B9DFF] focus:ring-2 focus:ring-[#5B9DFF]/20 transition-all"
+                                className="w-full px-4 py-3 bg-[#242424] border border-[#444] rounded-lg text-white placeholder-[#888] focus:outline-none focus:border-[#5B9DFF] focus:ring-2 focus:ring-[#5B9DFF]/20 transition-all"
                                 placeholder={isLogin ? 'Deine E-Mail oder dein Benutzername' : 'Dein sichtbarer Benutzername'}
                             />
                         </div>
@@ -393,7 +393,7 @@ export default function LoginPage() {
                                     value={email}
                                     onChange={(e) => setEmail(e.target.value)}
                                     required
-                                    className="w-full px-4 py-3 bg-[#252526] border border-[#444] rounded-lg text-white placeholder-[#888] focus:outline-none focus:border-[#5B9DFF] focus:ring-2 focus:ring-[#5B9DFF]/20 transition-all"
+                                    className="w-full px-4 py-3 bg-[#242424] border border-[#444] rounded-lg text-white placeholder-[#888] focus:outline-none focus:border-[#5B9DFF] focus:ring-2 focus:ring-[#5B9DFF]/20 transition-all"
                                     placeholder="Deine E-Mail Adresse"
                                 />
                             </div>
@@ -408,7 +408,7 @@ export default function LoginPage() {
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
                                 required
-                                className="w-full px-4 py-3 bg-[#252526] border border-[#444] rounded-lg text-white placeholder-[#888] focus:outline-none focus:border-[#5B9DFF] focus:ring-2 focus:ring-[#5B9DFF]/20 transition-all"
+                                className="w-full px-4 py-3 bg-[#242424] border border-[#444] rounded-lg text-white placeholder-[#888] focus:outline-none focus:border-[#5B9DFF] focus:ring-2 focus:ring-[#5B9DFF]/20 transition-all"
                                 placeholder="Dein Passwort"
                             />
                         </div>

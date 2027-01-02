@@ -64,6 +64,30 @@ class FolderFileMutationTests(unittest.TestCase):
         self.assertEqual(created["type"], "summary")
         self.assertEqual(created["content"], "")
 
+    def test_archive_and_unarchive_file(self):
+        self.assertTrue(DataManager.set_file_archived("u", "root", "note1", True))
+        listed = DataManager.list_files("u", "root")
+        note = next(f for f in listed if f["id"] == "note1")
+        self.assertTrue(note["archived"])
+        self.assertTrue(DataManager.set_file_archived("u", "root", "note1", False))
+        listed = DataManager.list_files("u", "root")
+        note = next(f for f in listed if f["id"] == "note1")
+        self.assertFalse(note["archived"])
+
+    def test_unarchive_treats_string_false_as_restored(self):
+        self.db.tables["files"][1]["archived"] = "false"
+        listed = DataManager.list_files("u", "root")
+        note = next(f for f in listed if f["id"] == "note1")
+        self.assertFalse(note["archived"])
+        self.db.tables["files"][1]["archived"] = "true"
+        listed = DataManager.list_files("u", "root")
+        note = next(f for f in listed if f["id"] == "note1")
+        self.assertTrue(note["archived"])
+        self.assertTrue(DataManager.set_file_archived("u", "root", "note1", False))
+        listed = DataManager.list_files("u", "root")
+        note = next(f for f in listed if f["id"] == "note1")
+        self.assertFalse(note["archived"])
+
     def test_list_subfolders_counts_only_child_files(self):
         rows = DataManager.list_subfolders("u", "root")
         self.assertEqual(len(rows), 1)

@@ -60,7 +60,7 @@ export default function FolderAiStudioBar({
     return (
         <div
             className="mb-5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-white/[0.08] px-3.5 py-2.5"
-            style={{ background: "#181B22" }}
+            style={{ background: "#1A1A1A" }}
         >
             <div className="relative flex items-center gap-2 min-w-0">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-[#5B9DFF]/25 bg-[#5B9DFF]/10 px-2.5 py-1 text-[12px] font-medium text-[#93C5FD] whitespace-nowrap">
@@ -76,7 +76,7 @@ export default function FolderAiStudioBar({
                     <ChevronDown size={14} />
                 </button>
                 {presetOpen ? (
-                    <div className="absolute left-0 top-full mt-1 z-40 w-56 rounded-xl border border-[#45484F] bg-[#23252A] shadow-2xl overflow-hidden">
+                    <div className="absolute left-0 top-full mt-1 z-40 w-56 rounded-xl border border-[#3E3E3E] bg-[#202020] shadow-2xl overflow-hidden">
                         {(
                             [
                                 ["all", "Alle Quellen"],
@@ -92,7 +92,7 @@ export default function FolderAiStudioBar({
                                     setPresetOpen(false);
                                     onPreset(key);
                                 }}
-                                className="w-full text-left px-3 py-2.5 text-sm text-gray-300 hover:bg-[#3A3D45] hover:text-white"
+                                className="w-full text-left px-3 py-2.5 text-sm text-gray-300 hover:bg-[#363636] hover:text-white"
                             >
                                 {label}
                             </button>

@@ -31,10 +31,10 @@ export default function StudyTile({
                     onClick();
                 }
             }}
-            className={`group relative bg-[#353840] border border-[#45484F] rounded-[10px] overflow-hidden text-left shadow-[0_1px_0_rgba(0,0,0,0.25)] hover:border-[#5B9DFF]/40 hover:bg-[#3A3D45] transition-colors cursor-pointer ${className}`}
+            className={`group relative bg-[#2E2E2E] border border-[#3E3E3E] rounded-[10px] overflow-hidden text-left shadow-[0_1px_0_rgba(0,0,0,0.25)] hover:border-[#5B9DFF]/40 hover:bg-[#363636] transition-colors cursor-pointer ${className}`}
         >
             <div className={`h-[86px] px-3.5 flex items-end pb-3 bg-[#2C2F36] ${previewClassName}`}>
-                <div className="w-10 h-10 rounded-[8px] bg-[#353840] border border-white/8 flex items-center justify-center text-[#5B9DFF]">
+                <div className="w-10 h-10 rounded-[8px] bg-[#2E2E2E] border border-white/8 flex items-center justify-center text-[#5B9DFF]">
                     {icon}
                 </div>
             </div>

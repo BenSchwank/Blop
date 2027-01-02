@@ -168,13 +168,13 @@ export default function SmartLearningPage() {
     const hasChapters = Boolean(content && content.chapters.length > 0);
 
     return (
-        <div className="min-h-screen bg-[#23252A] text-white">
+        <div className="min-h-screen bg-transparent text-white">
             <div className="max-w-3xl mx-auto px-4 py-6 space-y-6">
                 <div className="flex items-center gap-3">
                     <button
                         type="button"
                         onClick={() => router.push(`/folder/${folderId}`)}
-                        className="p-2 rounded-xl text-gray-400 hover:text-white hover:bg-[#3A3D45]"
+                        className="p-2 rounded-xl text-gray-400 hover:text-white hover:bg-[#363636]"
                     >
                         <ArrowLeft size={20} />
                     </button>
@@ -210,7 +210,7 @@ export default function SmartLearningPage() {
                         onClose={() => router.push(`/folder/${folderId}`)}
                     />
                 ) : (
-                    <div className="rounded-2xl border border-[#45484F] bg-[#353840] p-6 space-y-4">
+                    <div className="rounded-2xl border border-[#3E3E3E] bg-[#2E2E2E] p-6 space-y-4">
                         <p className="text-sm text-gray-300">
                             {file
                                 ? "Smart Learning ist noch leer. Generiere die Kapitel neu aus PDF/YouTube-Material."
@@ -224,7 +224,7 @@ export default function SmartLearningPage() {
                             <input
                                 value={focus}
                                 onChange={(e) => setFocus(e.target.value)}
-                                className="w-full bg-[#23252A] border border-[#45484F] rounded-xl px-3 py-2 text-sm"
+                                className="w-full bg-[#202020] border border-[#3E3E3E] rounded-xl px-3 py-2 text-sm"
                                 placeholder="z.B. Klausur Fokus"
                             />
                         </div>
@@ -234,7 +234,7 @@ export default function SmartLearningPage() {
                                 type="date"
                                 value={examDate}
                                 onChange={(e) => setExamDate(e.target.value)}
-                                className="w-full bg-[#23252A] border border-[#45484F] rounded-xl px-3 py-2 text-sm"
+                                className="w-full bg-[#202020] border border-[#3E3E3E] rounded-xl px-3 py-2 text-sm"
                             />
                         </div>
                         <button

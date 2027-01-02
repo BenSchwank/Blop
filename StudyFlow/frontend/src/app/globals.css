@@ -4,41 +4,41 @@
   --safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --mobile-nav-base: 72px;
   --mobile-nav-reserve: var(--mobile-nav-base);
-  --blop-rail: #1A1916;
-  --blop-desk: #23252A;
-  --blop-card: #353840;
-  --blop-hover: #3A3D45;
-  --blop-line: #45484F;
+  --blop-frame: #131313;
+  --blop-rail: #1C1C1C;
+  --blop-desk: #202020;
+  --blop-card: #2E2E2E;
+  --blop-hover: #363636;
+  --blop-line: #3E3E3E;
   --blop-accent: #5B9DFF;
   --blop-accent-hover: #7EB2FF;
 }
 
-/* Blop Study — aligned with Blop Notes main-menu chrome */
+/* Blop Study — graphite shell matching the Blop desktop chrome */
 @theme {
-  /* Rail / desk / cards (Notes obsidian) */
-  --color-blop-bg: #1A1916;
-  --color-blop-surface: #23252A;
-  --color-blop-panel: #353840;
-  --color-blop-border: rgba(255, 255, 255, 0.14);
+  --color-blop-bg: #131313;
+  --color-blop-surface: #202020;
+  --color-blop-panel: #2E2E2E;
+  --color-blop-border: rgba(255, 255, 255, 0.10);
   /* NoteChrome blue */
   --color-blop-accent: #5B9DFF;
   --color-blop-accent-hover: #7EB2FF;
   --color-blop-text: #F4F5F7;
-  --color-blop-text-muted: #B8BEC9;
+  --color-blop-text-muted: #ABABAB;
 
   /* Touch-Friendly Spacing */
   --spacing-touch: 40px;
   --spacing-comfortable: 16px;
   --spacing-cozy: 12px;
 
-  /* Notes-like radii (~8–10dp) */
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 10px;
+  /* Blop sheet / control radii */
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
 
   /* Shadows */
-  --shadow-soft: 0 2px 8px rgba(0, 0, 0, 0.28);
-  --shadow-elevated: 0 4px 16px rgba(0, 0, 0, 0.36);
+  --shadow-soft: 0 2px 10px rgba(0, 0, 0, 0.28);
+  --shadow-elevated: 0 8px 24px rgba(0, 0, 0, 0.38);
 }
 
 * {
@@ -52,9 +52,10 @@
 html,
 body {
   height: 100%;
-  background: var(--color-blop-bg);
+  background: var(--blop-frame);
   color: var(--color-blop-text);
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif;
+  letter-spacing: -0.011em;
   overflow-x: hidden;
   font-size: 16px;
   /* Base size for better readability */
@@ -81,16 +82,17 @@ button {
 
 /* iOS-Style Card */
 .blop-card {
-  background: var(--color-blop-surface);
-  border: 1px solid var(--color-blop-border);
-  border-radius: var(--radius-md);
+  background: var(--color-blop-panel);
+  border: 1px solid var(--blop-line);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-soft);
 }
 
-/* iOS-Style Panel */
+/* Quiet floating panel */
 .blop-panel {
   background: var(--color-blop-panel);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--blop-line);
+  border-radius: var(--radius-md);
 }
 
 /* Smooth Transitions */
@@ -105,12 +107,12 @@ button {
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--color-blop-bg);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--color-blop-panel);
-  border-radius: 5px;
+  background: #3A3A3A;
+  border-radius: 8px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -233,7 +235,7 @@ input:focus-visible {
 }
 
 .prose-blop thead {
-  background: #252526;
+  background: #242424;
   border-bottom: 1px solid #333333;
 }
 
@@ -260,7 +262,7 @@ input:focus-visible {
 
 .prose-blop code {
   font-family: monospace;
-  background: #252526;
+  background: #242424;
   padding: 0.2rem 0.4rem;
   border-radius: 4px;
   font-size: 0.875em;
@@ -269,7 +271,7 @@ input:focus-visible {
 }
 
 .prose-blop pre {
-  background: #1A1916;
+  background: #1C1C1C;
   padding: 1rem;
   border-radius: 8px;
   overflow-x: auto;

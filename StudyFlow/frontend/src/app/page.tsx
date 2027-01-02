@@ -52,7 +52,7 @@ function FolderCardMenu({ onRename, onDelete }: { onRename: (e: React.MouseEvent
         <MoreVertical size={16} />
       </button>
       {open && (
-        <div className="absolute right-0 top-full mt-1 w-44 bg-[#23252A] border border-[#45484F] rounded-[10px] shadow-2xl z-50 overflow-visible">
+        <div className="absolute right-0 top-full mt-1 w-44 bg-[#202020] border border-[#3E3E3E] rounded-[10px] shadow-2xl z-50 overflow-visible">
           <button
             type="button"
             onClick={(e) => {
@@ -60,7 +60,7 @@ function FolderCardMenu({ onRename, onDelete }: { onRename: (e: React.MouseEvent
               setOpen(false);
               onRename(e);
             }}
-            className="w-full min-h-10 flex items-center gap-2 px-4 text-sm text-gray-200 hover:bg-[#3A3D45]"
+            className="w-full min-h-10 flex items-center gap-2 px-4 text-sm text-gray-200 hover:bg-[#363636]"
           >
             <Edit size={15} />
             Umbenennen
@@ -72,7 +72,7 @@ function FolderCardMenu({ onRename, onDelete }: { onRename: (e: React.MouseEvent
               setOpen(false);
               onDelete(e);
             }}
-            className="w-full min-h-10 flex items-center gap-2 px-4 text-sm text-red-400 hover:bg-[#3A3D45]"
+            className="w-full min-h-10 flex items-center gap-2 px-4 text-sm text-red-400 hover:bg-[#363636]"
           >
             <Trash2 size={15} />
             Löschen
@@ -126,9 +126,9 @@ function CompactFolderCard({
       {...(dragAttributes || {})}
       {...(dragListeners || {})}
       onClick={cleanupMode ? onCleanupToggle : onClick}
-      className={`group relative h-[84px] bg-[#353840] border rounded-[10px] px-3 transition-all cursor-pointer shadow-sm flex flex-row items-center gap-3 overflow-visible
-        ${isOver ? 'border-[#5B9DFF] bg-[#3A3D45] shadow-lg shadow-[#5B9DFF]/20' : 'border-[#45484F] hover:bg-[#3A3D45] hover:border-[#5B9DFF]/50'}
-        ${cleanupChecked ? 'ring-2 ring-[#2563EB]/60' : ''}
+      className={`group relative h-[84px] bg-[#2E2E2E] border rounded-[14px] px-3 transition-all cursor-pointer shadow-sm flex flex-row items-center gap-3 overflow-visible
+        ${isOver ? 'border-[#5B9DFF] bg-[#363636] shadow-lg shadow-[#5B9DFF]/20' : 'border-[#3E3E3E] hover:bg-[#363636] hover:border-[#5B9DFF]/50'}
+        ${cleanupChecked ? 'ring-2 ring-[#5B9DFF]/60' : ''}
       `}
     >
       {cleanupMode ? (
@@ -139,14 +139,14 @@ function CompactFolderCard({
           onClick={onCleanupToggle}
           className={`shrink-0 flex !h-[18px] !w-[18px] !min-h-0 !p-0 items-center justify-center rounded-[5px] border-[1.5px] ${
             cleanupChecked
-              ? 'border-[#2563EB] bg-[#2563EB] text-white'
+              ? 'border-[#5B9DFF] bg-[#5B9DFF] text-white'
               : 'border-[#4B5563] bg-transparent'
           }`}
         >
           {cleanupChecked ? <CheckSquare size={12} className="text-white" /> : null}
         </button>
       ) : null}
-      <div className="h-11 w-11 rounded-xl bg-[#23252A] group-hover:bg-[#5B9DFF]/10 flex items-center justify-center shrink-0">
+      <div className="h-11 w-11 rounded-xl bg-[#202020] group-hover:bg-[#5B9DFF]/10 flex items-center justify-center shrink-0">
         <Folder size={22} className="text-gray-400 group-hover:text-[#5B9DFF]" fill="currentColor" fillOpacity={isOver ? 0.3 : 0.12} />
       </div>
       <div className="min-w-0 flex-1">
@@ -513,7 +513,7 @@ export default function Dashboard() {
   // Show a blank/loading screen while auth is being checked (prevents flash)
   if (!authChecked) {
     return (
-      <div className="bg-[#23252A] min-h-screen flex items-center justify-center">
+      <div className="bg-transparent min-h-screen flex items-center justify-center">
         <div className="w-8 h-8 border-2 border-[#5B9DFF] border-t-transparent rounded-full animate-spin" />
       </div>
     );
@@ -530,7 +530,7 @@ export default function Dashboard() {
   const folderCount = filteredFolders.length;
 
   return (
-    <div className="bg-[#23252A] min-h-screen relative">
+    <div className="bg-transparent min-h-screen relative">
       {/* Main Container - Professional Width */}
       <div className="mx-auto w-full max-w-[1400px] px-4 py-6 md:px-8 md:py-12 xl:px-10">
 
@@ -560,7 +560,7 @@ export default function Dashboard() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{ paddingLeft: '68px' }} // Force padding to ensure icon doesn't overlap
-              className="w-full h-full pr-4 bg-[#353840] text-white text-sm rounded-[10px] border border-[#45484F] focus:border-[#5B9DFF] focus:outline-none transition-all placeholder:text-gray-500 shadow-sm"
+              className="w-full h-full pr-4 bg-[#2E2E2E] text-white text-sm rounded-[10px] border border-[#3E3E3E] focus:border-[#5B9DFF] focus:outline-none transition-all placeholder:text-gray-500 shadow-sm"
             />
           </div>
 
@@ -573,8 +573,8 @@ export default function Dashboard() {
               }}
               className={`h-10 sm:h-full flex items-center justify-center gap-2 px-4 sm:px-5 rounded-[10px] text-[13px] sm:text-sm font-semibold transition-all border ${
                 cleanupMode
-                  ? 'bg-[#2563EB]/20 border-[#2563EB] text-[#93C5FD]'
-                  : 'bg-[#353840] border-white/10 text-[#F4F5F7] hover:bg-[#3A3D45]'
+                  ? 'bg-[#5B9DFF]/20 border-[#5B9DFF] text-[#93C5FD]'
+                  : 'bg-[#2E2E2E] border-white/10 text-[#F4F5F7] hover:bg-[#363636]'
               }`}
             >
               <CheckSquare size={16} />
@@ -590,7 +590,7 @@ export default function Dashboard() {
 
             <button
               onClick={() => setIsCreateOpen(true)}
-              className="h-10 sm:h-full flex items-center justify-center gap-2 bg-[#353840] hover:bg-[#3A3D45] text-[#F4F5F7] px-4 sm:px-5 rounded-[10px] text-[13px] sm:text-sm font-semibold border border-white/10 transition-all min-w-[120px] sm:min-w-[140px]"
+              className="h-10 sm:h-full flex items-center justify-center gap-2 bg-[#2E2E2E] hover:bg-[#363636] text-[#F4F5F7] px-4 sm:px-5 rounded-[10px] text-[13px] sm:text-sm font-semibold border border-white/10 transition-all min-w-[120px] sm:min-w-[140px]"
             >
               <Folder size={18} />
               <span>Neuer Ordner</span>
@@ -599,7 +599,7 @@ export default function Dashboard() {
         </div>
 
         {cleanupMode ? (
-          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-[#2563EB]/30 bg-[#2563EB]/10 px-4 py-3">
+          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-[#5B9DFF]/30 bg-[#5B9DFF]/10 px-4 py-3">
             <span className="text-sm text-[#93C5FD]">
               {cleanupSelected.size} Ordner ausgewählt
             </span>
@@ -635,7 +635,7 @@ export default function Dashboard() {
               <Loader2 className="animate-spin text-[#5B9DFF]" size={32} />
             </div>
           ) : error ? (
-            <div className="bg-[#353840] border border-red-500/30 rounded-[10px] p-10 text-center">
+            <div className="bg-[#2E2E2E] border border-red-500/30 rounded-[10px] p-10 text-center">
               <div className="text-red-400 font-semibold mb-2">{error}</div>
               <p className="text-gray-500 text-sm mb-4">Prüfe die Render-URL in den Vercel Settings.</p>
               <button onClick={fetchFolders} className="text-sm bg-red-500/10 text-red-400 px-4 py-2 rounded-lg hover:bg-red-500/20 transition-colors">
@@ -644,9 +644,9 @@ export default function Dashboard() {
             </div>
           ) : folders.length === 0 ? (
             /* Empty State */
-            <div className="bg-[#353840] border border-[#45484F] rounded-[10px] p-12 text-center border-dashed">
+            <div className="bg-[#2E2E2E] border border-[#3E3E3E] rounded-[10px] p-12 text-center border-dashed">
               <div className="flex justify-center mb-4">
-                <div className="w-12 h-12 bg-[#23252A] rounded-[10px] flex items-center justify-center border border-[#45484F] shadow-inner">
+                <div className="w-12 h-12 bg-[#202020] rounded-[10px] flex items-center justify-center border border-[#3E3E3E] shadow-inner">
                   <FolderOpen size={24} className="text-gray-500" />
                 </div>
               </div>
@@ -661,7 +661,7 @@ export default function Dashboard() {
 
               <button
                 onClick={() => setIsCreateOpen(true)}
-                className="inline-flex items-center gap-2 bg-[#3A3D45] hover:bg-[#45484F] text-white px-4 py-2 rounded-lg text-sm font-medium transition-all border border-[#45484F]"
+                className="inline-flex items-center gap-2 bg-[#363636] hover:bg-[#3E3E3E] text-white px-4 py-2 rounded-lg text-sm font-medium transition-all border border-[#3E3E3E]"
               >
                 <Plus size={16} />
                 <span>Ordner erstellen</span>
@@ -710,8 +710,8 @@ export default function Dashboard() {
 
                 <DragOverlay dropAnimation={{ duration: 250, easing: 'cubic-bezier(0.18, 0.67, 0.6, 1.22)' }}>
                   {activeDragFolder ? (
-                    <div className="h-[84px] bg-[#3A3D45] border border-[#5B9DFF] rounded-[10px] px-3 shadow-2xl flex flex-row items-center gap-3 opacity-95">
-                      <div className="h-11 w-11 rounded-xl bg-[#23252A] flex items-center justify-center">
+                    <div className="h-[84px] bg-[#363636] border border-[#5B9DFF] rounded-[10px] px-3 shadow-2xl flex flex-row items-center gap-3 opacity-95">
+                      <div className="h-11 w-11 rounded-xl bg-[#202020] flex items-center justify-center">
                         <Folder size={22} className="text-[#5B9DFF]" fill="currentColor" fillOpacity={0.2} />
                       </div>
                       <div className="min-w-0">
@@ -763,7 +763,7 @@ export default function Dashboard() {
       {/* Create Folder Modal */}
       {isCreateOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-[#1A1916] border border-[#333] rounded-[10px] w-full max-w-sm p-6 shadow-2xl animate-in fade-in zoom-in duration-200">
+          <div className="bg-[#1C1C1C] border border-[#333] rounded-[10px] w-full max-w-sm p-6 shadow-2xl animate-in fade-in zoom-in duration-200">
             <div className="flex justify-between items-center mb-4">
               <h3 className="text-lg font-semibold text-white">Neuer Ordner</h3>
               <button onClick={() => setIsCreateOpen(false)} className="text-gray-400 hover:text-white">
@@ -778,7 +778,7 @@ export default function Dashboard() {
                 placeholder="Name des Ordners..."
                 value={newFolderName}
                 onChange={(e) => setNewFolderName(e.target.value)}
-                className="w-full bg-[#252526] border border-[#333] text-white rounded-lg px-4 py-2.5 mb-4 focus:ring-2 focus:ring-[#5B9DFF] focus:border-transparent outline-none placeholder:text-gray-500"
+                className="w-full bg-[#242424] border border-[#333] text-white rounded-lg px-4 py-2.5 mb-4 focus:ring-2 focus:ring-[#5B9DFF] focus:border-transparent outline-none placeholder:text-gray-500"
               />
 
               <div className="flex justify-end gap-2">
@@ -806,7 +806,7 @@ export default function Dashboard() {
       {/* Rename Folder Modal */}
       {isRenameOpen && folderToRename && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-[#1A1916] border border-[#333] rounded-[10px] w-full max-w-sm p-6 shadow-2xl animate-in fade-in zoom-in duration-200">
+          <div className="bg-[#1C1C1C] border border-[#333] rounded-[10px] w-full max-w-sm p-6 shadow-2xl animate-in fade-in zoom-in duration-200">
             <div className="flex justify-between items-center mb-4">
               <h3 className="text-lg font-semibold text-white">Ordner umbenennen</h3>
               <button
@@ -827,7 +827,7 @@ export default function Dashboard() {
                 placeholder="Neuer Name..."
                 value={renameValue}
                 onChange={(e) => setRenameValue(e.target.value)}
-                className="w-full bg-[#252526] border border-[#333] text-white rounded-lg px-4 py-2.5 mb-4 focus:ring-2 focus:ring-[#5B9DFF] focus:border-transparent outline-none placeholder:text-gray-500"
+                className="w-full bg-[#242424] border border-[#333] text-white rounded-lg px-4 py-2.5 mb-4 focus:ring-2 focus:ring-[#5B9DFF] focus:border-transparent outline-none placeholder:text-gray-500"
               />
 
               <div className="flex justify-end gap-2">
@@ -858,7 +858,7 @@ export default function Dashboard() {
       {/* Selection Modal for AI-Summary */}
       {isSummaryOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div className="bg-[#1A1916] border border-[#333] rounded-[10px] w-full max-w-md shadow-2xl p-6 transform scale-100 transition-all">
+          <div className="bg-[#1C1C1C] border border-[#333] rounded-[10px] w-full max-w-md shadow-2xl p-6 transform scale-100 transition-all">
             <div className="flex justify-between items-center mb-6">
               <h2 className="text-xl font-bold text-white">Wähle einen Ordner</h2>
               <button onClick={() => setIsSummaryOpen(false)} className="text-gray-400 hover:text-white transition-colors">
@@ -874,9 +874,9 @@ export default function Dashboard() {
                   <button
                     key={folder.id}
                     onClick={() => handleFolderSelect(folder.id)}
-                    className="flex items-center gap-3 p-3 rounded-[10px] hover:bg-[#252526] border border-transparent hover:border-[#333] transition-all text-left group"
+                    className="flex items-center gap-3 p-3 rounded-[10px] hover:bg-[#242424] border border-transparent hover:border-[#333] transition-all text-left group"
                   >
-                    <div className="p-2 bg-[#252526] group-hover:bg-[#333] rounded-lg transition-colors">
+                    <div className="p-2 bg-[#242424] group-hover:bg-[#333] rounded-lg transition-colors">
                       <FolderOpen size={20} className="text-[#5B9DFF]" />
                     </div>
                     <span className="text-gray-200 font-medium">{folder.name}</span>

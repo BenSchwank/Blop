@@ -76,7 +76,7 @@ export default function ResetPasswordPage() {
     };
 
     return (
-        <div className="min-h-screen bg-[#1A1916] flex flex-col items-center justify-center p-4">
+        <div className="min-h-screen bg-[#131313] flex flex-col items-center justify-center p-4">
             <div className="w-full max-w-md blop-card p-8">
                 <div className="flex items-center gap-2 mb-6 text-white">
                     <KeyRound className="text-[#5B9DFF]" size={28} />
@@ -102,7 +102,7 @@ export default function ResetPasswordPage() {
                                 required
                                 minLength={8}
                                 autoComplete="new-password"
-                                className="w-full px-4 py-3 bg-[#252526] border border-[#444] rounded-lg text-white placeholder-[#888] focus:outline-none focus:border-[#5B9DFF] focus:ring-2 focus:ring-[#5B9DFF]/20"
+                                className="w-full px-4 py-3 bg-[#242424] border border-[#444] rounded-lg text-white placeholder-[#888] focus:outline-none focus:border-[#5B9DFF] focus:ring-2 focus:ring-[#5B9DFF]/20"
                                 placeholder="Mindestens 8 Zeichen"
                             />
                         </div>
@@ -115,7 +115,7 @@ export default function ResetPasswordPage() {
                                 required
                                 minLength={8}
                                 autoComplete="new-password"
-                                className="w-full px-4 py-3 bg-[#252526] border border-[#444] rounded-lg text-white placeholder-[#888] focus:outline-none focus:border-[#5B9DFF] focus:ring-2 focus:ring-[#5B9DFF]/20"
+                                className="w-full px-4 py-3 bg-[#242424] border border-[#444] rounded-lg text-white placeholder-[#888] focus:outline-none focus:border-[#5B9DFF] focus:ring-2 focus:ring-[#5B9DFF]/20"
                                 placeholder="Noch einmal eingeben"
                             />
                         </div>

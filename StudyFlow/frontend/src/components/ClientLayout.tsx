@@ -7,7 +7,6 @@ import MobileNav from "@/components/MobileNav";
 import CommandMenu from "@/components/CommandMenu";
 import GlobalQueueStatus from "@/components/GlobalQueueStatus";
 import XpStreakHud from "@/components/XpStreakHud";
-import { PanelLeftOpen, PanelLeftClose } from "lucide-react";
 
 export default function ClientLayout({
     children,
@@ -37,14 +36,14 @@ export default function ClientLayout({
     // For Auth pages (login/datenschutz), render WITHOUT sidebar
     if (isAuthPage) {
         return (
-            <div className="flex min-h-screen">
+            <div className="flex min-h-screen bg-[#131313]">
                 <main className="flex-1 min-h-screen relative">{children}</main>
             </div>
         );
     }
 
     return (
-        <div className="flex min-h-screen">
+        <div className="flex min-h-screen bg-[#131313] md:gap-1.5 md:p-1.5">
             {/* Command Menu Modal (Ctrl/Cmd+K) */}
             <CommandMenu />
 
@@ -53,9 +52,9 @@ export default function ClientLayout({
                 <Sidebar isCollapsed={sidebarCollapsed} onToggle={toggleSidebar} />
             </div>
 
-            {/* Main content */}
+            {/* Main content floats as a rounded graphite sheet */}
             <main
-                className="flex-1 min-w-0 min-h-screen overflow-x-hidden bg-[#23252A] pb-[var(--mobile-nav-reserve)] md:pb-0 print:pb-0 transition-all duration-300 relative"
+                className="flex-1 min-w-0 min-h-screen md:min-h-[calc(100vh-12px)] overflow-x-hidden bg-[#202020] md:rounded-[14px] md:border md:border-white/[0.06] pb-[var(--mobile-nav-reserve)] md:pb-0 print:pb-0 print:rounded-none print:border-0 transition-all duration-300 relative"
             >
                 <div className="flex justify-end px-3 sm:px-4 pt-2 sm:pt-3 no-print">
                     <XpStreakHud />
