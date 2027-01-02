@@ -63,13 +63,15 @@ private:
   QByteArray m_role;
 };
 
-/// An/Aus-Schalter (40x22dp) mit Squash/Stretch-Knob und Track-Crossfade.
+/// An/Aus-Schalter: 40x40dp Trefferflaeche (UiScale), gezeichnete Spur 40x22dp,
+/// vertikal zentriert. Squash/Stretch-Knob und Track-Crossfade.
 class BlopToggleSwitch : public QPushButton {
   Q_OBJECT
 public:
   explicit BlopToggleSwitch(QWidget *parent = nullptr);
 
   QSize sizeHint() const override;
+  QSize minimumSizeHint() const override;
   /// Dev-Hook: Knob-Position direkt setzen (0..1), Animation stoppen.
   void setProgressForTest(qreal t);
 
