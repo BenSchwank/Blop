@@ -19,6 +19,7 @@ from model_router import (
     resolve_model_preference,
     route_model,
 )
+from material_profile import detect_material_profile
 
 # Text models go through OpenRouter. The key is also read again on each request.
 api_key = os.environ.get("OPENROUTER_API_KEY")
@@ -973,13 +974,21 @@ Erstelle jetzt die vollständige, detaillierte Zusammenfassung basierend auf dem
         question_count: int = 10,
         difficulty: str = "gemischt",
         focus: str = "",
-        return_meta: bool = False
+        return_meta: bool = False,
+        material_profile: Optional[Dict[str, Any]] = None,
     ) -> Any:
         """Generates a comprehensive quiz from multimodal content."""
         try:
+            profile = material_profile or detect_material_profile(content)
+            quiz_tasks = profile.get("quiz_task_types") or ["mc"]
             model = genai.GenerativeModel(model_for_task("quiz", model_preference, content=content), generation_config={"response_mime_type": "application/json"})
             prompt = f"""
 Du bist ein erfahrener Lehrer. Erstelle ein anspruchsvolles Quiz mit {question_count} Fragen basierend auf dem Lernmaterial.
+
+{profile.get("prompt_block") or ""}
+Erlaubte Quiz-Aufgabentypen für DIESES Material: {", ".join(quiz_tasks)}.
+Mische die Typen passend zum Stoff. Nicht jeder Fragetyp muss vorkommen, aber weiche nicht auf ein festes Multiple-Choice-Preset aus, wenn das Profil andere Typen verlangt.
+
 
 WICHTIGE FORMATIERUNGSREGEL FÜR MATHEMATIK:
 Verwende IMMER die LaTeX-Notation für mathematische Formeln und Ausdrücke in den Fragen und Antworten. 
@@ -995,12 +1004,18 @@ Anforderungen:
 - Schwierigkeitsprofil: {difficulty}
 - Die Antwortoptionen sollen plausibel aber unterschiedlich sein
 - Kurze, eindeutige Fragen (1–2 Sätze); Formeln NUR in $...$ / $$...$$
-- Formuliere auf Deutsch
+- Arbeits- und Erklärungssprache Deutsch; Zielsprachen-Wörter aus dem Material dürfen in der Frage stehen
 
-Ausgabe-Format: JSON Array mit genau {question_count} Objekten:
+Ausgabe-Format: JSON Array mit genau {question_count} Objekten. Jedes Objekt hat "type":
+- "mc": question, options (4), answer, explanation
+- "short_answer": question, answer, optional accepted_answers, explanation; KEINE options
+- "cloze": question mit {{{{Lücke}}}}, answer, optional blanks, explanation; KEINE options
+
+Beispiel:
 [
     {
-        "question": "Präzise Frage auf Deutsch?",
+        "type": "mc",
+        "question": "Präzise Frage?",
         "options": ["Option A", "Option B", "Option C", "Option D"],
         "answer": "Option A",
         "explanation": "Kurze Erklärung warum diese Antwort richtig ist"
@@ -1024,11 +1039,19 @@ Erstelle das Quiz für das folgende Material:
                 for row in parsed:
                     if not isinstance(row, dict):
                         continue
+                    qtype = str(row.get("type") or ("mc" if row.get("options") else "short_answer")).strip().lower()
+                    if qtype in ("translation", "vocab", "open", "short"):
+                        qtype = "short_answer"
+                    if qtype not in ("mc", "short_answer", "cloze"):
+                        qtype = "mc" if row.get("options") else "short_answer"
+                    row["type"] = qtype
                     for key in ("question", "answer", "explanation"):
                         if key in row:
                             row[key] = _finalize_study_markdown(str(row.get(key) or ""))
                     if isinstance(row.get("options"), list):
                         row["options"] = [_finalize_study_markdown(str(o)) for o in row["options"]]
+                    if isinstance(row.get("accepted_answers"), list):
+                        row["accepted_answers"] = [str(a).strip() for a in row["accepted_answers"] if str(a).strip()]
             if not return_meta:
                 return parsed
             return {
@@ -1540,9 +1563,12 @@ HOCHGELADENE ÜBUNGEN / TESTS / ALTKLAUSUREN (falls im Material):
         custom_prompt: str = None,
         exam_preset: str = None,
         scope_intensity: str = None,
+        material_profile: Optional[Dict[str, Any]] = None,
+        learn_content_mode: str = None,
     ) -> Any:
         """Builds a Lumivara-style smart learning journey (chapters + readiness shell) from folder material."""
         try:
+            profile = material_profile or detect_material_profile(content)
             model = genai.GenerativeModel(
                 model_for_task("smart_learning", model_preference, content=content),
                 generation_config={"response_mime_type": "application/json"},
@@ -1556,7 +1582,7 @@ HOCHGELADENE ÜBUNGEN / TESTS / ALTKLAUSUREN (falls im Material):
             freq = str(question_frequency or "standard").strip().lower()
             if freq not in ("standard", "compact", "chapter_end"):
                 freq = "standard"
-            fmode = str(focus_mode or "balanced").strip().lower()
+            fmode = str(focus_mode or profile.get("focus_mode") or "balanced").strip().lower()
             if fmode not in ("theory", "balanced", "practice"):
                 fmode = "balanced"
             custom_line = (custom_prompt or "").strip()
@@ -1585,6 +1611,8 @@ Kapitel mit kurzem Überblick PLUS Lehrbuch-Lektionen (erklären in Batches von 
 
 FOKUS: {focus_line}
 {exam_hint}
+{profile.get("prompt_block") or ""}
+Passe Kapitel, Checks und Karteikarten an dieses Materialprofil an.
 STOFFDICHTE: {scope["label"]}{days_hint} — Ziel {scope["min_chapters"]}–{scope["max_chapters"]} Kapitel, je {scope["min_lessons"]}–{scope["max_lessons"]} Lektionen, Teach {scope["teach_words_min"]}–{scope["teach_words_max"]} Wörter.
 SCHWIERIGKEIT: {diff} — {diff_hint}
 FOKUS-MODUS: {fmode} — {focus_hint}
@@ -1611,8 +1639,10 @@ ANFORDERUNGEN:
      * "matching" (Zuordnen / Verbinden): prompt (z. B. „Ordne zu“), options = linke Spalte (3–5 Begriffe), blanks = passende rechte Spalte in GLEICHER Reihenfolge wie options, answer = blanks mit " | " verbunden, explanation.
      * "drawing" (Zeichnen/Diagramm): wenn Material Abläufe, Programmablaufpläne, Flussdiagramme, Strukturen enthält — prompt fordert Skizze; answer = kurze Musterbeschreibung; rubric = 3–6 prüfbare Kriterien (Knoten, Reihenfolge, Bedingungen); allow_upload true; explanation. KEINE options.
    - flashcards: {scope["flashcards_per_lesson"]} kurze Karteikarten (front/back) zur Lesson — Begriff/Frage → kurze Antwort. KEINE Rechenaufgaben.
-   - Pro Kapitel mindestens EINE Lesson mit type "cloze" und mindestens EINE mit type "matching".
-   - Wenn das Material Diagramme/Abläufe/PAPs nahelegt: mindestens EINE Lesson mit type "drawing" in der gesamten Reise.
+   - Bevorzugte Check-Typen laut Materialprofil: {", ".join(profile.get("smart_check_types") or [])}.
+   - Pro Kapitel mindestens EINE Lesson mit type "cloze" und mindestens EINE mit type "matching", außer das Profil nennt matching nicht.
+   - Wenn das Material Diagramme/Abläufe/PAPs nahelegt oder das Profil drawing enthält: mindestens EINE Lesson mit type "drawing" in der gesamten Reise.
+   - Bei Sprachlernen: flashcards sind Vokabelkarten; Checks prüfen Bedeutung, Form und Satzlücke.
 4. exam (Probeklausur): siehe PROBEKLAUSUR-Regeln oben. {preset["target_q"] - 1}–{preset["target_q"] + 1} Aufgaben mit points + task_label über ALLE Kapitel; jede mit chapter_id; time_limit_sec {preset["time_limit_sec"]}; instructions + total_points.
 5. Titel der Lernreise: prüfungsnah und konkret.
 6. source_hint: ein Satz zum Material.
@@ -1980,19 +2010,24 @@ Analysiere das folgende Material und erstelle die Smart-Learning-Reise:
                 result["exam"] = None
 
             # Persist customization settings on the journey
-            result["settings"] = {
-                "difficulty": diff,
-                "question_frequency": freq,
-                "focus_mode": fmode,
-                "exam_preset": exam_preset_info["key"],
-                "scope": scope["key"],
-                "scope_label": scope["label"],
-                "days_until_exam": scope.get("days_until_exam"),
-                "unlock_all_chapters": bool(scope.get("unlock_all_chapters")),
-                "min_chapters": scope["min_chapters"],
-                "max_chapters": scope["max_chapters"],
-                **({"custom_prompt": custom_line} if custom_line else {}),
-            }
+            from material_profile import apply_profile_to_smart_settings
+            result["settings"] = apply_profile_to_smart_settings(
+                {
+                    "difficulty": diff,
+                    "question_frequency": freq,
+                    "focus_mode": fmode,
+                    "exam_preset": exam_preset_info["key"],
+                    "scope": scope["key"],
+                    "scope_label": scope["label"],
+                    "days_until_exam": scope.get("days_until_exam"),
+                    "unlock_all_chapters": bool(scope.get("unlock_all_chapters")),
+                    "min_chapters": scope["min_chapters"],
+                    "max_chapters": scope["max_chapters"],
+                    **({"custom_prompt": custom_line} if custom_line else {}),
+                },
+                profile,
+                requested_mode=str(learn_content_mode or ""),
+            )
             if "session_awards" not in result or not isinstance(result.get("session_awards"), dict):
                 result["session_awards"] = {"lesson_ids": [], "exam_runs": []}
 

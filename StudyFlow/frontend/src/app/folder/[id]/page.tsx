@@ -111,7 +111,19 @@ interface QuizQuestion {
     options?: string[];
     answer: string;
     explanation?: string;
+    type?: string;
+    accepted_answers?: string[];
+    blanks?: string[];
 }
+
+type MaterialProfile = {
+    subject?: string;
+    subject_label?: string;
+    summary?: string;
+    learn_content_mode?: string;
+    quiz_task_types?: string[];
+    smart_check_types?: string[];
+};
 
 const AI_CREATION_TYPES = new Set([
     "summary",
@@ -574,7 +586,8 @@ export default function FolderPage() {
     const [isSmartLearningConfigOpen, setIsSmartLearningConfigOpen] = useState(false);
     const [smartLearningFocus, setSmartLearningFocus] = useState('');
     const [smartLearningExamDate, setSmartLearningExamDate] = useState('');
-    const [smartLearningContentMode, setSmartLearningContentMode] = useState<'concepts' | 'flashcards' | 'mix'>('mix');
+    const [smartLearningContentMode, setSmartLearningContentMode] = useState<'auto' | 'concepts' | 'flashcards' | 'mix'>('auto');
+    const [materialProfile, setMaterialProfile] = useState<MaterialProfile | null>(null);
     const [smartLearningScopeIntensity, setSmartLearningScopeIntensity] = useState<'compact' | 'standard' | 'exam_week'>('exam_week');
     const [smartLearningDeepBudget, setSmartLearningDeepBudget] = useState<30 | 45 | 60 | 90>(45);
     const [smartLearningStartDeepAfter, setSmartLearningStartDeepAfter] = useState(false);
@@ -1176,6 +1189,27 @@ export default function FolderPage() {
     };
 
     const folderShellLoadedRef = useRef(false);
+
+    const loadMaterialProfile = useCallback(async () => {
+        const username = localStorage.getItem("username");
+        const sid = localStorage.getItem("session_id") || "";
+        if (!username || !folderId) return;
+        try {
+            const res = await fetch(
+                `${API_BASE}/folders/${folderId}/material-profile?username=${encodeURIComponent(username)}&session_id=${encodeURIComponent(sid)}`,
+                { headers: sessionHeaders() },
+            );
+            if (!res.ok) return;
+            const data = await res.json();
+            setMaterialProfile(data);
+        } catch {
+            /* profile is advisory */
+        }
+    }, [folderId]);
+
+    useEffect(() => {
+        if (isQuizConfigOpen || isSmartLearningConfigOpen) void loadMaterialProfile();
+    }, [isQuizConfigOpen, isSmartLearningConfigOpen, loadMaterialProfile]);
 
     const fetchFiles = useCallback(async (options?: { includeShell?: boolean }) => {
         setFilesLoadError(null);
@@ -2915,7 +2949,7 @@ export default function FolderPage() {
                     exam_date: smartLearningExamDate || undefined,
                     model_preference: effectiveModelPreference,
                     included_file_ids,
-                    learn_content_mode: smartLearningContentMode,
+                    learn_content_mode: smartLearningContentMode === "auto" ? undefined : smartLearningContentMode,
                     scope_intensity: smartLearningScopeIntensity,
                 }),
                 signal: ac.signal,
@@ -2935,7 +2969,9 @@ export default function FolderPage() {
                         focus_mode: "balanced",
                         exam_preset: "standard",
                     }),
-                    learn_content_mode: smartLearningContentMode,
+                    learn_content_mode: (smartLearningContentMode === "auto"
+                        ? journey.settings?.learn_content_mode || materialProfile?.learn_content_mode || "mix"
+                        : smartLearningContentMode) as "concepts" | "flashcards" | "mix",
                     scope: journey.settings?.scope || smartLearningScopeIntensity,
                     unlock_all_chapters:
                         journey.settings?.unlock_all_chapters ??
@@ -5096,6 +5132,17 @@ export default function FolderPage() {
                                 </button>
                             </div>
                             <div className="p-5 space-y-5">
+                                {materialProfile?.subject_label ? (
+                                    <div className="rounded-xl border border-yellow-500/25 bg-yellow-500/5 px-3 py-2.5">
+                                        <p className="text-xs font-medium text-yellow-200">Erkannt aus dem Material: {materialProfile.subject_label}</p>
+                                        <p className="text-[11px] text-gray-400 mt-1">{materialProfile.summary}</p>
+                                        {materialProfile.quiz_task_types?.length ? (
+                                            <p className="text-[11px] text-gray-500 mt-1">
+                                                Aufgabentypen: {materialProfile.quiz_task_types.join(", ")}
+                                            </p>
+                                        ) : null}
+                                    </div>
+                                ) : null}
                                 <div>
                                     <label className="block text-sm font-medium text-gray-300 mb-2">
                                         Fragenanzahl
@@ -5615,6 +5662,12 @@ export default function FolderPage() {
                                 </button>
                             </div>
                             <div className="p-5 space-y-4 overflow-y-auto min-h-0">
+                                {materialProfile?.subject_label ? (
+                                    <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/5 px-3 py-2.5">
+                                        <p className="text-xs font-medium text-indigo-200">Erkannt aus dem Material: {materialProfile.subject_label}</p>
+                                        <p className="text-[11px] text-gray-400 mt-1">{materialProfile.summary}</p>
+                                    </div>
+                                ) : null}
                                 <FocusTopicsField
                                     value={smartLearningFocus}
                                     onChange={setSmartLearningFocus}
@@ -5677,6 +5730,7 @@ export default function FolderPage() {
                                     <div className="flex flex-wrap gap-2">
                                         {(
                                             [
+                                                ["auto", "Automatisch aus Material"],
                                                 ["concepts", "Nur Lehrbuch"],
                                                 ["flashcards", "Nur Karteikarten"],
                                                 ["mix", "Lehrbuch + Karten"],
@@ -5697,7 +5751,7 @@ export default function FolderPage() {
                                         ))}
                                     </div>
                                     <p className="text-[11px] text-gray-500 mt-1.5">
-                                        Steuert den Lernmodus: Konzepte, Karteikarten oder beides — danach Wissenstest.
+                                        Standard: aus dem Ordnerinhalt ableiten (z. B. Vokabelkarten bei Sprachmaterial). Danach Wissenstest.
                                     </p>
                                 </div>
                                 <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3 space-y-2.5">

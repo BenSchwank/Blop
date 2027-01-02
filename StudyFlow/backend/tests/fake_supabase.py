@@ -50,6 +50,10 @@ class Query:
         self._filters.append((key, value))
         return self
 
+    def neq(self, key, value):
+        self._filters.append((key, ("__neq__", value)))
+        return self
+
     def in_(self, key, values):
         self._in_filters.append((key, list(values)))
         return self
@@ -64,6 +68,10 @@ class Query:
 
     def _match(self, row: dict) -> bool:
         for key, value in self._filters:
+            if isinstance(value, tuple) and value and value[0] == "__neq__":
+                if row.get(key) == value[1]:
+                    return False
+                continue
             if row.get(key) != value:
                 return False
         for key, values in self._in_filters:

@@ -142,6 +142,13 @@ export type SmartLearningSettings = {
     unlock_all_chapters?: boolean;
     min_chapters?: number;
     max_chapters?: number;
+    material_profile?: {
+        subject?: string;
+        subject_label?: string;
+        summary?: string;
+        target_language?: string;
+        language_label?: string;
+    };
 };
 
 export type SmartLearningSessionAwards = {
@@ -361,6 +368,22 @@ function normalizeSettings(raw: unknown): SmartLearningSettings {
         unlock_all_chapters: unlockAll,
         min_chapters: Number.isFinite(minCh) ? minCh : undefined,
         max_chapters: Number.isFinite(maxCh) ? maxCh : undefined,
+        material_profile: normalizeMaterialProfile(o.material_profile),
+    };
+}
+
+function normalizeMaterialProfile(raw: unknown): SmartLearningSettings["material_profile"] {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+    const o = raw as Record<string, unknown>;
+    const subjectLabel = o.subject_label ? String(o.subject_label) : undefined;
+    const summary = o.summary ? String(o.summary) : undefined;
+    if (!subjectLabel && !summary && !o.subject) return undefined;
+    return {
+        subject: o.subject ? String(o.subject) : undefined,
+        subject_label: subjectLabel,
+        summary,
+        target_language: o.target_language ? String(o.target_language) : undefined,
+        language_label: o.language_label ? String(o.language_label) : undefined,
     };
 }
 
@@ -4842,6 +4865,12 @@ export default function SmartLearningView({
                 <h3 className="text-sm font-semibold text-gray-300 flex items-center gap-2">
                     <BookOpen size={16} /> Lernpfad
                 </h3>
+                {settings.material_profile?.subject_label ? (
+                    <p className="text-[11px] text-indigo-200/90">
+                        Material: {settings.material_profile.subject_label}
+                        {settings.material_profile.summary ? ` — ${settings.material_profile.summary}` : ""}
+                    </p>
+                ) : null}
                 <p className="text-[11px] text-gray-500">
                     {settings.learn_content_mode === "concepts"
                         ? "Nur Lehrbuch → Wissenstest"
