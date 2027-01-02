@@ -1871,6 +1871,13 @@ export default function FolderPage() {
                 showToast(`Fehler beim Verschieben: ${err.detail || "Unbekannt"}`);
                 return false;
             }
+            setFiles((prev) => prev.filter((f) => f.id !== fileId));
+            setSelectedFileIds((prev) => {
+                if (!prev.has(fileId)) return prev;
+                const next = new Set(prev);
+                next.delete(fileId);
+                return next;
+            });
             return true;
         } catch {
             showToast("Netzwerkfehler beim Verschieben der Datei.");
@@ -1878,7 +1885,12 @@ export default function FolderPage() {
         }
     };
 
-    const archiveFile = async (file: FileData, archived: boolean) => {
+    const archiveFile = async (file: FileData, archived: boolean, options?: { skipToast?: boolean }) => {
+        const previous = file.archived;
+        setFiles((prev) => prev.map((f) => (f.id === file.id ? { ...f, archived } : f)));
+        if (archived && aiContextIncludedIds) {
+            setAiContextIncludedIds(aiContextIncludedIds.filter((id) => id !== file.id));
+        }
         try {
             const username = localStorage.getItem("username");
             const sid = localStorage.getItem("session_id") || "";
@@ -1888,17 +1900,19 @@ export default function FolderPage() {
                 body: JSON.stringify({ username, archived }),
             });
             if (!res.ok) {
+                setFiles((prev) => prev.map((f) => (f.id === file.id ? { ...f, archived: previous } : f)));
                 const err = await res.json().catch(() => ({}));
                 showToast(`Archivieren fehlgeschlagen: ${err.detail || "Unbekannt"}`);
-                return;
+                return false;
             }
-            setFiles((prev) => prev.map((f) => (f.id === file.id ? { ...f, archived } : f)));
-            if (archived && aiContextIncludedIds) {
-                setAiContextIncludedIds(aiContextIncludedIds.filter((id) => id !== file.id));
+            if (!options?.skipToast) {
+                showToast(archived ? "Datei archiviert." : "Datei wiederhergestellt.", "success");
             }
-            showToast(archived ? "Datei archiviert." : "Datei wiederhergestellt.", "success");
+            return true;
         } catch {
+            setFiles((prev) => prev.map((f) => (f.id === file.id ? { ...f, archived: previous } : f)));
             showToast("Netzwerkfehler beim Archivieren.");
+            return false;
         }
     };
 
@@ -4819,45 +4833,71 @@ export default function FolderPage() {
                                     }}
                                     onClearSelection={() => setSelectedFileIds(new Set())}
                                     onToggleAi={(id, checked) => toggleAiContextFile(id, checked)}
-                                    onSetGroupAsAiSources={(ids) => void persistAiContext(ids)}
                                     onOpen={(f) => void selectFileWithContent(f as FileData)}
                                     onRename={(f, name) => renameFileInline(f as FileData, name)}
                                     onArchive={(f, archived) => void archiveFile(f as FileData, archived)}
                                     onDelete={(f) => handleDeleteFile(f as FileData)}
                                     onBulkArchive={async () => {
-                                        const ids = [...selectedFileIds];
-                                        for (const id of ids) {
-                                            const f = files.find((x) => x.id === id);
-                                            if (f) await archiveFile(f, true);
-                                        }
+                                        const targets = files.filter((f) => selectedFileIds.has(f.id) && !f.archived);
                                         setSelectedFileIds(new Set());
+                                        const results = await Promise.all(
+                                            targets.map((f) => archiveFile(f, true, { skipToast: true })),
+                                        );
+                                        const ok = results.filter(Boolean).length;
+                                        if (ok) showToast(`${ok} Datei(en) archiviert.`, "success");
                                     }}
                                     onBulkDelete={async () => {
-                                        if (!window.confirm(`${selectedFileIds.size} Dateien wirklich löschen?`)) return;
-                                        for (const id of [...selectedFileIds]) {
-                                            const f = files.find((x) => x.id === id);
-                                            if (f) await handleDeleteFile(f, { skipConfirm: true });
-                                        }
+                                        const ids = [...selectedFileIds];
+                                        if (!ids.length) return;
+                                        if (!window.confirm(`${ids.length} Dateien wirklich löschen?`)) return;
+                                        const previous = files;
+                                        const idSet = new Set(ids);
+                                        setFiles((prev) => prev.filter((item) => !idSet.has(item.id)));
                                         setSelectedFileIds(new Set());
+                                        if (selectedFile && idSet.has(selectedFile.id)) {
+                                            setSelectedFile(null);
+                                            setIsEditingFile(false);
+                                        }
+                                        const username = localStorage.getItem("username");
+                                        const sid = localStorage.getItem("session_id") || "";
+                                        const results = await Promise.all(
+                                            ids.map(async (id) => {
+                                                try {
+                                                    const res = await fetch(
+                                                        `${API_BASE}/files/${id}?username=${encodeURIComponent(username || "")}&folder_id=${encodeURIComponent(folderId)}&session_id=${encodeURIComponent(sid)}`,
+                                                        { method: "DELETE", headers: { "X-Session-Id": sid } },
+                                                    );
+                                                    return { id, ok: res.ok };
+                                                } catch {
+                                                    return { id, ok: false };
+                                                }
+                                            }),
+                                        );
+                                        const failed = new Set(results.filter((r) => !r.ok).map((r) => r.id));
+                                        if (failed.size) {
+                                            setFiles((prev) => {
+                                                const restored = previous.filter((f) => failed.has(f.id));
+                                                const keep = prev.filter((f) => !failed.has(f.id));
+                                                return [...restored, ...keep];
+                                            });
+                                            showToast(`${failed.size} Datei(en) konnten nicht gelöscht werden.`);
+                                        }
                                     }}
                                     onBulkUseAsAi={() => {
                                         void persistAiContext([...selectedFileIds]);
                                         showToast("KI-Quellen aktualisiert.", "success");
                                     }}
                                     onBulkMove={async (targetFolderId) => {
-                                        let ok = 0;
-                                        for (const id of [...selectedFileIds]) {
-                                            if (await moveFileToFolder(id, targetFolderId)) ok += 1;
-                                        }
+                                        const ids = [...selectedFileIds];
                                         setSelectedFileIds(new Set());
+                                        const results = await Promise.all(ids.map((id) => moveFileToFolder(id, targetFolderId)));
+                                        const ok = results.filter(Boolean).length;
                                         notifyFoldersChanged();
-                                        void fetchFiles();
                                         if (ok) showToast(`${ok} Datei(en) verschoben.`, "success");
                                     }}
                                     onMoveFile={async (fileId, targetFolderId) => {
                                         if (await moveFileToFolder(fileId, targetFolderId)) {
                                             notifyFoldersChanged();
-                                            void fetchFiles();
                                             showToast("Datei verschoben.", "success");
                                         }
                                     }}

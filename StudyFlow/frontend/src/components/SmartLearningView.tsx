@@ -5,6 +5,7 @@ import {
     BookOpen,
     BrainCircuit,
     CheckCircle2,
+    ChevronDown,
     ChevronLeft,
     ChevronRight,
     ClipboardList,
@@ -1240,6 +1241,8 @@ export default function SmartLearningView({
     const [batchTarget, setBatchTarget] = useState(0);
     const [reviewItem, setReviewItem] = useState<AssessItem | null>(null);
     const [deferCountByLessonId, setDeferCountByLessonId] = useState<Record<string, number>>({});
+    const [learnMenuOpen, setLearnMenuOpen] = useState(false);
+    const [highlightKeyPoint, setHighlightKeyPoint] = useState<string | null>(null);
     const [learnVoice, setLearnVoice] = useState<string>("charon");
     const [ttsBusy, setTtsBusy] = useState(false);
     const [ttsPlaying, setTtsPlaying] = useState(false);
@@ -1575,7 +1578,10 @@ export default function SmartLearningView({
     const initialLearnPhase = (): "teach" | "cards" =>
         contentMode() === "flashcards" ? "cards" : "teach";
 
-    const beginBatchFrom = (startIndex: number, opts?: { includeDeferred?: boolean; preferLessonId?: string }) => {
+    const beginBatchFrom = (
+        startIndex: number,
+        opts?: { includeDeferred?: boolean; preferLessonId?: string; contentMode?: SmartLearningContentMode },
+    ) => {
         const includeDeferred = opts?.includeDeferred === true;
         const incomplete = flatSteps
             .map((s, i) => ({ s, i }))
@@ -1609,7 +1615,7 @@ export default function SmartLearningView({
             setTeachQueue(fallback);
             setTeachIdx(0);
             setBatchTarget(1);
-            setLearnPhase(initialLearnPhase());
+            setLearnPhase((opts?.contentMode || contentMode()) === "flashcards" ? "cards" : "teach");
             resetLearnInputs();
             return;
         }
@@ -1633,11 +1639,48 @@ export default function SmartLearningView({
         setTeachQueue(batch);
         setTeachIdx(0);
         setBatchTarget(batch.length);
-        setLearnPhase(initialLearnPhase());
+        setLearnPhase((opts?.contentMode || contentMode()) === "flashcards" ? "cards" : "teach");
         resetLearnInputs();
         if (local.progress?.learn_checkpoint) {
             void clearLearnCheckpoint();
         }
+    };
+
+    const startLearnWithMode = (nextMode: SmartLearningContentMode) => {
+        void saveSettingsOnly({ ...settings, learn_content_mode: nextMode });
+        const firstPrimary = flatSteps.findIndex(
+            (s) => !completedLessonSet.has(s.lesson.id) && !deferredLessonSet.has(s.lesson.id)
+        );
+        const firstAny = flatSteps.findIndex((s) => !completedLessonSet.has(s.lesson.id));
+        beginBatchFrom(firstPrimary >= 0 ? firstPrimary : firstAny >= 0 ? firstAny : 0, {
+            includeDeferred: firstPrimary < 0,
+            contentMode: nextMode,
+        });
+    };
+
+    const applyLearnMode = (nextMode: SmartLearningContentMode) => {
+        void saveSettingsOnly({ ...settings, learn_content_mode: nextMode });
+        setLearnMenuOpen(false);
+        if (mode !== "learn") return;
+        if (learnPhase === "assess" || learnPhase === "review") return;
+        const lesson = teachQueue[teachIdx]?.lesson;
+        const cards = lesson ? cardsForLesson(lesson) : [];
+        if (nextMode === "flashcards" && cards.length > 0) {
+            setLearnPhase("cards");
+            setCardIdx(0);
+            setCardFlipped(false);
+            return;
+        }
+        if (nextMode === "concepts") {
+            setLearnPhase("teach");
+        }
+    };
+
+    const jumpToVocabCard = (idx: number) => {
+        setLearnPhase("cards");
+        setCardIdx(Math.max(0, idx));
+        setCardFlipped(false);
+        setLearnMenuOpen(false);
     };
 
     const advanceAfterLearnUnit = () => {
@@ -1852,7 +1895,7 @@ export default function SmartLearningView({
         });
     };
 
-    const startChapter = (chapterId: string, opts?: { includeDeferred?: boolean }) => {
+    const startChapter = (chapterId: string, opts?: { includeDeferred?: boolean; contentMode?: SmartLearningContentMode }) => {
         const idx = flatSteps.findIndex(
             (s) =>
                 s.chapterId === chapterId &&
@@ -1865,6 +1908,7 @@ export default function SmartLearningView({
         const fallback = flatSteps.findIndex((s) => s.chapterId === chapterId);
         beginBatchFrom(idx >= 0 ? idx : fallbackDeferred >= 0 ? fallbackDeferred : Math.max(0, fallback), {
             includeDeferred: opts?.includeDeferred || idx < 0,
+            contentMode: opts?.contentMode,
         });
     };
 
@@ -2619,29 +2663,147 @@ export default function SmartLearningView({
         });
     };
 
-    const hudBar = (
-        <div className="flex items-center justify-between gap-3 text-xs text-gray-400">
-            <button
-                type="button"
-                onClick={() => void goToOverview()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#2A3140] text-gray-200 hover:bg-[#243044] hover:text-white font-medium"
-            >
-                <ChevronLeft size={14} />
-                Zur Übersicht
-            </button>
-            <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-0.5 text-red-400">
-                    {Array.from({ length: HEARTS_MAX }).map((_, i) => (
-                        <Heart key={i} size={14} className={i < hearts ? "fill-red-400" : "opacity-25"} />
-                    ))}
-                </span>
-                <span className="inline-flex items-center gap-1 text-[#9EC5FF]">
-                    <Sparkles size={12} /> {hudXp}
-                </span>
-                <span className="inline-flex items-center gap-1 text-amber-200">
-                    <Flame size={12} /> {hudStreak}
-                </span>
+    const currentLearnStep = teachQueue[teachIdx];
+    const currentLearnCards = currentLearnStep ? cardsForLesson(currentLearnStep.lesson) : [];
+    const currentChapter = currentLearnStep
+        ? local.chapters.find((ch) => ch.id === currentLearnStep.chapterId)
+        : undefined;
+
+    const learnModeButtons = (
+        <div className="flex flex-wrap gap-1.5">
+            {(
+                [
+                    ["concepts", "Nur Zusammenhang"],
+                    ["flashcards", "Nur Karteikarten"],
+                    ["mix", "Zusammenhang + Karten"],
+                ] as const
+            ).map(([k, label]) => (
+                <button
+                    key={k}
+                    type="button"
+                    onClick={() => applyLearnMode(k)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] border ${
+                        contentMode() === k
+                            ? "bg-[#5B9DFF] text-white border-[#5B9DFF]"
+                            : "border-[#45484F] text-gray-300 hover:bg-[#243044]"
+                    }`}
+                >
+                    {label}
+                </button>
+            ))}
+        </div>
+    );
+
+    const vocabChips = (cards: SmartLearningFlashcard[], activeIdx?: number) =>
+        cards.length ? (
+            <div className="flex flex-wrap gap-1.5">
+                {cards.map((card, i) => (
+                    <button
+                        key={`${card.front}-${i}`}
+                        type="button"
+                        onClick={() => jumpToVocabCard(i)}
+                        className={`max-w-full truncate px-2.5 py-1.5 rounded-lg text-[11px] border ${
+                            activeIdx === i
+                                ? "bg-[#5B9DFF]/20 border-[#5B9DFF]/50 text-[#E8F1FF]"
+                                : "border-[#2A3140] text-gray-300 hover:bg-[#243044] hover:text-white"
+                        }`}
+                        title={card.front}
+                    >
+                        {card.front}
+                    </button>
+                ))}
             </div>
+        ) : null;
+
+    const keyPointChips = (points: string[]) =>
+        points.length ? (
+            <div className="flex flex-wrap gap-1.5">
+                {points.map((point) => (
+                    <button
+                        key={point}
+                        type="button"
+                        onClick={() => setHighlightKeyPoint((cur) => (cur === point ? null : point))}
+                        className={`max-w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] border ${
+                            highlightKeyPoint === point
+                                ? "bg-amber-500/15 border-amber-400/40 text-amber-100"
+                                : "border-[#2A3140] text-gray-300 hover:bg-[#243044] hover:text-white"
+                        }`}
+                    >
+                        {point}
+                    </button>
+                ))}
+            </div>
+        ) : null;
+
+    const hudBar = (
+        <div className="space-y-2">
+            <div className="flex items-center justify-between gap-3 text-xs text-gray-400">
+                <button
+                    type="button"
+                    onClick={() => void goToOverview()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#2A3140] text-gray-200 hover:bg-[#243044] hover:text-white font-medium"
+                >
+                    <ChevronLeft size={14} />
+                    Zur Übersicht
+                </button>
+                <div className="flex items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={() => setLearnMenuOpen((v) => !v)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#5B9DFF]/30 text-[#9EC5FF] hover:bg-[#5B9DFF]/10 font-medium"
+                    >
+                        Lernmenü
+                        <ChevronDown size={12} />
+                    </button>
+                    <span className="inline-flex items-center gap-0.5 text-red-400">
+                        {Array.from({ length: HEARTS_MAX }).map((_, i) => (
+                            <Heart key={i} size={14} className={i < hearts ? "fill-red-400" : "opacity-25"} />
+                        ))}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[#9EC5FF]">
+                        <Sparkles size={12} /> {hudXp}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-amber-200">
+                        <Flame size={12} /> {hudStreak}
+                    </span>
+                </div>
+            </div>
+            {learnMenuOpen ? (
+                <div className="rounded-xl border border-[#2A3140] bg-[#12141A] p-3 space-y-2.5">
+                    <p className="text-[11px] text-gray-500">
+                        Lernmodus für diese Sitzung. „Nur Zusammenhang“ zeigt das Lehrbuch ohne Karteninhalt.
+                    </p>
+                    {learnModeButtons}
+                    {learnPhase === "teach" || learnPhase === "cards" ? (
+                        <div className="flex flex-wrap gap-1.5">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setLearnPhase("teach");
+                                    setLearnMenuOpen(false);
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg text-[11px] border border-[#45484F] text-gray-300 hover:bg-[#243044]"
+                            >
+                                Lehrbuch öffnen
+                            </button>
+                            <button
+                                type="button"
+                                disabled={currentLearnCards.length === 0}
+                                onClick={() => jumpToVocabCard(cardIdx)}
+                                className="px-2.5 py-1.5 rounded-lg text-[11px] border border-[#45484F] text-gray-300 hover:bg-[#243044] disabled:opacity-40"
+                            >
+                                Karteikarten öffnen
+                            </button>
+                        </div>
+                    ) : null}
+                    {currentLearnCards.length ? (
+                        <div className="space-y-1">
+                            <p className="text-[11px] text-gray-500">Einzelne Begriffe antippen</p>
+                            {vocabChips(currentLearnCards, learnPhase === "cards" ? cardIdx : undefined)}
+                        </div>
+                    ) : null}
+                </div>
+            ) : null}
         </div>
     );
 
@@ -2795,6 +2957,25 @@ export default function SmartLearningView({
                                   : "Danach kurzer Wissenstest"}
                         </p>
                     </div>
+                    {currentChapter?.key_points?.length ? (
+                        <div className="space-y-1.5">
+                            <p className="text-[11px] uppercase tracking-wide text-gray-500">Zusammenhang</p>
+                            {keyPointChips(currentChapter.key_points)}
+                            {highlightKeyPoint ? (
+                                <p className="text-sm text-amber-100/90 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2">
+                                    {highlightKeyPoint}
+                                </p>
+                            ) : (
+                                <p className="text-[11px] text-gray-500">Einen Kernpunkt antippen, um ihn hervorzuheben.</p>
+                            )}
+                        </div>
+                    ) : null}
+                    {cardsForLesson(current.lesson).length ? (
+                        <div className="space-y-1.5">
+                            <p className="text-[11px] uppercase tracking-wide text-gray-500">Begriffe dieser Lektion</p>
+                            {vocabChips(cardsForLesson(current.lesson))}
+                        </div>
+                    ) : null}
                     <MathMarkdown className="text-white prose prose-invert prose-blop max-w-none leading-relaxed prose-p:my-3 prose-li:my-1 prose-headings:text-white">
                         {current.lesson.teach}
                     </MathMarkdown>
@@ -2902,6 +3083,7 @@ export default function SmartLearningView({
                             Karte {cardIdx + 1}/{cards.length} · Lektion {teachIdx + 1}/{batchTarget}
                         </span>
                     </div>
+                    {vocabChips(cards, cardIdx)}
                     <button
                         type="button"
                         onClick={() => setCardFlipped((f) => !f)}
@@ -4580,6 +4762,58 @@ export default function SmartLearningView({
                         ) : null}
                     </div>
 
+                    <div className="mt-4 space-y-2">
+                        <p className="text-xs text-gray-500">Lernmenü — so starten:</p>
+                        <div className="flex flex-wrap gap-2">
+                            <button
+                                type="button"
+                                disabled={busyPractice || flatSteps.length === 0}
+                                onClick={() => startLearnWithMode("concepts")}
+                                className="px-3 py-2 rounded-lg text-sm border border-[#2A3140] text-gray-300 hover:bg-[#243044] inline-flex items-center gap-1.5 min-h-[40px] disabled:opacity-50"
+                            >
+                                <BookOpen size={14} /> Nur Zusammenhang
+                            </button>
+                            <button
+                                type="button"
+                                disabled={busyPractice || flatSteps.length === 0}
+                                onClick={() => startLearnWithMode("flashcards")}
+                                className="px-3 py-2 rounded-lg text-sm border border-[#2A3140] text-gray-300 hover:bg-[#243044] inline-flex items-center gap-1.5 min-h-[40px] disabled:opacity-50"
+                            >
+                                <Layers size={14} /> Nur Karteikarten
+                            </button>
+                            <button
+                                type="button"
+                                disabled={busyPractice || flatSteps.length === 0}
+                                onClick={() => startLearnWithMode("mix")}
+                                className="px-3 py-2 rounded-lg text-sm border border-[#2A3140] text-gray-300 hover:bg-[#243044] inline-flex items-center gap-1.5 min-h-[40px] disabled:opacity-50"
+                            >
+                                <Play size={14} /> Zusammenhang + Karten
+                            </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                            {(
+                                [
+                                    ["theory", "Theorie"],
+                                    ["balanced", "Ausgewogen"],
+                                    ["practice", "Praxis"],
+                                ] as const
+                            ).map(([k, label]) => (
+                                <button
+                                    key={k}
+                                    type="button"
+                                    onClick={() => void saveSettingsOnly({ ...settings, focus_mode: k })}
+                                    className={`px-2.5 py-1.5 rounded-lg text-[11px] border ${
+                                        settings.focus_mode === k
+                                            ? "bg-[#5B9DFF]/20 border-[#5B9DFF]/45 text-[#E8F1FF]"
+                                            : "border-[#2A3140] text-gray-400 hover:text-white"
+                                    }`}
+                                >
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
                     <div className="mt-4 flex flex-wrap gap-2 items-center">
                         <span className="text-xs text-gray-500 mr-1">Vorhandenes öffnen:</span>
                         <button
@@ -4686,6 +4920,7 @@ export default function SmartLearningView({
                                                 {ch.summary}
                                             </MathMarkdown>
                                         ) : null}
+                                        {ch.key_points?.length ? keyPointChips(ch.key_points) : null}
                                         {!locked && !chapterDone ? (
                                             <div className="flex flex-wrap gap-2 pt-1">
                                                 <button
@@ -4694,6 +4929,16 @@ export default function SmartLearningView({
                                                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5B9DFF]/15 border border-[#5B9DFF]/35 text-[#9EC5FF] text-xs font-medium hover:bg-[#5B9DFF]/25"
                                                 >
                                                     <Play size={12} /> Lernen
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        void saveSettingsOnly({ ...settings, learn_content_mode: "concepts" });
+                                                        startChapter(ch.id, { contentMode: "concepts" });
+                                                    }}
+                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#2A3140] text-gray-300 text-xs font-medium hover:bg-[#243044]"
+                                                >
+                                                    <BookOpen size={12} /> Nur Zusammenhang
                                                 </button>
                                             </div>
                                         ) : null}

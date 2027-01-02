@@ -1,18 +1,19 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Archive, Check, ChevronDown, ChevronRight, Clock, FileText, Search, Trash2, FolderInput, Target } from "lucide-react";
 import FolderFileRow from "@/components/folder/FolderFileRow";
+import StudyFilterChips from "@/components/StudyFilterChips";
 import type { SubfolderRow } from "@/components/folder/SubfolderChipGrid";
 import {
     activeAiContextIds,
-    countForTab,
     filterSearch,
     groupFiles,
-    isAiContextEligible,
+    matchesAiSourceFilter,
     matchesTypeTab,
     sortFiles,
     SOURCE_SCRIPT_TYPES,
+    type AiSourceFilter,
     type FileGroupMode,
     type FileSortMode,
     type FileTypeTab,
@@ -33,7 +34,6 @@ type Props = {
     onSelectMany: (ids: string[], checked: boolean) => void;
     onClearSelection: () => void;
     onToggleAi: (id: string, checked: boolean) => void;
-    onSetGroupAsAiSources: (ids: string[]) => void;
     onOpen: (file: FolderFile) => void;
     onRename: (file: FolderFile, newName: string) => Promise<void> | void;
     onArchive: (file: FolderFile, archived: boolean) => void;
@@ -51,13 +51,7 @@ type Props = {
     emptyHint?: string;
 };
 
-const TABS: { id: FileTypeTab; label: string }[] = [
-    { id: "all", label: "Alle" },
-    { id: "sources", label: "Quellen & Skripte" },
-    { id: "media", label: "Audio & Video" },
-    { id: "creations", label: "KI-Erstellungen" },
-    { id: "archive", label: "Archiv" },
-];
+const TYPE_TABS: FileTypeTab[] = ["all", "sources", "media", "creations", "archive"];
 
 export default function FolderFileManager({
     files,
@@ -73,7 +67,6 @@ export default function FolderFileManager({
     onSelectMany,
     onClearSelection,
     onToggleAi,
-    onSetGroupAsAiSources,
     onOpen,
     onRename,
     onArchive,
@@ -91,46 +84,47 @@ export default function FolderFileManager({
 }: Props) {
     const [query, setQuery] = useState("");
     const [tab, setTab] = useState<FileTypeTab>("all");
+    const [aiFilter, setAiFilter] = useState<AiSourceFilter>("all");
     const [sortMode, setSortMode] = useState<FileSortMode>("newest");
     const [groupMode, setGroupMode] = useState<FileGroupMode>("none");
     const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
     const [moveOpen, setMoveOpen] = useState(false);
     const [rowMoveFile, setRowMoveFile] = useState<FolderFile | null>(null);
     const lastIndexRef = useRef<number>(-1);
+    const rootRef = useRef<HTMLDivElement>(null);
 
     const activeIds = useMemo(
         () => new Set(activeAiContextIds(files, aiContextIncludedIds)),
         [files, aiContextIncludedIds]
     );
 
+    const searched = useMemo(() => filterSearch(files, query), [files, query]);
+
+    const tabCounts = useMemo(() => {
+        const counts = {} as Record<FileTypeTab, number>;
+        for (const id of TYPE_TABS) {
+            const tabbed = searched.filter((f) => matchesTypeTab(f, id));
+            counts[id] =
+                id === "archive"
+                    ? tabbed.length
+                    : tabbed.filter((f) => matchesAiSourceFilter(f, aiFilter, activeIds)).length;
+        }
+        return counts;
+    }, [searched, aiFilter, activeIds]);
+
     const filtered = useMemo(() => {
-        const searched = filterSearch(files, query);
         const tabbed = searched.filter((f) => matchesTypeTab(f, tab));
-        return sortFiles(tabbed, sortMode);
-    }, [files, query, tab, sortMode]);
+        const withAi = tab === "archive" ? tabbed : tabbed.filter((f) => matchesAiSourceFilter(f, aiFilter, activeIds));
+        return sortFiles(withAi, sortMode);
+    }, [searched, tab, aiFilter, activeIds, sortMode]);
 
     const groups = useMemo(() => groupFiles(filtered, groupMode), [filtered, groupMode]);
 
     const flatVisible = useMemo(() => groups.flatMap((g) => (collapsed[g.key] ? [] : g.files)), [groups, collapsed]);
 
     const selectionCount = selectedIds.size;
-
-    /** One AI-context write for many IDs — avoids concurrent PUT last-write-wins. */
-    const applyAiSources = (ids: string[], mode: "replace" | "add" | "remove") => {
-        const eligible = new Set(files.filter(isAiContextEligible).map((f) => f.id));
-        const wanted = ids.filter((id) => eligible.has(id));
-        if (mode === "replace") {
-            onSetGroupAsAiSources(wanted);
-            return;
-        }
-        const current = new Set(activeIds);
-        if (mode === "add") {
-            for (const id of wanted) current.add(id);
-        } else {
-            for (const id of wanted) current.delete(id);
-        }
-        onSetGroupAsAiSources([...current]);
-    };
+    const visibleSelectedCount = flatVisible.filter((f) => selectedIds.has(f.id)).length;
+    const allVisibleSelected = flatVisible.length > 0 && visibleSelectedCount === flatVisible.length;
 
     const applyToggle = (id: string, checked: boolean, ev?: React.MouseEvent | React.ChangeEvent) => {
         const idx = flatVisible.findIndex((f) => f.id === id);
@@ -139,55 +133,63 @@ export default function FolderFileManager({
             const a = Math.min(lastIndexRef.current, idx);
             const b = Math.max(lastIndexRef.current, idx);
             const range = flatVisible.slice(a, b + 1).map((f) => f.id);
-            onSelectMany(range, checked);
-            applyAiSources(range, checked ? "add" : "remove");
+            onSelectMany(range, true);
         } else {
             onToggleSelect(id, checked);
-            const f = files.find((x) => x.id === id);
-            if (f && isAiContextEligible(f)) applyAiSources([id], checked ? "add" : "remove");
         }
         if (idx >= 0) lastIndexRef.current = idx;
     };
 
     const selectAllVisible = () => {
         const ids = flatVisible.map((f) => f.id);
-        onSelectMany(ids, true);
-        applyAiSources(
-            flatVisible.filter(isAiContextEligible).map((f) => f.id),
-            "replace",
-        );
+        if (allVisibleSelected) onSelectMany(ids, false);
+        else onSelectMany(ids, true);
     };
 
     const selectScripts = () => {
         const ids = flatVisible.filter((f) => SOURCE_SCRIPT_TYPES.has(f.type)).map((f) => f.id);
         onClearSelection();
         onSelectMany(ids, true);
-        applyAiSources(ids, "replace");
     };
 
     const selectNewest = () => {
         const sorted = sortFiles([...flatVisible], "newest").slice(0, Math.min(5, flatVisible.length));
-        const ids = sorted.map((f) => f.id);
         onClearSelection();
-        onSelectMany(ids, true);
-        applyAiSources(
-            sorted.filter(isAiContextEligible).map((f) => f.id),
-            "replace",
-        );
+        onSelectMany(sorted.map((f) => f.id), true);
     };
+
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            const target = e.target as HTMLElement | null;
+            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+                return;
+            }
+            if (suppressBulkActions) return;
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+                if (!rootRef.current) return;
+                e.preventDefault();
+                onSelectMany(flatVisible.map((f) => f.id), true);
+            }
+            if (e.key === "Escape" && selectedIds.size > 0) {
+                onClearSelection();
+            }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [flatVisible, onClearSelection, onSelectMany, selectedIds.size, suppressBulkActions]);
 
     const quickBtn =
         "inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium text-gray-300 hover:bg-white/5 hover:text-white border border-transparent hover:border-white/[0.08]";
 
     return (
-        <div className="relative space-y-3">
+        <div ref={rootRef} className="relative space-y-3">
             <div className="flex flex-wrap items-center gap-2 justify-between">
                 <div className="relative">
                     <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
                     <input
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
-                        placeholder="Dateien in diesem Ordner suchen..."
+                        placeholder="Name oder Typ suchen..."
                         className="h-8 w-[240px] max-w-[70vw] rounded-lg border border-[#45484F] bg-[#1A1916] pl-8 pr-3 text-[13px] text-white placeholder:text-gray-600 outline-none focus:border-[#5B9DFF]/50"
                     />
                 </div>
@@ -214,34 +216,21 @@ export default function FolderFileManager({
                 </div>
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
-                {TABS.map((t) => {
-                    const n = countForTab(files, t.id);
-                    const active = tab === t.id;
-                    return (
-                        <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => setTab(t.id)}
-                            className={`h-8 px-2.5 rounded-lg text-[12px] font-medium border transition-colors ${
-                                active
-                                    ? "bg-[#2563EB]/15 border-[#2563EB]/40 text-[#93C5FD]"
-                                    : "bg-transparent border-white/[0.08] text-gray-400 hover:text-white"
-                            }`}
-                        >
-                            {t.label} ({n})
-                        </button>
-                    );
-                })}
-            </div>
+            <StudyFilterChips
+                value={tab}
+                counts={tabCounts}
+                onChange={setTab}
+                aiValue={aiFilter}
+                onAiChange={setAiFilter}
+            />
 
             <div className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.06] bg-[#1A1916] px-1.5 py-1 relative z-40">
                 <button type="button" className={quickBtn} onClick={selectAllVisible}>
-                    <Check size={12} /> Alle auswählen
+                    <Check size={12} /> {allVisibleSelected ? "Sichtbare abwählen" : "Alle auswählen"}
                 </button>
                 <span className="text-gray-700">|</span>
                 <button type="button" className={quickBtn} onClick={selectScripts}>
-                    <FileText size={12} /> Nur Skripte/PDFs
+                    <FileText size={12} /> Nur Quellen
                 </button>
                 <span className="text-gray-700">|</span>
                 <button type="button" className={quickBtn} onClick={selectNewest}>
@@ -254,7 +243,10 @@ export default function FolderFileManager({
                 {!suppressBulkActions && selectionCount > 0 ? (
                     <>
                         <span className="text-gray-700 ml-auto">|</span>
-                        <span className="text-[11px] text-gray-400 px-1">{selectionCount} ausgewählt</span>
+                        <span className="text-[11px] text-gray-400 px-1">
+                            {selectionCount} ausgewählt
+                            {visibleSelectedCount !== selectionCount ? ` · ${visibleSelectedCount} sichtbar` : ""}
+                        </span>
                         <button
                             type="button"
                             onClick={onBulkUseAsAi}
@@ -325,15 +317,14 @@ export default function FolderFileManager({
             <div className="rounded-xl border border-[#45484F] bg-[#1A1916] overflow-visible">
                 {filtered.length === 0 ? (
                     <p className="px-4 py-10 text-center text-sm text-gray-500">
-                        {emptyHint || "Keine Dateien in dieser Ansicht."}
+                        {emptyHint || (query || tab !== "all" || aiFilter !== "all" ? "Keine Dateien für diesen Filter." : "Keine Dateien in dieser Ansicht.")}
                     </p>
                 ) : (
                     groups.map((g) => {
                         const isCollapsed = Boolean(collapsed[g.key]);
-                        const groupEligible = g.files.filter(isAiContextEligible);
-                        const allAi =
-                            groupEligible.length > 0 && groupEligible.every((f) => activeIds.has(f.id));
-                        const someAi = groupEligible.some((f) => activeIds.has(f.id));
+                        const groupIds = g.files.map((f) => f.id);
+                        const allSelected = groupIds.length > 0 && groupIds.every((id) => selectedIds.has(id));
+                        const someSelected = groupIds.some((id) => selectedIds.has(id));
                         return (
                             <div key={g.key}>
                                 {groupMode !== "none" ? (
@@ -347,32 +338,22 @@ export default function FolderFileManager({
                                         >
                                             {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
                                         </button>
-                                        {groupEligible.length > 0 ? (
+                                        {groupIds.length > 0 ? (
                                             <button
                                                 type="button"
                                                 role="checkbox"
-                                                aria-checked={allAi}
+                                                aria-checked={allSelected}
                                                 className={`shrink-0 flex !h-[18px] !w-[18px] !min-h-0 !p-0 items-center justify-center rounded-[5px] border-[1.5px] ${
-                                                    allAi
+                                                    allSelected
                                                         ? "border-[#2563EB] bg-[#2563EB] text-white"
-                                                        : someAi
+                                                        : someSelected
                                                           ? "border-[#2563EB] bg-[#2563EB]/40 text-white"
                                                           : "border-[#4B5563] bg-transparent text-transparent"
                                                 }`}
-                                                onClick={() => {
-                                                    if (allAi) {
-                                                        const remove = new Set(groupEligible.map((f) => f.id));
-                                                        const next = [...activeIds].filter((id) => !remove.has(id));
-                                                        onSetGroupAsAiSources(next);
-                                                        onSelectMany(groupEligible.map((f) => f.id), false);
-                                                    } else {
-                                                        onSetGroupAsAiSources(groupEligible.map((f) => f.id));
-                                                        onSelectMany(groupEligible.map((f) => f.id), true);
-                                                    }
-                                                }}
-                                                title="KI-Quellen dieser Gruppe"
+                                                onClick={() => onSelectMany(groupIds, !allSelected)}
+                                                title="Gruppe auswählen"
                                             >
-                                                {allAi || someAi ? <Check size={12} strokeWidth={3} className="text-white" /> : null}
+                                                {allSelected || someSelected ? <Check size={12} strokeWidth={3} className="text-white" /> : null}
                                             </button>
                                         ) : null}
                                         <span className="text-[12px] font-medium text-gray-300">
@@ -392,6 +373,7 @@ export default function FolderFileManager({
                                               openMenuFileId={openMenuFileId}
                                               setOpenMenuFileId={setOpenMenuFileId}
                                               onToggleSelect={applyToggle}
+                                              onToggleAi={onToggleAi}
                                               onOpen={onOpen}
                                               onRename={onRename}
                                               onArchive={onArchive}

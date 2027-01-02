@@ -33,6 +33,7 @@ type Props = {
     openMenuFileId: string | null;
     setOpenMenuFileId: (id: string | null) => void;
     onToggleSelect: (id: string, checked: boolean, ev?: React.MouseEvent | React.ChangeEvent) => void;
+    onToggleAi?: (id: string, checked: boolean) => void;
     onOpen: (file: FolderFile) => void;
     onRename: (file: FolderFile, newName: string) => Promise<void> | void;
     onArchive: (file: FolderFile, archived: boolean) => void;
@@ -55,6 +56,7 @@ export default function FolderFileRow({
     openMenuFileId,
     setOpenMenuFileId,
     onToggleSelect,
+    onToggleAi,
     onOpen,
     onRename,
     onArchive,
@@ -79,7 +81,7 @@ export default function FolderFileRow({
     const archived = isArchived(file);
     const aiEligible = isAiContextEligible(file);
     const menuOpen = openMenuFileId === file.id;
-    const checked = selected || (!archived && aiActive);
+    const checked = selected;
     const isCreation = CREATION_TYPES.has(file.type);
 
     useEffect(() => {
@@ -157,7 +159,7 @@ export default function FolderFileRow({
                 role="checkbox"
                 aria-checked={checked}
                 aria-label="Datei auswählen"
-                title={aiEligible ? "Auswahl & KI-Quelle" : "Auswahl"}
+                title="Datei auswählen"
                 onClick={(e) => {
                     e.stopPropagation();
                     toggle(e);
@@ -212,10 +214,23 @@ export default function FolderFileRow({
                         {file.name}
                     </button>
                 )}
-                {aiActive && !archived ? (
-                    <span className="hidden sm:inline shrink-0 rounded-full bg-[#2563EB]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#93C5FD]">
-                        KI-Quelle
-                    </span>
+                {aiEligible && !archived ? (
+                    <button
+                        type="button"
+                        className={`inline shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium !min-h-0 ${
+                            aiActive
+                                ? "bg-[#2563EB]/15 text-[#93C5FD]"
+                                : "bg-white/[0.04] text-gray-500 hover:text-gray-300"
+                        }`}
+                        title={aiActive ? "KI-Quelle entfernen" : "Als KI-Quelle setzen"}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleAi?.(file.id, !aiActive);
+                        }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                    >
+                        {aiActive ? "KI-Quelle" : "KI"}
+                    </button>
                 ) : null}
                 {canRename && !editing ? (
                     <button

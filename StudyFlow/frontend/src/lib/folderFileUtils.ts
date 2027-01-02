@@ -26,7 +26,7 @@ export const AI_CONTEXT_FILE_TYPES = new Set([
 export const AI_CONTEXT_SOURCE_TYPES = new Set(["pdf", "transcript", "image"]);
 
 /** Uploads / source materials only — not AI-generated elaborations. */
-export const SOURCE_SCRIPT_TYPES = new Set(["pdf", "transcript"]);
+export const SOURCE_SCRIPT_TYPES = new Set(["pdf", "transcript", "image"]);
 export const MEDIA_TYPES = new Set(["audio", "video", "podcast", "image"]);
 export const CREATION_TYPES = new Set([
     "plan",
@@ -102,8 +102,20 @@ export function matchesTypeTab(f: FolderFile, tab: FileTypeTab): boolean {
     return true;
 }
 
-export function countForTab(files: FolderFile[], tab: FileTypeTab): number {
-    return files.filter((f) => matchesTypeTab(f, tab)).length;
+export function countForTab(files: FolderFile[], tab: FileTypeTab, query = ""): number {
+    return filterSearch(files, query).filter((f) => matchesTypeTab(f, tab)).length;
+}
+
+export type AiSourceFilter = "all" | "ai" | "not_ai";
+
+export function matchesAiSourceFilter(
+    f: FolderFile,
+    filter: AiSourceFilter,
+    activeAiIds: Set<string>,
+): boolean {
+    if (filter === "all") return true;
+    const active = activeAiIds.has(f.id);
+    return filter === "ai" ? active : !active;
 }
 
 export function sortFiles(files: FolderFile[], mode: FileSortMode): FolderFile[] {
@@ -165,7 +177,12 @@ export function groupFiles(files: FolderFile[], mode: FileGroupMode): FileGroup[
 export function filterSearch(files: FolderFile[], query: string): FolderFile[] {
     const q = query.trim().toLowerCase();
     if (!q) return files;
-    return files.filter((f) => f.name.toLowerCase().includes(q) || f.type.toLowerCase().includes(q));
+    return files.filter(
+        (f) =>
+            f.name.toLowerCase().includes(q) ||
+            f.type.toLowerCase().includes(q) ||
+            typeBadgeLabel(f.type).toLowerCase().includes(q),
+    );
 }
 
 export function formatCompactDate(value?: string): string {

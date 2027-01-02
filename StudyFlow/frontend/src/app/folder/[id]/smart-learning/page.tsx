@@ -165,6 +165,9 @@ export default function SmartLearningPage() {
                             <Sparkles size={12} /> Smart Learning
                         </p>
                         <h1 className="text-xl font-semibold">Lernreise</h1>
+                        <p className="text-xs text-gray-500 mt-1">
+                            Lernmenü: nur Zusammenhang, nur Karten, oder einzelne Begriffe antippen.
+                        </p>
                     </div>
                 </div>
 
