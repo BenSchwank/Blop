@@ -1175,7 +1175,9 @@ export default function FolderPage() {
         }
     };
 
-    const fetchFiles = useCallback(async () => {
+    const folderShellLoadedRef = useRef(false);
+
+    const fetchFiles = useCallback(async (options?: { includeShell?: boolean }) => {
         setFilesLoadError(null);
         try {
             const username = localStorage.getItem("username");
@@ -1184,13 +1186,23 @@ export default function FolderPage() {
                 setFilesLoadError("Bitte melde dich an, um Ordnerinhalte zu laden.");
                 return;
             }
+            const includeShell = options?.includeShell ?? !folderShellLoadedRef.current;
             const q = `username=${encodeURIComponent(username)}&session_id=${encodeURIComponent(sid)}`;
+            const filesPromise = fetch(`${API_BASE}/files/${folderId}?${q}`, { cache: "no-store", headers: sessionHeaders() });
+            const subfoldersPromise = fetch(`${API_BASE}/folders/${folderId}/subfolders?${q}`, { cache: "no-store", headers: sessionHeaders() });
+            const contextPromise = fetch(`${API_BASE}/folders/${folderId}/ai-context?${q}`, { cache: "no-store", headers: sessionHeaders() });
+            const userPromise = includeShell
+                ? fetch(`${API_BASE}/user/${username}?session_id=${encodeURIComponent(sid)}`, { cache: "no-store", headers: sessionHeaders() })
+                : Promise.resolve(null);
+            const folderPromise = includeShell
+                ? fetch(`${API_BASE}/folders/${folderId}?${q}`, { cache: "no-store", headers: sessionHeaders() })
+                : Promise.resolve(null);
             const [filesRes, subfoldersRes, contextRes, userRes, folderRes] = await Promise.all([
-                fetch(`${API_BASE}/files/${folderId}?${q}`, { cache: "no-store", headers: sessionHeaders() }),
-                fetch(`${API_BASE}/folders/${folderId}/subfolders?${q}`, { cache: "no-store", headers: sessionHeaders() }),
-                fetch(`${API_BASE}/folders/${folderId}/ai-context?${q}`, { cache: "no-store", headers: sessionHeaders() }),
-                fetch(`${API_BASE}/user/${username}?session_id=${encodeURIComponent(sid)}`, { cache: "no-store", headers: sessionHeaders() }),
-                fetch(`${API_BASE}/folders/${folderId}?${q}`, { cache: "no-store", headers: sessionHeaders() }),
+                filesPromise,
+                subfoldersPromise,
+                contextPromise,
+                userPromise,
+                folderPromise,
             ]);
 
             if (filesRes.ok) {
@@ -1216,18 +1228,21 @@ export default function FolderPage() {
                 const data = await contextRes.json();
                 setAiContextIncludedIds(data.included_file_ids ?? null);
             }
-            if (userRes.ok) {
+            if (userRes?.ok) {
                 const data = await userRes.json();
                 setGlobalPreferredModel(data.preferred_model || "");
             }
-            if (folderRes.ok) {
+            if (folderRes?.ok) {
                 const data = await folderRes.json();
                 setFolderName(typeof data.name === "string" ? data.name : "");
                 setFolderAncestors(Array.isArray(data.ancestors) ? data.ancestors : []);
-            } else {
+            } else if (includeShell && folderRes && !folderRes.ok) {
                 setFolderAncestors([]);
             }
-            setSelectedFileIds(new Set());
+            if (includeShell) {
+                folderShellLoadedRef.current = true;
+                setSelectedFileIds(new Set());
+            }
         } catch (error) {
             console.error("Failed to fetch files:", error);
             setFilesLoadError(error instanceof Error ? error.message : "Netzwerkfehler beim Laden.");
@@ -1316,6 +1331,8 @@ export default function FolderPage() {
         setSubfolders([]);
         setFolderName("");
         setFilesLoadError(null);
+        setSelectedFileIds(new Set());
+        folderShellLoadedRef.current = false;
         setLoading(true);
     }, [folderId]);
 
@@ -1542,13 +1559,15 @@ export default function FolderPage() {
             });
 
             if (res.ok) {
+                const data = await res.json().catch(() => ({}));
                 setIsUploadOpen(false);
-                await fetchFiles();
-                // Optionally open it right away for editing
-                setTimeout(() => {
-                    // Try to find the just created file. We fetch it again so it might not be in the state instantly.
-                    // This is a simple improvement for later. For now, just refresh the list.
-                }, 500);
+                if (data?.file?.id) {
+                    setFiles((prev) => [data.file, ...prev.filter((item) => item.id !== data.file.id)]);
+                    setSelectedFile(data.file);
+                    setIsEditingFile(true);
+                } else {
+                    await fetchFiles();
+                }
             } else {
                 const err = await res.json();
                 showToast(`Fehler beim Erstellen: ${err.detail || 'Unbekannt'}`);
@@ -3076,10 +3095,15 @@ export default function FolderPage() {
             });
 
             if (res.ok) {
+                const nextName = renameFileValue;
+                const renamedId = fileToRename.id;
+                setFiles((prev) => prev.map((f) => (f.id === renamedId ? { ...f, name: nextName } : f)));
+                if (selectedFile?.id === renamedId) {
+                    setSelectedFile({ ...selectedFile, name: nextName });
+                }
                 setIsRenameFileOpen(false);
                 setFileToRename(null);
                 setRenameFileValue("");
-                fetchFiles();
             } else {
                 const err = await res.json();
                 showToast(`Fehler beim Umbenennen: ${err.detail || 'Unbekannt'}`);
@@ -3092,16 +3116,30 @@ export default function FolderPage() {
         }
     };
 
-    const handleDeleteFile = async (file: FileData) => {
-        if (!confirm(`"${file.name}" wirklich löschen?`)) return;
+    const handleDeleteFile = async (file: FileData, options?: { skipConfirm?: boolean }) => {
+        if (!options?.skipConfirm && !confirm(`"${file.name}" wirklich löschen?`)) return;
         const username = localStorage.getItem('username');
         const sid = localStorage.getItem('session_id') || '';
+        const previous = files;
+        setFiles((prev) => prev.filter((item) => item.id !== file.id));
+        setSelectedFileIds((prev) => {
+            if (!prev.has(file.id)) return prev;
+            const next = new Set(prev);
+            next.delete(file.id);
+            return next;
+        });
+        if (selectedFile?.id === file.id) {
+            setSelectedFile(null);
+            setIsEditingFile(false);
+        }
         const res = await fetch(
             `${API_BASE}/files/${file.id}?username=${encodeURIComponent(username || '')}&folder_id=${encodeURIComponent(folderId)}&session_id=${encodeURIComponent(sid)}`,
-            { method: 'DELETE' }
+            { method: 'DELETE', headers: { 'X-Session-Id': sid } }
         );
-        if (res.ok) fetchFiles();
-        else showToast('Fehler beim Löschen.');
+        if (!res.ok) {
+            setFiles(previous);
+            showToast('Fehler beim Löschen.');
+        }
     };
 
     const handleCopyFile = (file: FileData) => {
@@ -3189,9 +3227,10 @@ export default function FolderPage() {
                 showToast(`Unterordner löschen fehlgeschlagen: ${formatFastApiDetail(err?.detail || `HTTP ${res.status}`)}`);
                 return;
             }
+            setSubfolders((prev) => prev.filter((sf) => sf.id !== subfolderToDelete.id));
             setIsDeleteSubfolderOpen(false);
             setSubfolderToDelete(null);
-            await fetchFiles();
+            notifyFoldersChanged();
         } catch {
             showToast("Netzwerkfehler beim Löschen des Unterordners.");
         }
@@ -3892,6 +3931,37 @@ export default function FolderPage() {
                 try {
                     const username = localStorage.getItem("username");
                     const sid = localStorage.getItem("session_id") || "";
+
+                    if (String(selectedFile.id).startsWith("draft_")) {
+                        const createdRes = await fetch(
+                            `${API_BASE}/files/document?username=${encodeURIComponent(username || "")}&folder_id=${encodeURIComponent(folderId)}&session_id=${encodeURIComponent(sid)}`,
+                            {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json", "X-Session-Id": sid },
+                                body: JSON.stringify({
+                                    title: selectedFile.name || "Neues Dokument",
+                                    content: newContent,
+                                }),
+                            }
+                        );
+                        if (!createdRes.ok) {
+                            const err = await createdRes.json().catch(() => ({}));
+                            showToast(`Fehler beim Speichern: ${err.detail || "Unbekannt"}`);
+                            throw new Error("save failed");
+                        }
+                        const created = await createdRes.json().catch(() => ({}));
+                        const saved = created?.file;
+                        if (!saved?.id) {
+                            showToast("Dokument wurde gespeichert, konnte aber nicht geladen werden.");
+                            throw new Error("save failed");
+                        }
+                        const nextFile = { ...saved, content: newContent };
+                        setFiles((prev) => [nextFile, ...prev.filter((f) => f.id !== saved.id && f.id !== selectedFile.id)]);
+                        setSelectedFile(nextFile);
+                        if (opts?.close) setIsEditingFile(false);
+                        return;
+                    }
+
                     const res = await fetch(`${API_BASE}/files/update?session_id=${encodeURIComponent(sid)}`, {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json', 'X-Session-Id': sid },
@@ -4766,7 +4836,7 @@ export default function FolderPage() {
                                         if (!window.confirm(`${selectedFileIds.size} Dateien wirklich löschen?`)) return;
                                         for (const id of [...selectedFileIds]) {
                                             const f = files.find((x) => x.id === id);
-                                            if (f) await handleDeleteFile(f);
+                                            if (f) await handleDeleteFile(f, { skipConfirm: true });
                                         }
                                         setSelectedFileIds(new Set());
                                     }}
@@ -6604,10 +6674,16 @@ export default function FolderPage() {
                                             body: JSON.stringify({ name: newSubfolderName.trim(), username })
                                         });
                                         if (res.ok) {
+                                            const data = await res.json().catch(() => ({}));
+                                            const created = data?.subfolder;
+                                            if (created?.id) {
+                                                setSubfolders((prev) => [{ ...created, file_count: created.file_count ?? 0 }, ...prev.filter((sf) => sf.id !== created.id)]);
+                                            } else {
+                                                void fetchFiles();
+                                            }
                                             setNewSubfolderName('');
                                             setIsCreateSubfolderOpen(false);
                                             notifyFoldersChanged();
-                                            fetchFiles(); // refreshes subfolders too
                                         } else {
                                             showToast('Fehler beim Erstellen des Unterordners.');
                                         }

@@ -43,6 +43,15 @@ CREATE TABLE public.files (
     updated_at TIMESTAMP WITH TIME ZONE
 );
 
+CREATE INDEX IF NOT EXISTS folders_username_idx
+    ON public.folders (username);
+CREATE INDEX IF NOT EXISTS folders_username_parent_idx
+    ON public.folders (username, parent_id);
+CREATE INDEX IF NOT EXISTS files_username_idx
+    ON public.files (username);
+CREATE INDEX IF NOT EXISTS files_username_folder_idx
+    ON public.files (username, folder_id);
+
 -- 4. Create API Keys Table (To store custom keys securely if the user still wants them, though we centralize most)
 CREATE TABLE public.api_keys (
     username TEXT PRIMARY KEY REFERENCES public.users(username) ON DELETE CASCADE,

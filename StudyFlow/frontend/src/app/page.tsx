@@ -360,6 +360,7 @@ export default function Dashboard() {
           setFolders((prev) => [{ id: `tmp_${Date.now()}`, name }, ...prev]);
           void fetchFolders();
         }
+        window.dispatchEvent(new Event("blop_folders_changed"));
         setNewFolderName("");
         setIsCreateOpen(false);
       }
@@ -392,6 +393,7 @@ export default function Dashboard() {
         setIsRenameOpen(false);
         setFolderToRename(null);
         setRenameValue("");
+        window.dispatchEvent(new Event("blop_folders_changed"));
       } else {
         setFolders(previous);
       }
@@ -403,9 +405,13 @@ export default function Dashboard() {
     }
   };
 
-  const handleDeleteFolder = async (folderId: string, e: React.MouseEvent) => {
+  const handleDeleteFolder = async (
+    folderId: string,
+    e: React.MouseEvent,
+    options?: { skipConfirm?: boolean },
+  ) => {
     e.stopPropagation(); // Prevent folder click
-    if (!confirm("Ordner wirklich löschen? Alle Inhalte gehen verloren.")) return;
+    if (!options?.skipConfirm && !confirm("Ordner wirklich löschen? Alle Inhalte gehen verloren.")) return;
 
     const previous = folders;
     setFolders((prev) => prev.filter((f) => f.id !== folderId));
@@ -418,6 +424,8 @@ export default function Dashboard() {
       });
       if (!res.ok) {
         setFolders(previous);
+      } else {
+        window.dispatchEvent(new Event("blop_folders_changed"));
       }
     } catch (error) {
       console.error("Error deleting folder:", error);
@@ -452,7 +460,7 @@ export default function Dashboard() {
     }
     for (const id of [...cleanupSelected]) {
       const fakeEvent = { stopPropagation() {} } as React.MouseEvent;
-      await handleDeleteFolder(id, fakeEvent);
+      await handleDeleteFolder(id, fakeEvent, { skipConfirm: true });
     }
     setCleanupSelected(new Set());
     setCleanupMode(false);
@@ -488,8 +496,8 @@ export default function Dashboard() {
       });
 
       if (res.ok) {
-        // Refresh folders list
-        fetchFolders();
+        setFolders((prev) => prev.filter((f) => f.id !== sourceFolder.id));
+        window.dispatchEvent(new Event("blop_folders_changed"));
       } else {
         const err = await res.json();
         setError(`Fehler beim Verschieben: ${err.detail || 'Unbekannt'}`);

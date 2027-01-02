@@ -2608,20 +2608,31 @@ def import_youtube(http_request: Request, username: str = "", folder_id: str = "
 
 class DocumentRequest(BaseModel):
     title: str
-    content: str
+    content: str = ""
     
 @app.post("/api/files/document")
 def create_document(http_request: Request, username: str = "", folder_id: str = "", session_id: str = "", request: DocumentRequest = None):
     """Creates a new custom text document."""
     user = require_session_user(http_request, session_id=session_id or None, username=username or None)
     try:
-        if not request or not request.title or not request.content:
-             raise HTTPException(status_code=400, detail="Titel und Inhalt dürfen nicht leer sein.")
+        if not request or not str(request.title or "").strip():
+             raise HTTPException(status_code=400, detail="Titel darf nicht leer sein.")
+        if request.content is None:
+             raise HTTPException(status_code=400, detail="Inhalt fehlt.")
              
-        # Re-use save_transcript as it saves purely text-based content
-        DataManager.save_transcript(request.title, request.content, user, folder_id)
-        
-        return {"status": "success", "message": "Dokument erstellt"}
+        created = DataManager.save_transcript(
+            request.title.strip(),
+            request.content,
+            user,
+            folder_id,
+            file_type="summary",
+        )
+        if not created:
+            raise HTTPException(status_code=500, detail="Dokument konnte nicht gespeichert werden.")
+        created["username"] = user
+        created["folder_id"] = str(folder_id)
+        created["archived"] = False
+        return {"status": "success", "message": "Dokument erstellt", "file": created}
         
     except HTTPException:
         raise
