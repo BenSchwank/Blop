@@ -91,6 +91,21 @@ BlopModal *BlopModal::present(QWidget *parent, QWidget *content, Mode mode,
     modal->installBlurBackdrop();
   modal->show();
   modal->raise();
+  // The desktop icon rail lives inside the sidebar container, a sibling of
+  // this full-window backdrop. Raising only the rail leaves that container
+  // under the overlay, so a rail click dismisses the note graph instead of
+  // opening the calendar. Raise the host-level ancestor so the rail stays
+  // clickable, matching the calendar overlay.
+  if (QWidget *host = modal->parentWidget()) {
+    if (QWidget *rail =
+            host->findChild<QWidget *>(QStringLiteral("LibraryIconRail"))) {
+      QWidget *layer = rail;
+      while (layer->parentWidget() && layer->parentWidget() != host)
+        layer = layer->parentWidget();
+      layer->raise();
+    }
+  }
+  modal->setFocus(Qt::OtherFocusReason);
   modal->startOpenAnim();
   return modal;
 }
@@ -108,10 +123,16 @@ int BlopModal::execBlocking(QWidget *parent, QDialog *dlg, Mode mode,
   dlg->setWindowFlags(Qt::Widget);
   dlg->setAttribute(Qt::WA_TranslucentBackground, false);
   dlg->setAttribute(Qt::WA_DeleteOnClose, false);
+  // Callers often mark the QDialog modal for QDialog::exec(). After we
+  // reparent it into this child overlay, application modality blocks clicks
+  // on the card itself, so the graph dialog stayed open and ignored input.
+  dlg->setWindowModality(Qt::NonModal);
+  dlg->setModal(false);
 
   auto *modal = present(parent, dlg, mode, QString(), preferredCardWidth);
   if (!modal)
     return QDialog::Rejected;
+  modal->setFocus(Qt::OtherFocusReason);
   if (mode == Mode::Float ||
       (mode == Mode::Auto && modal)) {
     // Neue Notiz pick default; dialog may grow after format choice.
@@ -123,6 +144,19 @@ int BlopModal::execBlocking(QWidget *parent, QDialog *dlg, Mode mode,
   QEventLoop loop;
   bool dialogFinished = false;
   bool modalDismissed = false;
+  QPointer<QDialog> dlgGuard(dlg);
+
+  // BlopModal owns its content and is WA_DeleteOnClose. dismissed() is
+  // emitted from startDismissAnim()'s finish(), immediately before close().
+  // Detach the stack QDialog in that same call, before close() posts
+  // deleteLater; otherwise the modal destructor frees the stack object and
+  // the window dies with SIGSEGV (calendar + note graph).
+  auto detachDialog = [&]() {
+    if (!dlgGuard)
+      return;
+    dlgGuard->hide();
+    dlgGuard->setParent(nullptr);
+  };
 
   QObject::connect(dlg, &QDialog::finished, &loop, [&](int code) {
     result = code;
@@ -135,6 +169,7 @@ int BlopModal::execBlocking(QWidget *parent, QDialog *dlg, Mode mode,
     modalDismissed = true;
     if (!dialogFinished)
       result = QDialog::Rejected;
+    detachDialog();
     loop.quit();
   });
 
@@ -143,30 +178,22 @@ int BlopModal::execBlocking(QWidget *parent, QDialog *dlg, Mode mode,
   dlg->show();
   loop.exec();
 
-  // The dialog is usually a stack object in the caller. The modal reparents
-  // it into the card and deletes children on close. A nested event loop
-  // (cloud mirror) then frees that stack object and the heap dies.
-  if (dlg) {
-    dlg->hide();
-    dlg->setParent(nullptr);
-  }
-
-  // If the dialog itself reached finished() the modal is still open ->
-  // dismiss it and wait for the dismiss animation to finish so the
-  // caller's next setStyleSheet/show isn't racing with a stale backdrop.
-  if (dialogFinished && modal && !modal->isHidden() && !modalDismissed) {
-    QPointer<BlopModal> guard(modal);
+  QPointer<BlopModal> guard(modal);
+  if (dialogFinished && guard && !guard->isHidden() && !modalDismissed) {
     QEventLoop dismissLoop;
-    QObject::connect(modal, &BlopModal::dismissed, &dismissLoop,
-                     &QEventLoop::quit);
-    modal->dismiss();
-    // Safety timeout in case the dismiss animation never fires.
+    QObject::connect(guard, &BlopModal::dismissed, &dismissLoop, [&]() {
+      detachDialog();
+      dismissLoop.quit();
+    });
+    guard->dismiss();
     QTimer::singleShot(600, &dismissLoop, &QEventLoop::quit);
     dismissLoop.exec();
-    // Force-hide immediately so no stale backdrop can block the caller.
-    if (guard && !guard->isHidden())
-      guard->hide();
   }
+  if (guard && !guard->isHidden())
+    guard->hide();
+
+  // Fallback if the dismiss animation never emitted dismissed().
+  detachDialog();
 
   return result;
 }
@@ -916,6 +943,30 @@ bool BlopModal::eventFilter(QObject *watched, QEvent *event) {
     if (parentWidget())
       setGeometry(parentWidget()->rect());
     layoutContent();
+  }
+  // Window shortcuts can swallow Escape before this overlay sees it.
+  // Catch the key on the host window so the calendar card still closes.
+  if (m_parentFilterTarget == watched && event->type() == QEvent::KeyPress) {
+    auto *ke = static_cast<QKeyEvent *>(event);
+    if ((ke->key() == Qt::Key_Escape || ke->key() == Qt::Key_Back) &&
+        isVisible() && !m_dismissing) {
+      BlopModal *top = nullptr;
+      if (QWidget *host = parentWidget()) {
+        const QObjectList kids = host->children();
+        for (int i = kids.size() - 1; i >= 0; --i) {
+          auto *modal = qobject_cast<BlopModal *>(kids.at(i));
+          if (modal && modal->isVisible()) {
+            top = modal;
+            break;
+          }
+        }
+      }
+      if (top != this)
+        return false;
+      if (!dismissLocked())
+        dismiss();
+      return true;
+    }
   }
   return QWidget::eventFilter(watched, event);
 }

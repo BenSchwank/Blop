@@ -703,6 +703,8 @@ private:
   /// True while auth is unresolved: prevent switching from Study/Login to Notes.
   bool m_authNavigationLocked{false};
   bool m_onboardingOpen{false};
+  /// True while the Gedankenfäden graph dialog is in BlopModal::execBlocking.
+  bool m_thoughtGraphOpen{false};
   /// Prevents duplicate OAuth browser launches from repeated poll triggers.
   bool m_googleLoginInFlight{false};
   /// Start timestamp for login in-flight guard; stale requests are auto-recovered.

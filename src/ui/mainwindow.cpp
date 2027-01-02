@@ -8977,6 +8977,26 @@ void MainWindow::setupUi() {
         if (qobject_cast<QLineEdit *>(QApplication::focusWidget()))
           return;
       }
+      BlopModal *topModal = nullptr;
+      const QObjectList kids = children();
+      for (int i = kids.size() - 1; i >= 0; --i) {
+        auto *modal = qobject_cast<BlopModal *>(kids.at(i));
+        if (modal && modal->isVisible()) {
+          topModal = modal;
+          break;
+        }
+      }
+      if (!topModal) {
+        const auto nested = findChildren<BlopModal *>();
+        for (BlopModal *modal : nested) {
+          if (modal && modal->isVisible())
+            topModal = modal;
+        }
+      }
+      if (topModal) {
+        topModal->dismiss();
+        return;
+      }
       if (m_libraryDetail && !m_libraryDetail->isCollapsed() &&
           m_rightStack && m_rightStack->currentWidget() == m_overviewContainer)
         m_libraryDetail->setCollapsed(true);
@@ -12051,8 +12071,11 @@ void MainWindow::setupSidebar() {
                 m_libraryIconRail->setActiveId(QStringLiteral("favorites"));
             } else if (id == QLatin1String("network")) {
 #ifndef Q_OS_ANDROID
-              switchToApp(true);
-              openThoughtThreadsCanvas();
+              // Open after the rail click finishes so the graph dialog is not
+              // created inside QToolButton::mouseReleaseEvent.
+              QTimer::singleShot(0, this, [this]() {
+                openThoughtThreadsCanvas();
+              });
 #endif
             } else if (id == QLatin1String("apps")) {
               openModeMenuAtButton();
@@ -19248,8 +19271,10 @@ void MainWindow::openNotePath(const QString &absolutePath) {
         continue;
       QString tabPath = w->property("filePath").toString();
       if (tabPath.isEmpty()) {
-        if (auto *cv = w->findChild<CanvasView *>())
-          tabPath = cv->property("filePath").toString();
+        if (auto *cv = qobject_cast<CanvasView *>(w))
+          tabPath = cv->filePath();
+        else if (auto *cv = w->findChild<CanvasView *>())
+          tabPath = cv->filePath();
       }
       if (!sameNotePath(tabPath, abs))
         continue;
@@ -19595,6 +19620,8 @@ private:
 } // namespace
 
 void MainWindow::openThoughtThreadsCanvas() {
+  if (m_thoughtGraphOpen)
+    return;
   const QString dir = noteWriteDirectory();
   if (dir.isEmpty()) {
     BlopDialogs::notify(this, QStringLiteral("Gedankenfäden"),
@@ -19622,7 +19649,14 @@ void MainWindow::openThoughtThreadsCanvas() {
     mirrorNoteIfNeeded(path);
   }
   const QString abs = QFileInfo(path).absoluteFilePath();
-  openNotePath(abs);
+  // The graph is an overlay. Opening it while the calendar card is up must
+  // not switch the page behind or spawn another Gedankenfäden tab.
+  const bool calendarOpen =
+      m_dashboardPage && m_dashboardPage->calendarOverlayOpen();
+  if (!calendarOpen) {
+    switchToApp(true);
+    openNotePath(abs);
+  }
   if (m_libraryIconRail)
     m_libraryIconRail->setActiveId(QStringLiteral("network"));
 
@@ -19636,7 +19670,9 @@ void MainWindow::openThoughtThreadsCanvas() {
   lay->setSpacing(UiScale::dp(8));
   auto *title = new QLabel(QStringLiteral("Dein Notiz-Graph"), &dlg);
   title->setStyleSheet(QStringLiteral(
-      "font-size: 16px; font-weight: 700; background: transparent;"));
+                           "font-size: 16px; font-weight: 700; color: %1;"
+                           " background: transparent;")
+                           .arg(BlopTheme::textPrimary().name(QColor::HexRgb)));
   lay->addWidget(title);
   auto *sub = new QLabel(
       QStringLiteral(
@@ -19654,6 +19690,11 @@ void MainWindow::openThoughtThreadsCanvas() {
   auto *row = new QHBoxLayout();
   auto *btnAdd = new QPushButton(QStringLiteral("Notiz verknüpfen…"), &dlg);
   btnAdd->setCursor(Qt::PointingHandCursor);
+  // Explicit theme QSS: BlopModal paints the host with a bare
+  // "background: transparent" sheet, which drops native QPushButton chrome.
+  // Unstyled buttons then render as black bars with unreadable labels in
+  // light mode.
+  btnAdd->setStyleSheet(BlopTheme::secondaryButtonQss());
   QObject::connect(btnAdd, &QPushButton::clicked, &dlg, [this, graph, &dlg]() {
     const QString pick = QFileDialog::getOpenFileName(
         &dlg, QStringLiteral("Notiz verknüpfen"), noteWriteDirectory(),
@@ -19669,13 +19710,17 @@ void MainWindow::openThoughtThreadsCanvas() {
   });
   row->addWidget(btnAdd);
   row->addStretch(1);
-  auto *bbox = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
-  bbox->button(QDialogButtonBox::Close)->setText(QStringLiteral("Schließen"));
-  row->addWidget(bbox);
+  auto *btnClose = new QPushButton(QStringLiteral("Schließen"), &dlg);
+  btnClose->setCursor(Qt::PointingHandCursor);
+  btnClose->setStyleSheet(BlopTheme::primaryButtonQss());
+  QObject::connect(btnClose, &QPushButton::clicked, &dlg, &QDialog::reject);
+  row->addWidget(btnClose);
   lay->addLayout(row);
-  QObject::connect(bbox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-  QObject::connect(bbox, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-  BlopModal::execBlocking(this, &dlg);
+  m_thoughtGraphOpen = true;
+  // Default card width is 420; this dialog's minimum is 520. A narrower card
+  // clips the reparented dialog and the overlay stops receiving clicks.
+  BlopModal::execBlocking(this, &dlg, BlopModal::Mode::Card, UiScale::dp(520));
+  m_thoughtGraphOpen = false;
 }
 #endif
 
@@ -19800,12 +19845,14 @@ void MainWindow::onFileDoubleClicked(const QModelIndex &index) {
       canvas->setPenWidth(m_penWidth);
       canvas->setPenMode(m_penOnlyMode);
       canvas->setFilePath(path);
+      canvas->setProperty("filePath", QFileInfo(path).absoluteFilePath());
       canvas->loadFromFile();
       connect(canvas, &CanvasView::contentModified, this,
               &MainWindow::onContentModified);
 
       // Wrapper widget so we can overlay a 3-dot action button on top of the canvas
       QWidget *canvasWrapper = new QWidget(this);
+      canvasWrapper->setProperty("filePath", QFileInfo(path).absoluteFilePath());
       canvasWrapper->setContentsMargins(0,0,0,0);
       canvasWrapper->setStyleSheet(
           QStringLiteral("background-color: %1;")
