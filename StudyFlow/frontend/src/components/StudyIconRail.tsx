@@ -92,7 +92,7 @@ export default function StudyIconRail() {
     const onFolder = pathname.startsWith("/folder/");
 
     return (
-        <aside className="h-screen w-12 bg-[#1A1916] border-r border-white/10 flex flex-col items-center py-2.5 sticky top-0 shrink-0 z-30">
+        <aside className="h-screen w-12 bg-[#1C1C1C] border-r border-white/10 flex flex-col items-center py-2.5 sticky top-0 shrink-0 z-30">
             <Link href="/" title="Blop Study" className="mb-3 shrink-0">
                 <img src="/logo.jpg" alt="Blop" className="w-8 h-8 rounded-[8px] object-cover" />
             </Link>
@@ -137,22 +137,22 @@ export default function StudyIconRail() {
                     )}
                 </button>
                 {accountOpen && (
-                    <div className="absolute left-full bottom-0 ml-2 w-48 bg-[#23252A] border border-[#45484F] rounded-[10px] shadow-2xl overflow-hidden z-50">
-                        <div className="px-3 py-2.5 border-b border-[#45484F]">
+                    <div className="absolute left-full bottom-0 ml-2 w-48 bg-[#202020] border border-[#3E3E3E] rounded-[10px] shadow-2xl overflow-hidden z-50">
+                        <div className="px-3 py-2.5 border-b border-[#3E3E3E]">
                             <p className="text-[13px] font-semibold text-white truncate">{username || "Konto"}</p>
                             <p className="text-[11px] text-[#8B919C]">Tokens & Abo in den Einstellungen</p>
                         </div>
                         <Link
                             href="/settings"
                             onClick={() => setAccountOpen(false)}
-                            className="flex min-h-10 items-center px-3 text-[13px] text-[#D5D8DE] hover:bg-[#3A3D45] hover:text-white"
+                            className="flex min-h-10 items-center px-3 text-[13px] text-[#D5D8DE] hover:bg-[#363636] hover:text-white"
                         >
                             Einstellungen
                         </Link>
                         <Link
                             href="/datenschutz"
                             onClick={() => setAccountOpen(false)}
-                            className="flex min-h-10 items-center px-3 text-[13px] text-[#D5D8DE] hover:bg-[#3A3D45] hover:text-white"
+                            className="flex min-h-10 items-center px-3 text-[13px] text-[#D5D8DE] hover:bg-[#363636] hover:text-white"
                         >
                             Datenschutz
                         </Link>

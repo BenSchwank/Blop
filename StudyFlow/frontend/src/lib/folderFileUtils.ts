@@ -38,8 +38,13 @@ export const CREATION_TYPES = new Set([
     "elaboration",
 ]);
 
-export function isArchived(f: Pick<FolderFile, "archived">): boolean {
-    return Boolean(f.archived);
+export function isArchived(f: Pick<FolderFile, "archived"> | { archived?: unknown }): boolean {
+    const value = (f as { archived?: unknown }).archived;
+    if (value === true || value === 1) return true;
+    if (typeof value === "string") {
+        return ["1", "true", "t", "yes", "y"].includes(value.trim().toLowerCase());
+    }
+    return false;
 }
 
 export function isAiContextEligible(f: Pick<FolderFile, "type" | "archived">): boolean {
@@ -88,7 +93,7 @@ export function typeIconTone(type: string): string {
     if (type === "quiz") return "bg-orange-500/15 text-orange-400";
     if (type === "plan") return "bg-blue-500/15 text-blue-400";
     if (type === "summary" || type === "repetition") return "bg-sky-500/15 text-sky-300";
-    return "bg-[#3A3D45] text-[#5B9DFF]";
+    return "bg-[#363636] text-[#5B9DFF]";
 }
 
 export function matchesTypeTab(f: FolderFile, tab: FileTypeTab): boolean {

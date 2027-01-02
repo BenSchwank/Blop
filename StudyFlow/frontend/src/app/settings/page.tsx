@@ -187,12 +187,12 @@ export default function Settings() {
     };
 
     return (
-        <div className="bg-[#1A1916] min-h-screen p-8 md:p-12">
+        <div className="bg-transparent min-h-screen p-8 md:p-12">
             <div className="max-w-2xl mx-auto space-y-12">
 
                 {/* Header */}
                 <div className="flex items-center gap-4 border-b border-[#333] pb-8">
-                    <div className="w-16 h-16 bg-[#252526] rounded-2xl flex items-center justify-center text-3xl shadow-inner border border-[#333]">
+                    <div className="w-16 h-16 bg-[#242424] rounded-2xl flex items-center justify-center text-3xl shadow-inner border border-[#333]">
                         ⚙️
                     </div>
                     <div>
@@ -204,7 +204,7 @@ export default function Settings() {
                 {/* Profile Section */}
                 <section>
                     <h2 className="text-xl font-semibold text-white mb-4">Profil</h2>
-                    <div className="bg-[#252526] border border-[#333] rounded-2xl p-6 flex items-center justify-between">
+                    <div className="bg-[#242424] border border-[#333] rounded-2xl p-6 flex items-center justify-between">
                         <div className="flex items-center gap-4">
                             <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#5B9DFF] to-[#7EB2FF] flex items-center justify-center text-white font-bold text-lg">
                                 {username.charAt(0).toUpperCase()}
@@ -237,7 +237,7 @@ export default function Settings() {
                     <h2 className="text-xl font-semibold text-white mb-4 flex items-center gap-2">
                         💎 Abonnement & Tokens
                     </h2>
-                    <div className="bg-[#252526] border border-[#333] rounded-2xl p-6 space-y-4">
+                    <div className="bg-[#242424] border border-[#333] rounded-2xl p-6 space-y-4">
                         <div className="flex flex-col md:flex-row gap-6 justify-between items-start md:items-center">
                             <div className="flex-1">
                                 <p className="text-gray-400 text-sm mb-4">
@@ -254,13 +254,13 @@ export default function Settings() {
                                         Aktuelles Abo: {tier.toUpperCase()}
                                     </span>
                                     {subscriptionStatus?.subscription?.provider && subscriptionStatus.subscription.provider !== 'none' && (
-                                        <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#3A3D45] rounded-md text-sm text-gray-400 font-medium border border-[#45484F]">
+                                        <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#363636] rounded-md text-sm text-gray-400 font-medium border border-[#3E3E3E]">
                                             <CreditCard size={14} />
                                             Zahlung über {subscriptionStatus.subscription.provider === 'stripe' ? 'Stripe' : 'PayPal'}
                                         </span>
                                     )}
                                     {tier !== 'free' && subscriptionStatus?.subscription?.current_period_end && (
-                                        <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#3A3D45] rounded-md text-sm text-gray-400 font-medium border border-[#45484F]">
+                                        <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#363636] rounded-md text-sm text-gray-400 font-medium border border-[#3E3E3E]">
                                             <Calendar size={14} />
                                             Aktiv bis {new Date(subscriptionStatus.subscription.current_period_end).toLocaleDateString('de-DE')}
                                         </span>
@@ -321,7 +321,7 @@ export default function Settings() {
 
                 <section>
                     <h2 className="text-xl font-semibold text-white mb-4">KI-Modell (Standard)</h2>
-                    <div className="bg-[#252526] border border-[#333] rounded-2xl p-6 space-y-4">
+                    <div className="bg-[#242424] border border-[#333] rounded-2xl p-6 space-y-4">
                         <p className="text-sm text-gray-400">
                             <strong className="text-gray-300">Empfohlen</strong> wechselt pro Job zwischen mehreren
                             OpenRouter-Modellen — nach Aufgabentyp, Materialumfang, Abo und deinem Rest-Tokenstand
@@ -332,7 +332,7 @@ export default function Settings() {
                         <AiModelSelector
                             value={preferredModel}
                             onChange={setPreferredModel}
-                            className="w-full bg-[#353840] border border-[#45484F] text-gray-200 rounded-xl px-4 py-2.5"
+                            className="w-full bg-[#2E2E2E] border border-[#3E3E3E] text-gray-200 rounded-xl px-4 py-2.5"
                             showCustomHint={false}
                         />
                         <p className="text-xs text-gray-500">
@@ -376,7 +376,7 @@ export default function Settings() {
 
             {isCancelOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-                    <div className="bg-[#1A1916] border border-[#333] rounded-2xl w-full max-w-md p-8 shadow-2xl">
+                    <div className="bg-[#1C1C1C] border border-[#333] rounded-2xl w-full max-w-md p-8 shadow-2xl">
                         <div className="flex flex-col items-center text-center mb-6">
                             <div className="w-16 h-16 bg-red-500/10 rounded-full flex items-center justify-center mb-4 text-red-500">
                                 <AlertTriangle size={32} />
@@ -411,7 +411,7 @@ export default function Settings() {
             {/* Delete Confirmation Modal */}
             {isDeleteOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-                    <div className="bg-[#1A1916] border border-[#333] rounded-2xl w-full max-w-md p-8 shadow-2xl animate-in fade-in zoom-in duration-200">
+                    <div className="bg-[#1C1C1C] border border-[#333] rounded-2xl w-full max-w-md p-8 shadow-2xl animate-in fade-in zoom-in duration-200">
                         <div className="flex flex-col items-center text-center mb-6">
                             <div className="w-16 h-16 bg-red-500/10 rounded-full flex items-center justify-center mb-4 text-red-500">
                                 <AlertTriangle size={32} />
@@ -433,7 +433,7 @@ export default function Settings() {
                                     value={deleteConfirmation}
                                     onChange={(e) => setDeleteConfirmation(e.target.value)}
                                     placeholder="Konto Löschen"
-                                    className="w-full bg-[#252526] border border-[#333] text-white rounded-xl px-4 py-3 focus:ring-2 focus:ring-red-500/50 focus:border-red-500 outline-none transition-all"
+                                    className="w-full bg-[#242424] border border-[#333] text-white rounded-xl px-4 py-3 focus:ring-2 focus:ring-red-500/50 focus:border-red-500 outline-none transition-all"
                                     autoFocus
                                 />
                             </div>

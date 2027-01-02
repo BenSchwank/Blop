@@ -8,9 +8,9 @@ export const metadata = {
 
 export default function DatenschutzPage() {
     return (
-        <div className="min-h-screen bg-[#1A1916] text-gray-200">
+        <div className="min-h-screen bg-[#131313] text-gray-200">
             {/* Header */}
-            <div className="sticky top-0 z-10 bg-[#1A1916]/95 backdrop-blur border-b border-[#333] px-6 py-4 flex items-center gap-4">
+            <div className="sticky top-0 z-10 bg-[#131313]/95 backdrop-blur border-b border-[#333] px-6 py-4 flex items-center gap-4">
                 <Link href="/" className="p-2 hover:bg-[#333] rounded-xl text-gray-400 hover:text-white transition-colors">
                     <ArrowLeft size={20} />
                 </Link>
@@ -96,7 +96,7 @@ export default function DatenschutzPage() {
                         title: "Drittanbieter & Auftragsverarbeiter",
                         content: (
                             <div className="space-y-4 text-gray-300">
-                                <div className="bg-[#252526] border border-[#333] rounded-xl p-4 space-y-3">
+                                <div className="bg-[#242424] border border-[#333] rounded-xl p-4 space-y-3">
                                     {[
                                         { name: "Google Gemini AI (Google LLC)", purpose: "KI-gestützte Verarbeitung (Textgenerierung, Analyse von hochgeladenen Dokumenten auf Serverseite)", privacy: "https://policies.google.com/privacy" },
                                         { name: "Supabase Inc.", purpose: "Datenbank (PostgreSQL), Metadaten zu Ordnern/Dateien sowie Dateispeicher (Object Storage) für Uploads", privacy: "https://supabase.com/privacy" },

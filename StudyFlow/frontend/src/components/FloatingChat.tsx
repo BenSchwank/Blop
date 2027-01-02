@@ -443,7 +443,7 @@ export default function FloatingChat({ folderId, username, modelPreference, acti
                                                 setIsLoading(false);
                                             }
                                         }}
-                                        className="rounded-lg border border-[#3A4558] px-2 py-1 text-[11px] text-gray-300 hover:bg-[#243044] hover:text-white disabled:opacity-40"
+                                        className="rounded-lg border border-[#3E3E3E] px-2 py-1 text-[11px] text-gray-300 hover:bg-[#243044] hover:text-white disabled:opacity-40"
                                     >
                                         Rückgängig
                                     </button>
@@ -470,18 +470,18 @@ export default function FloatingChat({ folderId, username, modelPreference, acti
                         {/* 2. Scrollable messages */}
                         <div
                             ref={messagesRef}
-                            className="ai-chat-messages custom-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-[#0E1117] p-4"
+                            className="ai-chat-messages custom-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-[#181818] p-4"
                         >
                             {messages.map((msg, index) => (
                                 <div key={index} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                                     <div
                                         className={`max-w-[88%] rounded-2xl px-3.5 py-3 ${msg.role === 'user'
                                             ? 'rounded-tr-md bg-[#5B9DFF] text-white'
-                                            : 'rounded-tl-md border border-[#2A3140] bg-[#1A1F2A] text-gray-100'
+                                            : 'rounded-tl-md border border-[#333333] bg-[#1A1F2A] text-gray-100'
                                             }`}
                                     >
                                         {msg.role === 'model' ? (
-                                            <div className="prose prose-invert prose-blop max-w-none text-sm leading-relaxed prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-pre:border prose-pre:border-[#2A3140] prose-pre:bg-[#12141A] prose-code:text-[#9EC5FF] [&_.katex-display]:my-3 [&_.katex-display]:overflow-x-auto">
+                                            <div className="prose prose-invert prose-blop max-w-none text-sm leading-relaxed prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-pre:border prose-pre:border-[#333333] prose-pre:bg-[#1A1A1A] prose-code:text-[#9EC5FF] [&_.katex-display]:my-3 [&_.katex-display]:overflow-x-auto">
                                                 <ReactMarkdown
                                                     remarkPlugins={[remarkMath, remarkGfm]}
                                                     rehypePlugins={[
@@ -532,7 +532,7 @@ export default function FloatingChat({ folderId, username, modelPreference, acti
                             ))}
                             {isLoading && (
                                 <div className="flex justify-start">
-                                    <div className="flex items-center gap-2 rounded-2xl rounded-tl-md border border-[#2A3140] bg-[#1A1F2A] px-3.5 py-3 text-gray-400">
+                                    <div className="flex items-center gap-2 rounded-2xl rounded-tl-md border border-[#333333] bg-[#1A1F2A] px-3.5 py-3 text-gray-400">
                                         <Loader2 size={16} className="animate-spin text-[#5B9DFF]" />
                                         <span className="text-sm">Denkt nach…</span>
                                     </div>
@@ -572,7 +572,7 @@ export default function FloatingChat({ folderId, username, modelPreference, acti
                                     className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
                                         editDocument
                                             ? 'border-[#5B9DFF]/40 bg-[#5B9DFF]/15 text-[#9EC5FF]'
-                                            : 'border-[#3A4558] bg-transparent text-gray-400 hover:border-[#5B9DFF]/30'
+                                            : 'border-[#3E3E3E] bg-transparent text-gray-400 hover:border-[#5B9DFF]/30'
                                     }`}
                                 >
                                     <span className={`h-1.5 w-1.5 rounded-full ${editDocument ? 'bg-[#5B9DFF]' : 'bg-gray-500'}`} />
@@ -584,7 +584,7 @@ export default function FloatingChat({ folderId, username, modelPreference, acti
                                     {attachments.map((a) => (
                                         <div
                                             key={a.id}
-                                            className="group relative h-14 w-14 overflow-hidden rounded-lg border border-[#3A4558] bg-[#0E1117]"
+                                            className="group relative h-14 w-14 overflow-hidden rounded-lg border border-[#3E3E3E] bg-[#181818]"
                                         >
                                             {/* eslint-disable-next-line @next/next/no-img-element */}
                                             <img src={a.previewUrl} alt={a.name} className="h-full w-full object-cover" />
@@ -616,7 +616,7 @@ export default function FloatingChat({ folderId, username, modelPreference, acti
                                     type="button"
                                     onClick={() => fileInputRef.current?.click()}
                                     disabled={isLoading || attachments.length >= MAX_CHAT_IMAGES}
-                                    className="flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-xl border border-[#2A3140] bg-[#0E1117] text-gray-300 transition-colors hover:border-[#5B9DFF]/40 hover:text-[#9EC5FF] disabled:cursor-not-allowed disabled:opacity-40"
+                                    className="flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-xl border border-[#333333] bg-[#181818] text-gray-300 transition-colors hover:border-[#5B9DFF]/40 hover:text-[#9EC5FF] disabled:cursor-not-allowed disabled:opacity-40"
                                     title="Screenshot / Bild anhängen"
                                     aria-label="Bild anhängen"
                                 >
@@ -644,7 +644,7 @@ export default function FloatingChat({ folderId, username, modelPreference, acti
                                         void handlePickImages(dt.files);
                                     }}
                                     placeholder={editDocument ? 'Beschreibe die Änderung am Dokument…' : 'Frage etwas oder hänge einen Screenshot an…'}
-                                    className="custom-scrollbar max-h-32 min-h-[48px] flex-1 resize-none rounded-xl border border-[#2A3140] bg-[#0E1117] px-3.5 py-3 text-sm text-white focus:border-[#5B9DFF]/50 focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40"
+                                    className="custom-scrollbar max-h-32 min-h-[48px] flex-1 resize-none rounded-xl border border-[#333333] bg-[#181818] px-3.5 py-3 text-sm text-white focus:border-[#5B9DFF]/50 focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40"
                                     rows={1}
                                 />
                                 <button

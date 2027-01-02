@@ -586,7 +586,7 @@ function AnswerRevealBlock({
     const solution = formatCorrectAnswerLabel(check);
     const solutionLabel = check.type === "drawing" ? "Muster / Kriterien" : "Richtige Antwort";
     return (
-        <div className="text-sm text-gray-300 border border-[#2A3140] rounded-xl px-4 py-3 bg-[#12141A] space-y-2">
+        <div className="text-sm text-gray-300 border border-[#333333] rounded-xl px-4 py-3 bg-[#1A1A1A] space-y-2">
             {extraFeedback ? (
                 <div>
                     <p className="text-[11px] uppercase tracking-wide text-gray-500 mb-1">KI-Feedback</p>
@@ -1058,12 +1058,12 @@ function ClozeInputs({
                                         next[i] = e.target.value;
                                         onChange(next);
                                     }}
-                                    className={`min-w-[6rem] max-w-[12rem] mx-0.5 px-2 py-1 rounded-lg border text-sm text-white bg-[#1A1916] focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40 ${
+                                    className={`min-w-[6rem] max-w-[12rem] mx-0.5 px-2 py-1 rounded-lg border text-sm text-white bg-[#1C1C1C] focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40 ${
                                         showResult
                                             ? answersMatch(answers[i], values[i] || "")
                                                 ? "border-green-500/60"
                                                 : "border-red-500/60"
-                                            : "border-[#4A4E58]"
+                                            : "border-[#4A4A4A]"
                                     }`}
                                     placeholder={`Lücke ${i + 1}`}
                                     aria-label={`Lücke ${i + 1}`}
@@ -1133,7 +1133,7 @@ function MatchingExercise({
                                     ? "border-green-500/40 bg-green-500/5"
                                     : ok === false
                                       ? "border-red-500/40 bg-red-500/5"
-                                      : "border-[#2A3140] bg-[#12141A]"
+                                      : "border-[#333333] bg-[#1A1A1A]"
                             }`}
                         >
                             <div className="flex-1 min-w-0 text-sm text-white">
@@ -1148,7 +1148,7 @@ function MatchingExercise({
                                     next[i] = e.target.value;
                                     onChange(next);
                                 }}
-                                className="sm:w-[55%] rounded-lg border border-[#3A4558] bg-[#0E1117] px-2.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40 disabled:opacity-60"
+                                className="sm:w-[55%] rounded-lg border border-[#3E3E3E] bg-[#181818] px-2.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40 disabled:opacity-60"
                                 aria-label={`Zuordnung für ${i + 1}`}
                             >
                                 <option value="">— wählen —</option>
@@ -2650,9 +2650,9 @@ export default function SmartLearningView({
                 {check.options.map((opt, i) => {
                     const isSel = selectedOpt === opt;
                     const isOk = opt === check.answer;
-                    let styles = "border-[#4A4E58] hover:bg-[#3A3D45] text-gray-200 min-h-[48px]";
+                    let styles = "border-[#4A4A4A] hover:bg-[#363636] text-gray-200 min-h-[48px]";
                     if (revealed) {
-                        styles = "border-[#45484F] opacity-60 min-h-[48px]";
+                        styles = "border-[#3E3E3E] opacity-60 min-h-[48px]";
                         if (isOk) styles = "border-green-500/50 bg-green-500/10 text-green-300 opacity-100 min-h-[48px]";
                         if (isSel && !isOk) styles = "border-red-500/50 bg-red-500/10 text-red-300 opacity-100 min-h-[48px]";
                     }
@@ -2708,7 +2708,7 @@ export default function SmartLearningView({
                     className={`px-2.5 py-1.5 rounded-lg text-[11px] border ${
                         contentMode() === k
                             ? "bg-[#5B9DFF] text-white border-[#5B9DFF]"
-                            : "border-[#45484F] text-gray-300 hover:bg-[#243044]"
+                            : "border-[#3E3E3E] text-gray-300 hover:bg-[#243044]"
                     }`}
                 >
                     {label}
@@ -2728,7 +2728,7 @@ export default function SmartLearningView({
                         className={`max-w-full truncate px-2.5 py-1.5 rounded-lg text-[11px] border ${
                             activeIdx === i
                                 ? "bg-[#5B9DFF]/20 border-[#5B9DFF]/50 text-[#E8F1FF]"
-                                : "border-[#2A3140] text-gray-300 hover:bg-[#243044] hover:text-white"
+                                : "border-[#333333] text-gray-300 hover:bg-[#243044] hover:text-white"
                         }`}
                         title={card.front}
                     >
@@ -2749,7 +2749,7 @@ export default function SmartLearningView({
                         className={`max-w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] border ${
                             highlightKeyPoint === point
                                 ? "bg-amber-500/15 border-amber-400/40 text-amber-100"
-                                : "border-[#2A3140] text-gray-300 hover:bg-[#243044] hover:text-white"
+                                : "border-[#333333] text-gray-300 hover:bg-[#243044] hover:text-white"
                         }`}
                     >
                         {point}
@@ -2764,7 +2764,7 @@ export default function SmartLearningView({
                 <button
                     type="button"
                     onClick={() => void goToOverview()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#2A3140] text-gray-200 hover:bg-[#243044] hover:text-white font-medium"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#333333] text-gray-200 hover:bg-[#243044] hover:text-white font-medium"
                 >
                     <ChevronLeft size={14} />
                     Zur Übersicht
@@ -2792,7 +2792,7 @@ export default function SmartLearningView({
                 </div>
             </div>
             {learnMenuOpen ? (
-                <div className="rounded-xl border border-[#2A3140] bg-[#12141A] p-3 space-y-2.5">
+                <div className="rounded-xl border border-[#333333] bg-[#1A1A1A] p-3 space-y-2.5">
                     <p className="text-[11px] text-gray-500">
                         Lernmodus für diese Sitzung. „Nur Zusammenhang“ zeigt das Lehrbuch ohne Karteninhalt.
                     </p>
@@ -2805,7 +2805,7 @@ export default function SmartLearningView({
                                     setLearnPhase("teach");
                                     setLearnMenuOpen(false);
                                 }}
-                                className="px-2.5 py-1.5 rounded-lg text-[11px] border border-[#45484F] text-gray-300 hover:bg-[#243044]"
+                                className="px-2.5 py-1.5 rounded-lg text-[11px] border border-[#3E3E3E] text-gray-300 hover:bg-[#243044]"
                             >
                                 Lehrbuch öffnen
                             </button>
@@ -2813,7 +2813,7 @@ export default function SmartLearningView({
                                 type="button"
                                 disabled={currentLearnCards.length === 0}
                                 onClick={() => jumpToVocabCard(cardIdx)}
-                                className="px-2.5 py-1.5 rounded-lg text-[11px] border border-[#45484F] text-gray-300 hover:bg-[#243044] disabled:opacity-40"
+                                className="px-2.5 py-1.5 rounded-lg text-[11px] border border-[#3E3E3E] text-gray-300 hover:bg-[#243044] disabled:opacity-40"
                             >
                                 Karteikarten öffnen
                             </button>
@@ -2853,7 +2853,7 @@ export default function SmartLearningView({
                     </span>
                     <span className="text-[#9EC5FF]">{phaseTitle}</span>
                 </div>
-                <div className="relative h-1.5 rounded-full bg-[#23252A] border border-[#45484F]">
+                <div className="relative h-1.5 rounded-full bg-[#202020] border border-[#3E3E3E]">
                     <div
                         className="h-full bg-[#5B9DFF] transition-all rounded-full"
                         style={{
@@ -2869,7 +2869,7 @@ export default function SmartLearningView({
                             <span
                                 key={i}
                                 className={`mt-[-2px] h-2.5 w-2.5 rounded-full border ${
-                                    i < teachDone ? "bg-[#5B9DFF] border-[#5B9DFF]" : "bg-[#12141A] border-[#45484F]"
+                                    i < teachDone ? "bg-[#5B9DFF] border-[#5B9DFF]" : "bg-[#1A1A1A] border-[#3E3E3E]"
                                 }`}
                             />
                         ))}
@@ -2896,7 +2896,7 @@ export default function SmartLearningView({
                         {reviewItem.lesson.teach}
                     </MathMarkdown>
                     {reviewItem.check.explanation ? (
-                        <div className="text-sm text-gray-300 border border-[#2A3140] rounded-xl px-4 py-3 bg-[#12141A]">
+                        <div className="text-sm text-gray-300 border border-[#333333] rounded-xl px-4 py-3 bg-[#1A1A1A]">
                             <p className="text-[11px] uppercase tracking-wide text-gray-500 mb-1.5">Tipp zur Frage</p>
                             <MathMarkdown compact>{reviewItem.check.explanation}</MathMarkdown>
                         </div>
@@ -2905,7 +2905,7 @@ export default function SmartLearningView({
                         <button
                             type="button"
                             onClick={() => retreatLearnUnit()}
-                            className="inline-flex items-center gap-2 px-4 py-3 rounded-xl border border-[#2A3140] text-gray-200 hover:bg-[#243044] font-medium min-h-[48px]"
+                            className="inline-flex items-center gap-2 px-4 py-3 rounded-xl border border-[#333333] text-gray-200 hover:bg-[#243044] font-medium min-h-[48px]"
                         >
                             <ChevronLeft size={16} />
                             Zurück zur Frage
@@ -2913,7 +2913,7 @@ export default function SmartLearningView({
                         <select
                             value={learnVoice}
                             onChange={(e) => setLearnVoice(e.target.value)}
-                            className="rounded-xl border border-[#2A3140] bg-[#0E1117] px-3 py-2.5 text-xs text-gray-300 focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40 min-h-[48px]"
+                            className="rounded-xl border border-[#333333] bg-[#181818] px-3 py-2.5 text-xs text-gray-300 focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40 min-h-[48px]"
                             aria-label="Vorlese-Stimme"
                         >
                             {LEARN_VOICES.map((v) => (
@@ -2962,7 +2962,7 @@ export default function SmartLearningView({
             <div className="w-full max-w-3xl mx-auto space-y-5 pb-8">
                 {hudBar}
                 <BatchProgress phaseLabel={current.chapterTitle} />
-                <div className="rounded-2xl border border-[#2A3140] bg-[#1A1F2A] p-6 sm:p-8 space-y-5 shadow-lg">
+                <div className="rounded-2xl border border-[#333333] bg-[#1A1F2A] p-6 sm:p-8 space-y-5 shadow-lg">
                     <div className="flex flex-wrap items-center gap-2 justify-between">
                         <div className="flex items-center gap-2">
                             <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-widest text-[#5B9DFF] font-semibold">
@@ -3007,7 +3007,7 @@ export default function SmartLearningView({
                             type="button"
                             disabled={!canRetreatLearn()}
                             onClick={() => retreatLearnUnit()}
-                            className="inline-flex items-center gap-2 px-4 py-3 rounded-xl border border-[#2A3140] text-gray-200 hover:bg-[#243044] font-medium min-h-[48px] disabled:opacity-40"
+                            className="inline-flex items-center gap-2 px-4 py-3 rounded-xl border border-[#333333] text-gray-200 hover:bg-[#243044] font-medium min-h-[48px] disabled:opacity-40"
                         >
                             <ChevronLeft size={16} />
                             Zurück
@@ -3015,7 +3015,7 @@ export default function SmartLearningView({
                         <select
                             value={learnVoice}
                             onChange={(e) => setLearnVoice(e.target.value)}
-                            className="rounded-xl border border-[#2A3140] bg-[#0E1117] px-3 py-2.5 text-xs text-gray-300 focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40 min-h-[48px]"
+                            className="rounded-xl border border-[#333333] bg-[#181818] px-3 py-2.5 text-xs text-gray-300 focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40 min-h-[48px]"
                             aria-label="Vorlese-Stimme"
                         >
                             {LEARN_VOICES.map((v) => (
@@ -3097,7 +3097,7 @@ export default function SmartLearningView({
             <div className="w-full max-w-2xl mx-auto space-y-5 pb-8">
                 {hudBar}
                 <BatchProgress phaseLabel={current.chapterTitle} />
-                <div className="rounded-2xl border border-[#2A3140] bg-[#1A1F2A] p-6 sm:p-7 space-y-4 shadow-lg">
+                <div className="rounded-2xl border border-[#333333] bg-[#1A1F2A] p-6 sm:p-7 space-y-4 shadow-lg">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-widest text-[#5B9DFF] font-semibold">
                             <Layers size={12} /> Karteikarten
@@ -3110,7 +3110,7 @@ export default function SmartLearningView({
                     <button
                         type="button"
                         onClick={() => setCardFlipped((f) => !f)}
-                        className="w-full min-h-[180px] rounded-2xl border border-[#5B9DFF]/30 bg-[#12141A] px-5 py-8 text-left hover:border-[#5B9DFF]/55 transition-colors"
+                        className="w-full min-h-[180px] rounded-2xl border border-[#5B9DFF]/30 bg-[#1A1A1A] px-5 py-8 text-left hover:border-[#5B9DFF]/55 transition-colors"
                     >
                         <p className="text-[11px] uppercase tracking-wide text-gray-500 mb-3">
                             {cardFlipped ? "Rückseite" : "Vorderseite"} · tippen zum Umdrehen
@@ -3124,7 +3124,7 @@ export default function SmartLearningView({
                             type="button"
                             disabled={!canRetreatLearn()}
                             onClick={() => retreatLearnUnit()}
-                            className="inline-flex items-center gap-2 px-4 py-3 rounded-xl border border-[#2A3140] text-gray-200 hover:bg-[#243044] min-h-[48px] disabled:opacity-40"
+                            className="inline-flex items-center gap-2 px-4 py-3 rounded-xl border border-[#333333] text-gray-200 hover:bg-[#243044] min-h-[48px] disabled:opacity-40"
                         >
                             <ChevronLeft size={16} />
                             Zurück
@@ -3132,7 +3132,7 @@ export default function SmartLearningView({
                         <button
                             type="button"
                             onClick={() => setCardFlipped((f) => !f)}
-                            className="inline-flex items-center gap-2 px-4 py-3 rounded-xl border border-[#2A3140] text-gray-200 hover:bg-[#243044] min-h-[48px]"
+                            className="inline-flex items-center gap-2 px-4 py-3 rounded-xl border border-[#333333] text-gray-200 hover:bg-[#243044] min-h-[48px]"
                         >
                             Umdrehen
                         </button>
@@ -3170,7 +3170,7 @@ export default function SmartLearningView({
         return (
             <div className="w-full max-w-2xl mx-auto space-y-5 pb-8">
                 {hudBar}
-                <div className="rounded-2xl border border-[#2A3140] bg-[#1A1F2A] p-6 text-center space-y-4">
+                <div className="rounded-2xl border border-[#333333] bg-[#1A1F2A] p-6 text-center space-y-4">
                     <p className="text-sm text-gray-300">Keine offenen Fragen mehr in diesem Block.</p>
                     <button
                         type="button"
@@ -3266,13 +3266,13 @@ export default function SmartLearningView({
             <div className="w-full max-w-2xl mx-auto space-y-5 pb-8">
                 {hudBar}
                 <BatchProgress phaseLabel={current.chapterTitle} />
-                <div className="rounded-2xl border border-[#2A3140] bg-[#1A1F2A] p-6 sm:p-7 space-y-4 shadow-lg">
+                <div className="rounded-2xl border border-[#333333] bg-[#1A1F2A] p-6 sm:p-7 space-y-4 shadow-lg">
                     <div className="flex items-center gap-2 flex-wrap">
                         <button
                             type="button"
                             disabled={!canRetreatLearn()}
                             onClick={() => retreatLearnUnit()}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#2A3140] text-gray-300 hover:bg-[#243044] text-[11px] disabled:opacity-40"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#333333] text-gray-300 hover:bg-[#243044] text-[11px] disabled:opacity-40"
                         >
                             <ChevronLeft size={12} />
                             Zurück
@@ -3321,7 +3321,7 @@ export default function SmartLearningView({
                                 disabled={textGradeBusy || drawingBusy || (clozeSubmitted && shortOk)}
                                 onChange={(e) => setShortAnswer(e.target.value)}
                                 rows={3}
-                                className="w-full rounded-xl border border-[#2A3140] bg-[#0E1117] px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40"
+                                className="w-full rounded-xl border border-[#333333] bg-[#181818] px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40"
                                 placeholder="Kurzantwort tippen … oder Foto unten"
                             />
                             {!clozeSubmitted && !drawingOk && !forceReveal ? (
@@ -3528,7 +3528,7 @@ export default function SmartLearningView({
                                     <button
                                         type="button"
                                         onClick={resetAssessInputsLocal}
-                                        className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-[#2A3140] text-gray-200 hover:bg-[#243044] min-h-[48px]"
+                                        className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-[#333333] text-gray-200 hover:bg-[#243044] min-h-[48px]"
                                     >
                                         Nochmal versuchen
                                     </button>
@@ -3552,12 +3552,12 @@ export default function SmartLearningView({
 
                 {failOpen ? (
                     <div className="fixed inset-0 z-[140] bg-black/70 flex items-center justify-center p-4">
-                        <div className="w-full max-w-sm rounded-2xl border border-[#2A3140] bg-[#12141A] p-6 text-center space-y-4">
+                        <div className="w-full max-w-sm rounded-2xl border border-[#333333] bg-[#1A1A1A] p-6 text-center space-y-4">
                             <Heart className="mx-auto text-red-400" />
                             <h3 className="text-lg font-semibold text-white">Keine Herzen mehr</h3>
                             <p className="text-sm text-gray-400">Der Wissenstest bricht ab. Starte den Block neu.</p>
                             <div className="flex gap-2">
-                                <button type="button" onClick={() => setMode("overview")} className="flex-1 py-2.5 rounded-xl border border-[#2A3140] text-gray-300">
+                                <button type="button" onClick={() => setMode("overview")} className="flex-1 py-2.5 rounded-xl border border-[#333333] text-gray-300">
                                     Übersicht
                                 </button>
                                 <button
@@ -3574,7 +3574,7 @@ export default function SmartLearningView({
 
                 {celebrate ? (
                     <div className="fixed inset-0 z-[140] bg-black/70 flex items-center justify-center p-4">
-                        <div className="w-full max-w-sm rounded-2xl border border-[#5B9DFF]/40 bg-[#12141A] p-6 text-center space-y-3">
+                        <div className="w-full max-w-sm rounded-2xl border border-[#5B9DFF]/40 bg-[#1A1A1A] p-6 text-center space-y-3">
                             <Sparkles className="mx-auto text-[#5B9DFF]" size={32} />
                             <h3 className="text-lg font-semibold text-white">{celebrate.title}</h3>
                             <p className="text-[#9EC5FF] font-medium">+{celebrate.xp} XP</p>
@@ -3611,7 +3611,7 @@ export default function SmartLearningView({
                 <button type="button" onClick={() => setMode("overview")} className="text-xs text-gray-400 hover:text-white">
                     ← Übersicht
                 </button>
-                <div className="rounded-2xl border border-[#2A3140] bg-[#1A1F2A] p-6 space-y-4">
+                <div className="rounded-2xl border border-[#333333] bg-[#1A1F2A] p-6 space-y-4">
                     <h3 className="text-lg font-semibold text-white flex items-center gap-2">
                         <ClipboardList size={18} className="text-[#5B9DFF]" /> Probeklausur starten
                     </h3>
@@ -3632,7 +3632,7 @@ export default function SmartLearningView({
                                     className={`w-full text-left rounded-xl border px-4 py-3 transition-colors ${
                                         active
                                             ? "border-[#5B9DFF]/50 bg-[#5B9DFF]/10"
-                                            : "border-[#2A3140] hover:border-[#5B9DFF]/30"
+                                            : "border-[#333333] hover:border-[#5B9DFF]/30"
                                     }`}
                                 >
                                     <p className="text-sm font-medium text-white">{p.label}</p>
@@ -3690,7 +3690,7 @@ export default function SmartLearningView({
 
         return (
             <div className="w-full max-w-xl mx-auto space-y-6 pb-10">
-                <div className="rounded-2xl border border-[#2A3140] bg-[#1A1F2A] p-8 text-center space-y-3">
+                <div className="rounded-2xl border border-[#333333] bg-[#1A1F2A] p-8 text-center space-y-3">
                     <p className="text-[11px] uppercase tracking-widest text-[#5B9DFF]">Probeklausur</p>
                     <p className="text-5xl font-semibold text-white">{score}%</p>
                     <p className="text-[#9EC5FF] font-medium">
@@ -3708,12 +3708,12 @@ export default function SmartLearningView({
                         {delta !== 0 ? ` (${delta > 0 ? "+" : ""}${delta})` : ""}
                         {local.progress?.exam_best_score != null ? ` · Klausur-Best ${local.progress.exam_best_score}%` : ""}
                     </p>
-                    <div className="h-2 rounded-full bg-[#12141A] overflow-hidden border border-[#2A3140]">
+                    <div className="h-2 rounded-full bg-[#1A1A1A] overflow-hidden border border-[#333333]">
                         <div className="h-full bg-[#5B9DFF]" style={{ width: `${score}%` }} />
                     </div>
                 </div>
                 {weak.length > 0 ? (
-                    <div className="rounded-xl border border-[#2A3140] bg-[#1A1F2A] p-4 space-y-2">
+                    <div className="rounded-xl border border-[#333333] bg-[#1A1F2A] p-4 space-y-2">
                         <p className="text-xs uppercase tracking-wide text-gray-500">Schwache Themen</p>
                         {weak.slice(0, 5).map((w) => (
                             <div key={w.title} className="flex justify-between text-sm text-gray-300">
@@ -3736,7 +3736,7 @@ export default function SmartLearningView({
                     <button
                         type="button"
                         onClick={() => setMode("overview")}
-                        className="px-5 py-3 rounded-xl border border-[#2A3140] text-gray-300 hover:bg-[#243044]"
+                        className="px-5 py-3 rounded-xl border border-[#333333] text-gray-300 hover:bg-[#243044]"
                     >
                         Zur Übersicht
                     </button>
@@ -3888,7 +3888,7 @@ export default function SmartLearningView({
                                         ? "border-[#5B9DFF] bg-[#5B9DFF]/20 text-[#9EC5FF]"
                                         : answered
                                           ? "border-green-500/40 bg-green-500/10 text-green-300"
-                                          : "border-[#2A3140] text-gray-500"
+                                          : "border-[#333333] text-gray-500"
                                 }`}
                             >
                                 {pos + 1}
@@ -3897,7 +3897,7 @@ export default function SmartLearningView({
                     })}
                 </div>
 
-                <div className="h-1.5 rounded-full bg-[#23252A] border border-[#45484F] overflow-hidden">
+                <div className="h-1.5 rounded-full bg-[#202020] border border-[#3E3E3E] overflow-hidden">
                     <div
                         className="h-full bg-[#5B9DFF] transition-all"
                         style={{
@@ -3907,13 +3907,13 @@ export default function SmartLearningView({
                 </div>
 
                 {examIndex === 0 && activeExam.instructions ? (
-                    <div className="rounded-xl border border-[#2A3140] bg-[#12161F] px-4 py-3 text-sm text-gray-400">
+                    <div className="rounded-xl border border-[#333333] bg-[#12161F] px-4 py-3 text-sm text-gray-400">
                         <p className="text-[11px] uppercase tracking-wide text-gray-500 mb-1">Hinweise</p>
                         <p className="whitespace-pre-wrap">{activeExam.instructions}</p>
                     </div>
                 ) : null}
 
-                <div className="rounded-2xl border border-[#2A3140] bg-[#1A1F2A] p-6 space-y-4">
+                <div className="rounded-2xl border border-[#333333] bg-[#1A1F2A] p-6 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-[11px] uppercase tracking-widest text-gray-500">
                             {q.task_label || `Aufgabe ${examIndex + 1}`}
@@ -3968,7 +3968,7 @@ export default function SmartLearningView({
                                 disabled={examClozeDone || drawingBusy || textGradeBusy}
                                 onChange={(e) => setExamShort(e.target.value)}
                                 rows={3}
-                                className="w-full rounded-xl border border-[#2A3140] bg-[#0E1117] px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40"
+                                className="w-full rounded-xl border border-[#333333] bg-[#181818] px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40"
                                 placeholder="Antwort tippen … oder Foto unten"
                             />
                             {!examClozeDone ? (
@@ -4152,7 +4152,7 @@ export default function SmartLearningView({
                                             },
                                         })
                                     }
-                                    className="px-4 py-3 rounded-xl border border-[#2A3140] text-gray-400 text-sm"
+                                    className="px-4 py-3 rounded-xl border border-[#333333] text-gray-400 text-sm"
                                 >
                                     Abgeben
                                 </button>
@@ -4239,13 +4239,13 @@ export default function SmartLearningView({
                         <Timer size={12} /> ~{remainingMin} Min
                     </span>
                 </div>
-                <div className="h-1.5 rounded-full bg-[#23252A] border border-[#45484F] overflow-hidden">
+                <div className="h-1.5 rounded-full bg-[#202020] border border-[#3E3E3E] overflow-hidden">
                     <div
                         className="h-full bg-[#5B9DFF] transition-all"
                         style={{ width: `${((deepStepIdx + (doneSet.has(step.id) ? 1 : 0)) / Math.max(session.steps.length, 1)) * 100}%` }}
                     />
                 </div>
-                <div className="rounded-2xl border border-[#2A3140] bg-[#1A1F2A] p-6 sm:p-7 space-y-4">
+                <div className="rounded-2xl border border-[#333333] bg-[#1A1F2A] p-6 sm:p-7 space-y-4">
                     <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-[11px] uppercase tracking-widest text-[#9EC5FF] font-semibold">
                             {step.type} · Schritt {deepStepIdx + 1}/{session.steps.length}
@@ -4267,7 +4267,7 @@ export default function SmartLearningView({
                                 value={deepNoteDraft}
                                 onChange={(e) => setDeepNoteDraft(e.target.value)}
                                 rows={5}
-                                className="w-full rounded-xl border border-[#2A3140] bg-[#0E1117] px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40"
+                                className="w-full rounded-xl border border-[#333333] bg-[#181818] px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40"
                                 placeholder="Deine Notiz…"
                             />
                         </>
@@ -4281,7 +4281,7 @@ export default function SmartLearningView({
                             <button
                                 type="button"
                                 onClick={() => setDeepCardFlipped((f) => !f)}
-                                className="w-full min-h-[140px] rounded-xl border border-[#2A3140] bg-[#12141A] p-5 text-left"
+                                className="w-full min-h-[140px] rounded-xl border border-[#333333] bg-[#1A1A1A] p-5 text-left"
                             >
                                 <MathMarkdown className="text-white">
                                     {deepCardFlipped
@@ -4298,7 +4298,7 @@ export default function SmartLearningView({
                                         setDeepCardIdx((i) => Math.max(0, i - 1));
                                         setDeepCardFlipped(false);
                                     }}
-                                    className="px-3 py-2 rounded-lg border border-[#2A3140] text-gray-300 disabled:opacity-40"
+                                    className="px-3 py-2 rounded-lg border border-[#333333] text-gray-300 disabled:opacity-40"
                                 >
                                     Zurück
                                 </button>
@@ -4309,7 +4309,7 @@ export default function SmartLearningView({
                                         setDeepCardIdx((i) => Math.min(step.flashcards!.length - 1, i + 1));
                                         setDeepCardFlipped(false);
                                     }}
-                                    className="px-3 py-2 rounded-lg border border-[#2A3140] text-gray-300 disabled:opacity-40"
+                                    className="px-3 py-2 rounded-lg border border-[#333333] text-gray-300 disabled:opacity-40"
                                 >
                                     Nächste Karte
                                 </button>
@@ -4367,7 +4367,7 @@ export default function SmartLearningView({
                                         disabled={(deepClozeDone && deepCorrect) || drawingBusy}
                                         onChange={(e) => setDeepShort(e.target.value)}
                                         rows={3}
-                                        className="w-full rounded-xl border border-[#2A3140] bg-[#0E1117] px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40"
+                                        className="w-full rounded-xl border border-[#333333] bg-[#181818] px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40"
                                         placeholder="Antwort tippen … oder Foto unten"
                                     />
                                     {!deepClozeDone ? (
@@ -4473,7 +4473,7 @@ export default function SmartLearningView({
                                 setDeepNoteDraft(prog?.notes?.[prevStep?.id || ""] || "");
                                 resetDeepExerciseInputs();
                             }}
-                            className="inline-flex items-center gap-2 px-4 py-3.5 rounded-xl border border-[#2A3140] text-gray-200 hover:bg-[#243044] min-h-[48px] disabled:opacity-40"
+                            className="inline-flex items-center gap-2 px-4 py-3.5 rounded-xl border border-[#333333] text-gray-200 hover:bg-[#243044] min-h-[48px] disabled:opacity-40"
                         >
                             <ChevronLeft size={16} />
                             Zurück
@@ -4502,7 +4502,7 @@ export default function SmartLearningView({
     /* ——— Overview ——— */
     return (
         <div className="w-full max-w-3xl mx-auto space-y-6 pb-8">
-            <div className="rounded-2xl border border-[#2A3140] bg-[#1A1F2A] p-6 relative overflow-hidden">
+            <div className="rounded-2xl border border-[#333333] bg-[#1A1F2A] p-6 relative overflow-hidden">
                 <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(circle_at_30%_20%,rgba(91,157,255,0.14),transparent_55%)]" />
                 <div className="relative">
                     <div className="flex items-start justify-between gap-4">
@@ -4533,7 +4533,7 @@ export default function SmartLearningView({
                                 <button
                                     type="button"
                                     onClick={onClose}
-                                    className="text-xs text-gray-400 hover:text-white px-3 py-1.5 rounded-lg border border-[#2A3140]"
+                                    className="text-xs text-gray-400 hover:text-white px-3 py-1.5 rounded-lg border border-[#333333]"
                                 >
                                     Schließen
                                 </button>
@@ -4548,9 +4548,9 @@ export default function SmartLearningView({
                         <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/10 text-amber-200">
                             <Flame size={12} /> {hudStreak} Tage Streak
                         </span>
-                        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-[#2A3140] text-gray-400">
+                        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-[#333333] text-gray-400">
                             Tagesziel {dailyXp}/{DAILY_GOAL_XP} XP
-                            <span className="w-16 h-1.5 rounded-full bg-[#12141A] overflow-hidden">
+                            <span className="w-16 h-1.5 rounded-full bg-[#1A1A1A] overflow-hidden">
                                 <span
                                     className="block h-full bg-[#5B9DFF]"
                                     style={{ width: `${Math.min(100, Math.round((100 * dailyXp) / DAILY_GOAL_XP))}%` }}
@@ -4565,7 +4565,7 @@ export default function SmartLearningView({
                             <p className="text-3xl font-semibold text-[#5B9DFF]">{readiness}%</p>
                         </div>
                         <div className="flex-1 min-w-[180px]">
-                            <div className="h-2 rounded-full bg-[#12141A] overflow-hidden border border-[#2A3140]">
+                            <div className="h-2 rounded-full bg-[#1A1A1A] overflow-hidden border border-[#333333]">
                                 <div className="h-full bg-[#5B9DFF] transition-all duration-300" style={{ width: `${readiness}%` }} />
                             </div>
                             <p className="text-[11px] text-gray-500 mt-1">
@@ -4598,7 +4598,7 @@ export default function SmartLearningView({
                                 className={`px-3 py-2 rounded-lg text-xs font-medium border min-h-[40px] ${
                                     deepScopeMode === "open"
                                         ? "bg-indigo-500 text-white border-indigo-500"
-                                        : "border-[#45484F] text-gray-300"
+                                        : "border-[#3E3E3E] text-gray-300"
                                 }`}
                             >
                                 Offene Lektionen ({incompleteLessonIds.length})
@@ -4618,14 +4618,14 @@ export default function SmartLearningView({
                                 className={`px-3 py-2 rounded-lg text-xs font-medium border min-h-[40px] ${
                                     deepScopeMode === "pick"
                                         ? "bg-indigo-500 text-white border-indigo-500"
-                                        : "border-[#45484F] text-gray-300"
+                                        : "border-[#3E3E3E] text-gray-300"
                                 }`}
                             >
                                 Lektionen wählen
                             </button>
                         </div>
                         {deepScopeMode === "pick" ? (
-                            <div className="max-h-48 overflow-y-auto rounded-lg border border-[#2A3140] bg-[#12141A]/80 p-2 space-y-2">
+                            <div className="max-h-48 overflow-y-auto rounded-lg border border-[#333333] bg-[#1A1A1A]/80 p-2 space-y-2">
                                 {chapters.map((ch) => (
                                     <div key={ch.id} className="space-y-1">
                                         <p className="text-[11px] font-semibold text-indigo-200/90 px-1">{ch.title}</p>
@@ -4708,7 +4708,7 @@ export default function SmartLearningView({
                                 onChange={(e) => setDeepFocus(e.target.value)}
                                 rows={2}
                                 placeholder='z. B. „Pointer und Speicher in C“ oder „nur die schwierigen Übungen“'
-                                className="mt-1 w-full rounded-xl border border-[#2A3140] bg-[#0E1117] px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-400/40"
+                                className="mt-1 w-full rounded-xl border border-[#333333] bg-[#181818] px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-400/40"
                             />
                         </div>
                         <div className="flex flex-wrap gap-2">
@@ -4720,7 +4720,7 @@ export default function SmartLearningView({
                                     className={`px-3 py-2 rounded-lg text-xs font-medium border min-h-[40px] ${
                                         deepBudget === m
                                             ? "bg-indigo-500 text-white border-indigo-500"
-                                            : "border-[#45484F] text-gray-300"
+                                            : "border-[#3E3E3E] text-gray-300"
                                     }`}
                                 >
                                     {m === 30 ? "½ Std" : m === 45 ? "¾ Std" : m === 60 ? "1 Std" : "1½ Std"} ({m} Min)
@@ -4792,7 +4792,7 @@ export default function SmartLearningView({
                                 type="button"
                                 disabled={busyPractice || flatSteps.length === 0}
                                 onClick={() => startLearnWithMode("concepts")}
-                                className="px-3 py-2 rounded-lg text-sm border border-[#2A3140] text-gray-300 hover:bg-[#243044] inline-flex items-center gap-1.5 min-h-[40px] disabled:opacity-50"
+                                className="px-3 py-2 rounded-lg text-sm border border-[#333333] text-gray-300 hover:bg-[#243044] inline-flex items-center gap-1.5 min-h-[40px] disabled:opacity-50"
                             >
                                 <BookOpen size={14} /> Nur Zusammenhang
                             </button>
@@ -4800,7 +4800,7 @@ export default function SmartLearningView({
                                 type="button"
                                 disabled={busyPractice || flatSteps.length === 0}
                                 onClick={() => startLearnWithMode("flashcards")}
-                                className="px-3 py-2 rounded-lg text-sm border border-[#2A3140] text-gray-300 hover:bg-[#243044] inline-flex items-center gap-1.5 min-h-[40px] disabled:opacity-50"
+                                className="px-3 py-2 rounded-lg text-sm border border-[#333333] text-gray-300 hover:bg-[#243044] inline-flex items-center gap-1.5 min-h-[40px] disabled:opacity-50"
                             >
                                 <Layers size={14} /> Nur Karteikarten
                             </button>
@@ -4808,7 +4808,7 @@ export default function SmartLearningView({
                                 type="button"
                                 disabled={busyPractice || flatSteps.length === 0}
                                 onClick={() => startLearnWithMode("mix")}
-                                className="px-3 py-2 rounded-lg text-sm border border-[#2A3140] text-gray-300 hover:bg-[#243044] inline-flex items-center gap-1.5 min-h-[40px] disabled:opacity-50"
+                                className="px-3 py-2 rounded-lg text-sm border border-[#333333] text-gray-300 hover:bg-[#243044] inline-flex items-center gap-1.5 min-h-[40px] disabled:opacity-50"
                             >
                                 <Play size={14} /> Zusammenhang + Karten
                             </button>
@@ -4828,7 +4828,7 @@ export default function SmartLearningView({
                                     className={`px-2.5 py-1.5 rounded-lg text-[11px] border ${
                                         settings.focus_mode === k
                                             ? "bg-[#5B9DFF]/20 border-[#5B9DFF]/45 text-[#E8F1FF]"
-                                            : "border-[#2A3140] text-gray-400 hover:text-white"
+                                            : "border-[#333333] text-gray-400 hover:text-white"
                                     }`}
                                 >
                                     {label}
@@ -4842,14 +4842,14 @@ export default function SmartLearningView({
                         <button
                             type="button"
                             onClick={() => onStartPractice("quiz")}
-                            className="px-3 py-2 rounded-lg text-sm border border-[#2A3140] text-gray-300 hover:bg-[#243044] inline-flex items-center gap-1.5 min-h-[40px]"
+                            className="px-3 py-2 rounded-lg text-sm border border-[#333333] text-gray-300 hover:bg-[#243044] inline-flex items-center gap-1.5 min-h-[40px]"
                         >
                             <HelpCircle size={14} /> Quiz
                         </button>
                         <button
                             type="button"
                             onClick={() => onStartPractice("flashcards")}
-                            className="px-3 py-2 rounded-lg text-sm border border-[#2A3140] text-gray-300 hover:bg-[#243044] inline-flex items-center gap-1.5 min-h-[40px]"
+                            className="px-3 py-2 rounded-lg text-sm border border-[#333333] text-gray-300 hover:bg-[#243044] inline-flex items-center gap-1.5 min-h-[40px]"
                         >
                             <Layers size={14} /> Karteikarten
                         </button>
@@ -4897,7 +4897,7 @@ export default function SmartLearningView({
                     ) : null}
                 </p>
                 {chapters.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-[#2A3140] bg-[#1A1F2A] p-6 text-center text-gray-400 text-sm">
+                    <div className="rounded-xl border border-dashed border-[#333333] bg-[#1A1F2A] p-6 text-center text-gray-400 text-sm">
                         Noch keine Kapitel. Material hochladen und Smart Learning erneut generieren.
                     </div>
                 ) : (
@@ -4913,8 +4913,8 @@ export default function SmartLearningView({
                                 key={ch.id}
                                 className={`w-full text-left rounded-xl border px-4 py-3.5 ${
                                     locked
-                                        ? "border-[#2A3140] bg-[#12141A] opacity-60"
-                                        : "border-[#2A3140] bg-[#1A1F2A]"
+                                        ? "border-[#333333] bg-[#1A1A1A] opacity-60"
+                                        : "border-[#333333] bg-[#1A1F2A]"
                                 }`}
                             >
                                 <div className="flex items-start gap-3">
@@ -4933,7 +4933,7 @@ export default function SmartLearningView({
                                                     <span
                                                         key={l.id}
                                                         className={`h-1.5 w-1.5 rounded-full ${
-                                                            completedLessonSet.has(l.id) ? "bg-[#5B9DFF]" : "bg-[#3A4558]"
+                                                            completedLessonSet.has(l.id) ? "bg-[#5B9DFF]" : "bg-[#3E3E3E]"
                                                         }`}
                                                         title={`Blatt ${li + 1}`}
                                                     />
@@ -4965,14 +4965,14 @@ export default function SmartLearningView({
                                                         void saveSettingsOnly({ ...settings, learn_content_mode: "concepts" });
                                                         startChapter(ch.id, { contentMode: "concepts" });
                                                     }}
-                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#2A3140] text-gray-300 text-xs font-medium hover:bg-[#243044]"
+                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#333333] text-gray-300 text-xs font-medium hover:bg-[#243044]"
                                                 >
                                                     <BookOpen size={12} /> Nur Zusammenhang
                                                 </button>
                                             </div>
                                         ) : null}
                                         {!locked && ch.lessons.length > 0 ? (
-                                            <ul className="space-y-1 pt-1 border-t border-[#2A3140]/80">
+                                            <ul className="space-y-1 pt-1 border-t border-[#333333]/80">
                                                 {ch.lessons.map((l, li) => {
                                                     const done = completedLessonSet.has(l.id);
                                                     const preview =
@@ -4994,7 +4994,7 @@ export default function SmartLearningView({
                                                             >
                                                                 <span
                                                                     className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                                                                        done ? "bg-[#5B9DFF]" : "bg-[#3A4558]"
+                                                                        done ? "bg-[#5B9DFF]" : "bg-[#3E3E3E]"
                                                                     }`}
                                                                 />
                                                                 <span className="flex-1 min-w-0 truncate">
@@ -5020,8 +5020,8 @@ export default function SmartLearningView({
 
             {customizeOpen ? (
                 <div className="fixed inset-0 z-[150] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className="w-full max-w-lg rounded-2xl border border-[#45484F] bg-[#23252A] shadow-2xl overflow-hidden">
-                        <div className="p-5 border-b border-[#45484F] flex items-center justify-between gap-3">
+                    <div className="w-full max-w-lg rounded-2xl border border-[#3E3E3E] bg-[#202020] shadow-2xl overflow-hidden">
+                        <div className="p-5 border-b border-[#3E3E3E] flex items-center justify-between gap-3">
                             <div>
                                 <h3 className="text-base font-semibold text-white flex items-center gap-2">
                                     <Sparkles size={16} className="text-[#5B9DFF]" /> Mit KI anpassen
@@ -5047,7 +5047,7 @@ export default function SmartLearningView({
                                     onChange={(e) => setDraftSettings((s) => ({ ...s, custom_prompt: e.target.value }))}
                                     rows={3}
                                     placeholder='z. B. "Fokussiere mehr auf C-Pointer und Speicherverwaltung"'
-                                    className="mt-1.5 w-full rounded-xl border border-[#45484F] bg-[#353840] px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40"
+                                    className="mt-1.5 w-full rounded-xl border border-[#3E3E3E] bg-[#2E2E2E] px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#5B9DFF]/40"
                                 />
                             </div>
                             <div>
@@ -5067,7 +5067,7 @@ export default function SmartLearningView({
                                             className={`px-3 py-1.5 rounded-lg text-xs border ${
                                                 draftSettings.difficulty === k
                                                     ? "bg-[#5B9DFF] text-white border-[#5B9DFF]"
-                                                    : "border-[#45484F] text-gray-300"
+                                                    : "border-[#3E3E3E] text-gray-300"
                                             }`}
                                         >
                                             {label}
@@ -5092,7 +5092,7 @@ export default function SmartLearningView({
                                             className={`px-3 py-1.5 rounded-lg text-xs border ${
                                                 draftSettings.question_frequency === k
                                                     ? "bg-[#5B9DFF] text-white border-[#5B9DFF]"
-                                                    : "border-[#45484F] text-gray-300"
+                                                    : "border-[#3E3E3E] text-gray-300"
                                             }`}
                                         >
                                             {label}
@@ -5117,7 +5117,7 @@ export default function SmartLearningView({
                                             className={`px-3 py-1.5 rounded-lg text-xs border ${
                                                 draftSettings.focus_mode === k
                                                     ? "bg-[#5B9DFF] text-white border-[#5B9DFF]"
-                                                    : "border-[#45484F] text-gray-300"
+                                                    : "border-[#3E3E3E] text-gray-300"
                                             }`}
                                         >
                                             {label}
@@ -5142,7 +5142,7 @@ export default function SmartLearningView({
                                             className={`px-3 py-1.5 rounded-lg text-xs border ${
                                                 (draftSettings.learn_content_mode || "mix") === k
                                                     ? "bg-[#5B9DFF] text-white border-[#5B9DFF]"
-                                                    : "border-[#45484F] text-gray-300"
+                                                    : "border-[#3E3E3E] text-gray-300"
                                             }`}
                                         >
                                             {label}
@@ -5154,7 +5154,7 @@ export default function SmartLearningView({
                                 </p>
                             </div>
                         </div>
-                        <div className="p-5 border-t border-[#45484F] flex flex-col sm:flex-row gap-2">
+                        <div className="p-5 border-t border-[#3E3E3E] flex flex-col sm:flex-row gap-2">
                             <button
                                 type="button"
                                 disabled={customizeBusy}
@@ -5162,7 +5162,7 @@ export default function SmartLearningView({
                                     await saveSettingsOnly(draftSettings);
                                     setCustomizeOpen(false);
                                 }}
-                                className="flex-1 py-2.5 rounded-xl border border-[#45484F] text-gray-300 text-sm font-medium"
+                                className="flex-1 py-2.5 rounded-xl border border-[#3E3E3E] text-gray-300 text-sm font-medium"
                             >
                                 Nur speichern
                             </button>

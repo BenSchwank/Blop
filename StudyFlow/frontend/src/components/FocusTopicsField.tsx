@@ -48,7 +48,7 @@ export default function FocusTopicsField({
                 onChange={(e) => onChange(e.target.value)}
                 placeholder={placeholder}
                 disabled={uploading}
-                className={`w-full ${rowsClassName} bg-[#353840] border border-[#45484F] text-white rounded-xl p-3 text-sm outline-none resize-none placeholder:text-gray-600 ${accentClassName}`}
+                className={`w-full ${rowsClassName} bg-[#2E2E2E] border border-[#3E3E3E] text-white rounded-xl p-3 text-sm outline-none resize-none placeholder:text-gray-600 ${accentClassName}`}
             />
             <div className="flex flex-wrap items-center gap-2">
                 <input
@@ -67,7 +67,7 @@ export default function FocusTopicsField({
                     type="button"
                     disabled={uploading}
                     onClick={() => inputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#45484F] text-xs text-gray-300 hover:bg-[#3A3D45] disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#3E3E3E] text-xs text-gray-300 hover:bg-[#363636] disabled:opacity-50"
                 >
                     {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
                     PDF / Bild mit Themen
@@ -79,7 +79,7 @@ export default function FocusTopicsField({
                     {attachments.map((a) => (
                         <li
                             key={a.id}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1A1F2A] border border-[#45484F] text-[11px] text-gray-200"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1A1F2A] border border-[#3E3E3E] text-[11px] text-gray-200"
                         >
                             {a.type === "image" ? <ImageIcon size={12} className="text-[#9EC5FF]" /> : <FileText size={12} className="text-orange-300" />}
                             <span className="max-w-[10rem] truncate">{a.name}</span>

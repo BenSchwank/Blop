@@ -45,7 +45,7 @@ export default function StudyFilterChips({
                             onClick={() => onChange(chip.id)}
                             className={`h-8 px-2.5 rounded-lg text-[12px] font-medium border transition-colors ${
                                 selected
-                                    ? "bg-[#2563EB]/15 border-[#2563EB]/40 text-[#93C5FD]"
+                                    ? "bg-[#5B9DFF]/15 border-[#5B9DFF]/40 text-[#93C5FD]"
                                     : "bg-transparent border-white/[0.08] text-gray-400 hover:text-white"
                             }`}
                         >

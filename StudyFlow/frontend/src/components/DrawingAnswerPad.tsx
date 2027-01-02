@@ -22,7 +22,7 @@ type Props = {
     onSubmit: (payload: DrawingSubmitPayload) => void;
 };
 
-const BG = "#0E1117";
+const BG = "#181818";
 const INK = "#E8EEF8";
 const MAX_EDGE = 1024;
 
@@ -438,7 +438,7 @@ export default function DrawingAnswerPad({
                             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border ${
                                 tool === "pen"
                                     ? "bg-[#5B9DFF]/20 border-[#5B9DFF]/50 text-[#9EC5FF]"
-                                    : "border-[#2A3140] text-gray-400"
+                                    : "border-[#333333] text-gray-400"
                             }`}
                         >
                             <PenLine size={14} /> Stift
@@ -450,7 +450,7 @@ export default function DrawingAnswerPad({
                             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border ${
                                 tool === "eraser"
                                     ? "bg-[#5B9DFF]/20 border-[#5B9DFF]/50 text-[#9EC5FF]"
-                                    : "border-[#2A3140] text-gray-400"
+                                    : "border-[#333333] text-gray-400"
                             }`}
                         >
                             <Eraser size={14} /> Radierer
@@ -461,7 +461,7 @@ export default function DrawingAnswerPad({
                     type="button"
                     disabled={disabled || busy || uploadBusy}
                     onClick={clearAll}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border border-[#2A3140] text-gray-400"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border border-[#333333] text-gray-400"
                 >
                     <Trash2 size={14} /> Leeren
                 </button>
@@ -478,7 +478,7 @@ export default function DrawingAnswerPad({
                             type="button"
                             disabled={disabled || busy || uploadBusy}
                             onClick={openPicker}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border border-[#2A3140] text-gray-300"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border border-[#333333] text-gray-300"
                         >
                             {uploadBusy ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
                             {uploadLabel}
@@ -488,7 +488,7 @@ export default function DrawingAnswerPad({
             </div>
 
             {uploadPreview ? (
-                <div className="rounded-xl border border-[#2A3140] bg-[#0E1117] overflow-hidden p-2">
+                <div className="rounded-xl border border-[#333333] bg-[#181818] overflow-hidden p-2">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={uploadPreview} alt="Upload" className="max-h-64 mx-auto object-contain" />
                     <p className="text-[11px] text-gray-500 text-center mt-1 flex items-center justify-center gap-1">
@@ -514,7 +514,7 @@ export default function DrawingAnswerPad({
                     className={`w-full rounded-xl border border-dashed px-4 py-10 text-center text-sm transition-colors ${
                         dragOver
                             ? "border-[#5B9DFF] bg-[#5B9DFF]/10 text-[#9EC5FF]"
-                            : "border-[#2A3140] bg-[#0E1117] text-gray-500 hover:border-[#5B9DFF]/40 hover:text-gray-300"
+                            : "border-[#333333] bg-[#181818] text-gray-500 hover:border-[#5B9DFF]/40 hover:text-gray-300"
                     }`}
                 >
                     {uploadBusy ? (
@@ -530,7 +530,7 @@ export default function DrawingAnswerPad({
                     )}
                 </button>
             ) : (
-                <div className="rounded-xl border border-[#2A3140] overflow-hidden">
+                <div className="rounded-xl border border-[#333333] overflow-hidden">
                     <canvas
                         ref={canvasRef}
                         className="w-full block cursor-crosshair"

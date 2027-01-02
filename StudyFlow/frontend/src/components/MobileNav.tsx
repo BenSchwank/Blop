@@ -45,7 +45,7 @@ export default function MobileNav() {
         <div
             role="navigation"
             aria-label="Mobile"
-            className="no-print md:hidden fixed bottom-0 left-0 right-0 bg-[#1A1916]/92 backdrop-blur-lg border-t border-white/10 z-50 pt-1"
+            className="no-print md:hidden fixed bottom-0 left-0 right-0 bg-[#131313]/94 backdrop-blur-lg border-t border-white/10 z-50 pt-1"
             style={{
                 paddingBottom: isNativeApp ? "0px" : "calc(env(safe-area-inset-bottom, 0px) + 8px)",
                 borderTop: isNativeApp ? "0px solid transparent" : undefined,

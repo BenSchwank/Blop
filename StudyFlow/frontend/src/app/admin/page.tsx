@@ -112,7 +112,7 @@ export default function AdminPanel() {
     const activeStreaks = users.filter(u => u.streak > 0).length;
 
     const KeyCard = ({ title, fp, compareUrl }: { title: string; fp?: AiKeyFingerprint; compareUrl: string }) => (
-        <div className="rounded-xl border border-[#333] bg-[#252526] p-4 space-y-2">
+        <div className="rounded-xl border border-[#333] bg-[#242424] p-4 space-y-2">
             <div className="flex items-center justify-between gap-2">
                 <p className="text-sm font-medium text-[#aaa]">{title}</p>
                 <span
@@ -145,7 +145,7 @@ export default function AdminPanel() {
     );
 
     return (
-        <div className="bg-[#1A1916] text-white min-h-screen px-8 sm:px-12 lg:px-16 xl:px-20 py-8 sm:py-10 lg:py-12">
+        <div className="bg-transparent text-white min-h-screen px-8 sm:px-12 lg:px-16 xl:px-20 py-8 sm:py-10 lg:py-12">
             <div>
                 {/* Header */}
                 <div className="mb-8">
@@ -256,7 +256,7 @@ export default function AdminPanel() {
                         <p className="text-3xl font-bold text-white">{activeStreaks}</p>
                     </div>
 
-                    <Link href="/admin/subscriptions" className="blop-card p-6 hover:bg-[#252526] transition-colors group">
+                    <Link href="/admin/subscriptions" className="blop-card p-6 hover:bg-[#242424] transition-colors group">
                         <div className="flex items-center gap-3 mb-2">
                             <CreditCard className="w-5 h-5 text-[#5B9DFF] group-hover:text-[#7EB2FF]" />
                             <h3 className="text-sm font-medium text-[#888]">Abonnements</h3>
@@ -288,7 +288,7 @@ export default function AdminPanel() {
                                     </thead>
                                     <tbody>
                                         {users.map((user) => (
-                                            <tr key={user.username} className="border-b border-[#252526] hover:bg-[#252526] transition-colors">
+                                            <tr key={user.username} className="border-b border-[#242424] hover:bg-[#242424] transition-colors">
                                                 <td className="py-3 px-4">
                                                     <div className="flex items-center gap-2">
                                                         <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#5B9DFF] to-[#7EB2FF] flex items-center justify-center text-white text-xs font-semibold">
@@ -340,7 +340,7 @@ export default function AdminPanel() {
                         ) : (
                             <div className="space-y-3">
                                 {leaderboard.map((user, index) => (
-                                    <div key={user.username} className="flex items-center gap-3 p-3 bg-[#252526] rounded-lg hover:bg-[#333] transition-colors">
+                                    <div key={user.username} className="flex items-center gap-3 p-3 bg-[#242424] rounded-lg hover:bg-[#333] transition-colors">
                                         <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm ${index === 0 ? 'bg-yellow-500 text-black' :
                                             index === 1 ? 'bg-gray-400 text-black' :
                                                 index === 2 ? 'bg-orange-600 text-white' :

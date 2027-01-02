@@ -42,7 +42,7 @@ export default function FolderPageHeader({
                         type="button"
                         onClick={onBack}
                         aria-label="Zurück"
-                        className="h-[34px] w-[34px] flex items-center justify-center hover:bg-[#3A3D45] rounded-lg text-gray-400 hover:text-white transition-colors shrink-0"
+                        className="h-[34px] w-[34px] flex items-center justify-center hover:bg-[#363636] rounded-lg text-gray-400 hover:text-white transition-colors shrink-0"
                     >
                         <ArrowLeft size={18} />
                     </button>
@@ -80,7 +80,7 @@ export default function FolderPageHeader({
                     <button
                         type="button"
                         onClick={onUpload}
-                        className="inline-flex items-center gap-1.5 h-[34px] px-3 rounded-lg text-[13px] font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] transition-colors"
+                        className="inline-flex items-center gap-1.5 h-[34px] px-3 rounded-lg text-[13px] font-medium text-white bg-[#5B9DFF] hover:bg-[#4C8FEF] transition-colors"
                     >
                         <Plus size={14} />
                         <span className="hidden sm:inline">Material hinzufügen</span>
@@ -89,7 +89,7 @@ export default function FolderPageHeader({
                     <button
                         type="button"
                         onClick={onCreateSubfolder}
-                        className="inline-flex items-center gap-1.5 h-[34px] px-3 rounded-lg text-[13px] font-medium text-gray-200 bg-[#353840] border border-[#45484F] hover:bg-[#3A3D45] transition-colors"
+                        className="inline-flex items-center gap-1.5 h-[34px] px-3 rounded-lg text-[13px] font-medium text-gray-200 bg-[#2E2E2E] border border-[#3E3E3E] hover:bg-[#363636] transition-colors"
                     >
                         <Plus size={14} />
                         <span className="hidden md:inline">Unterordner</span>
@@ -97,7 +97,7 @@ export default function FolderPageHeader({
                     <button
                         type="button"
                         onClick={onNewDocument}
-                        className="inline-flex items-center gap-1.5 h-[34px] px-3 rounded-lg text-[13px] font-medium text-gray-200 bg-[#353840] border border-[#45484F] hover:bg-[#3A3D45] transition-colors"
+                        className="inline-flex items-center gap-1.5 h-[34px] px-3 rounded-lg text-[13px] font-medium text-gray-200 bg-[#2E2E2E] border border-[#3E3E3E] hover:bg-[#363636] transition-colors"
                     >
                         <Edit size={14} />
                         <span className="hidden md:inline">Neues Dokument</span>
@@ -106,33 +106,33 @@ export default function FolderPageHeader({
                         <button
                             type="button"
                             onClick={() => setIsHeaderMenuOpen((v) => !v)}
-                            className="h-[34px] w-[34px] flex items-center justify-center rounded-lg text-gray-300 bg-[#353840] border border-[#45484F] hover:bg-[#3A3D45]"
+                            className="h-[34px] w-[34px] flex items-center justify-center rounded-lg text-gray-300 bg-[#2E2E2E] border border-[#3E3E3E] hover:bg-[#363636]"
                             title="Ordner-Optionen"
                             aria-label="Ordner-Optionen"
                         >
                             <MoreVertical size={16} />
                         </button>
                         {isHeaderMenuOpen ? (
-                            <div className="absolute right-0 top-full mt-1 w-44 bg-[#23252A] border border-[#45484F] rounded-xl shadow-2xl z-50 overflow-hidden">
+                            <div className="absolute right-0 top-full mt-1 w-44 bg-[#202020] border border-[#3E3E3E] rounded-xl shadow-2xl z-50 overflow-hidden">
                                 <button
                                     type="button"
                                     onClick={() => {
                                         setIsHeaderMenuOpen(false);
                                         onLoadShareRequests();
                                     }}
-                                    className="w-full min-h-10 flex items-center gap-2 px-4 py-2.5 text-sm text-gray-300 hover:bg-[#3A3D45] hover:text-white"
+                                    className="w-full min-h-10 flex items-center gap-2 px-4 py-2.5 text-sm text-gray-300 hover:bg-[#363636] hover:text-white"
                                 >
                                     <Inbox size={15} />
                                     Requests
                                 </button>
-                                <div className="h-px bg-[#3A3D45]" />
+                                <div className="h-px bg-[#363636]" />
                                 <button
                                     type="button"
                                     onClick={() => {
                                         setIsHeaderMenuOpen(false);
                                         onImportByLink();
                                     }}
-                                    className="w-full min-h-10 flex items-center gap-2 px-4 py-2.5 text-sm text-gray-300 hover:bg-[#3A3D45] hover:text-white"
+                                    className="w-full min-h-10 flex items-center gap-2 px-4 py-2.5 text-sm text-gray-300 hover:bg-[#363636] hover:text-white"
                                 >
                                     <Link2 size={15} />
                                     Link eingeben
