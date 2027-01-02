@@ -285,7 +285,7 @@ DashWidget::DashWidget(const QString &id, QWidget *parent)
     const QStringList keys{QStringLiteral("monat"),
                            QStringLiteral("woche"),
                            QStringLiteral("agenda")};
-    const QStringList labels{tr("Monat"), tr("Woche"), tr("Agenda")};
+    const QStringList labels{tr("Monat"), tr("Woche"), tr("Liste")};
     for (int i = 0; i < keys.size(); ++i) {
       QAction *a = menu.addAction(labels[i]);
       a->setCheckable(true);
@@ -1249,7 +1249,7 @@ QWidget *DashWidget::buildIntro() {
 
   auto *capture = new QLineEdit(row);
   capture->setPlaceholderText(
-      QStringLiteral("Was steht an? (Enter = neue Aufgabe)"));
+      QStringLiteral("Was steht an? (Eingabetaste = neue Aufgabe)"));
   capture->setClearButtonEnabled(true);
   const int capRad = UiScale::dp(10);
   const bool capDark = BlopTheme::instance().isDark();
@@ -2180,7 +2180,7 @@ void DashWidget::syncFocus() {
           findChild<RoundIconButton *>(QStringLiteral("DashFocusToggle"))) {
     btn->setGlyph(svc.running() ? RoundIconButton::Pause
                               : RoundIconButton::Play);
-    btn->setToolTip(svc.running() ? tr("Pause") : tr("Start"));
+    btn->setToolTip(svc.running() ? tr("Pause") : tr("Starten"));
   }
   if (auto *reset =
           findChild<RoundIconButton *>(QStringLiteral("DashFocusReset")))
@@ -2258,7 +2258,7 @@ QWidget *DashWidget::buildFocusSettings() {
     rl->addWidget(lbl, 1);
     auto *spin = new QSpinBox(row);
     spin->setRange(r.lo, r.hi);
-    spin->setSuffix(QStringLiteral(" min"));
+    spin->setSuffix(QStringLiteral(" Min"));
     if (r.label == tr("Runden"))
       spin->setSuffix(QString());
     spin->setValue(r.value);
@@ -2409,7 +2409,7 @@ QWidget *DashWidget::buildFocus() {
       svc.running() ? RoundIconButton::Pause : RoundIconButton::Play,
       true, ctrl);
   toggle->setObjectName(QStringLiteral("DashFocusToggle"));
-  toggle->setToolTip(svc.running() ? tr("Pause") : tr("Start"));
+  toggle->setToolTip(svc.running() ? tr("Pause") : tr("Starten"));
   connect(toggle, &RoundIconButton::clicked, this,
           []() { FocusTimerService::instance().toggle(); });
   ctrlLay->addWidget(toggle);
@@ -2462,10 +2462,10 @@ QWidget *DashWidget::buildFocus() {
               [name]() { FocusTimerService::instance().applyPreset(name); });
     }
     menu.addSeparator();
-    QAction *save = menu.addAction(tr("Als Preset speichern…"));
+    QAction *save = menu.addAction(tr("Als Vorlage speichern…"));
     connect(save, &QAction::triggered, &menu, [this]() {
       const QString name =
-          BlopDialogs::promptText(this, tr("Preset speichern"), tr("Name:"));
+          BlopDialogs::promptText(this, tr("Vorlage speichern"), tr("Name:"));
       if (!name.trimmed().isEmpty())
         FocusTimerService::instance().savePreset(name.trimmed());
     });
@@ -2476,7 +2476,7 @@ QWidget *DashWidget::buildFocus() {
         QAction *a = del->addAction(name);
         connect(a, &QAction::triggered, del, [this, name]() {
           if (BlopDialogs::confirm(
-                  this, tr("Preset löschen"),
+                  this, tr("Vorlage löschen"),
                   tr("\"%1\" wirklich löschen?").arg(name), tr("Löschen"),
                   tr("Abbrechen")))
             FocusTimerService::instance().deletePreset(name);
@@ -2574,7 +2574,7 @@ QWidget *DashWidget::buildFocus() {
           .arg(muted()));
   lay->addWidget(hint);
   auto *toggle = new QPushButton(
-      svc.running() ? tr("Pause") : tr("Start"), body);
+      svc.running() ? tr("Pause") : tr("Starten"), body);
   toggle->setCursor(Qt::PointingHandCursor);
   connect(toggle, &QPushButton::clicked, this,
           [](bool) { FocusTimerService::instance().toggle(); });
@@ -2591,7 +2591,7 @@ QWidget *DashWidget::buildStudy() {
   lay->setContentsMargins(0, 0, 0, 0);
   lay->setSpacing(UiScale::dp(6));
 
-  auto *title = new QLabel(QStringLiteral("Study öffnen"), body);
+  auto *title = new QLabel(QStringLiteral("Lernen öffnen"), body);
   title->setStyleSheet(QStringLiteral(
       "color: %1; font-size: 13px; font-weight: 650; background: transparent;")
                            .arg(ink()));
@@ -2673,7 +2673,7 @@ void DashWidget::syncCalViewBtn() {
   if (m_calView == QLatin1String("woche"))
     label = tr("Woche");
   else if (m_calView == QLatin1String("agenda"))
-    label = tr("Agenda");
+    label = tr("Liste");
   m_calViewBtn->setText(label + QStringLiteral(" ▾"));
 }
 

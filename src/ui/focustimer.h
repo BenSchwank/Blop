@@ -113,7 +113,7 @@ private:
   int m_rounds{4};
   bool m_autoStart{true};
   bool m_sound{true};
-  QString m_activePreset{QStringLiteral("Pomodoro")};
+  QString m_activePreset{QStringLiteral("Klassisch")};
   QVector<Preset> m_userPresets;
   QSoundEffect *m_chime{nullptr};
 };
