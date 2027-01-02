@@ -28,6 +28,7 @@ export default function SmartLearningPage() {
     const [sessionId, setSessionId] = useState("");
     const [focus, setFocus] = useState("");
     const [examDate, setExamDate] = useState("");
+    const [profileHint, setProfileHint] = useState("");
 
     const load = useCallback(async () => {
         if (!folderId) return;
@@ -81,6 +82,23 @@ export default function SmartLearningPage() {
     useEffect(() => {
         void load();
     }, [load]);
+
+    useEffect(() => {
+        const u = username || (typeof window !== "undefined" ? localStorage.getItem("username") || "" : "");
+        const sid = sessionId || (typeof window !== "undefined" ? localStorage.getItem("session_id") || "" : "");
+        if (!folderId || !u) return;
+        void fetch(
+            `/api/folders/${folderId}/material-profile?username=${encodeURIComponent(u)}&session_id=${encodeURIComponent(sid)}`,
+            { headers: sid ? { "X-Session-Id": sid } : {} },
+        )
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+                if (data?.subject_label) {
+                    setProfileHint(`${data.subject_label}${data.summary ? ` — ${data.summary}` : ""}`);
+                }
+            })
+            .catch(() => undefined);
+    }, [folderId, username, sessionId]);
 
     const generate = async () => {
         if (!username || generating) return;
@@ -165,6 +183,9 @@ export default function SmartLearningPage() {
                             <Sparkles size={12} /> Smart Learning
                         </p>
                         <h1 className="text-xl font-semibold">Lernreise</h1>
+                        <p className="text-xs text-gray-500 mt-1">
+                            Lernmenü: nur Zusammenhang, nur Karten, oder einzelne Begriffe antippen.
+                        </p>
                     </div>
                 </div>
 
@@ -195,6 +216,9 @@ export default function SmartLearningPage() {
                                 ? "Smart Learning ist noch leer. Generiere die Kapitel neu aus PDF/YouTube-Material."
                                 : "Noch keine Smart-Learning-Reise in diesem Ordner. Lade PDF/YouTube hoch und generiere die Kapitel."}
                         </p>
+                        {profileHint ? (
+                            <p className="text-xs text-indigo-200/90">Erkannt aus dem Material: {profileHint}</p>
+                        ) : null}
                         <div>
                             <label className="block text-xs text-gray-500 mb-1">Fokus (optional)</label>
                             <input

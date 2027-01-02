@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import hashlib
+import threading
 from datetime import datetime, timedelta
 import uuid
 import tempfile
@@ -221,6 +222,32 @@ class DataManager:
         return counts
 
     @staticmethod
+    def _file_counts_for_folders(username, folder_ids) -> dict:
+        ids = [str(fid) for fid in (folder_ids or []) if fid]
+        if not ids:
+            return {}
+        db = DataManager._init_supabase()
+        if not db:
+            return {}
+        try:
+            files_res = (
+                db.table("files")
+                .select("folder_id")
+                .eq("username", username)
+                .in_("folder_id", ids)
+                .execute()
+            )
+        except Exception:
+            return DataManager._file_counts_by_folder(username)
+        counts: dict = {}
+        for f in (files_res.data or []):
+            fid = str(f.get("folder_id") or "")
+            if not fid:
+                continue
+            counts[fid] = counts.get(fid, 0) + 1
+        return counts
+
+    @staticmethod
     def list_root_folders(username):
         """Root folders with recursive file_count (own + descendants)."""
         tree = DataManager.list_folder_tree(username)
@@ -250,7 +277,8 @@ class DataManager:
             .order("created_at", desc=True)
             .execute()
         )
-        counts = DataManager._file_counts_by_folder(username)
+        folder_ids = [str(row["id"]) for row in (res.data or []) if row.get("id")]
+        counts = DataManager._file_counts_for_folders(username, folder_ids)
         out = []
         for row in (res.data or []):
             item = dict(row)
@@ -310,19 +338,117 @@ class DataManager:
         return folder
 
     @staticmethod
+    def _descendant_folder_ids(username, folder_id) -> List[str]:
+        db = DataManager._init_supabase()
+        if not db:
+            return [str(folder_id)]
+        try:
+            res = (
+                db.table("folders")
+                .select("id, parent_id")
+                .eq("username", username)
+                .execute()
+            )
+        except Exception as e:
+            print(f"_descendant_folder_ids: {e}")
+            return [str(folder_id)]
+        children: Dict[str, List[str]] = {}
+        known = set()
+        for row in (res.data or []):
+            fid = str(row.get("id") or "")
+            if not fid:
+                continue
+            known.add(fid)
+            pid = row.get("parent_id")
+            if pid:
+                children.setdefault(str(pid), []).append(fid)
+        root = str(folder_id)
+        if root not in known:
+            return []
+        ordered = []
+        stack = [root]
+        seen = set()
+        while stack:
+            current = stack.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            ordered.append(current)
+            stack.extend(children.get(current, []))
+        return ordered
+
+    @staticmethod
+    def _cleanup_storage_paths(paths: List[str]) -> None:
+        cleaned = [str(p).strip() for p in (paths or []) if p and str(p).strip()]
+        if not cleaned:
+            return
+        db = DataManager._init_supabase_signing() or DataManager._init_supabase()
+        if not db:
+            return
+        try:
+            db.storage.from_("blop_documents").remove(cleaned)
+        except Exception as e:
+            print(f"storage cleanup failed: {e}")
+
+    @staticmethod
+    def _cleanup_storage_paths_async(paths: List[str]) -> None:
+        cleaned = [str(p).strip() for p in (paths or []) if p and str(p).strip()]
+        if not cleaned:
+            return
+        threading.Thread(
+            target=DataManager._cleanup_storage_paths,
+            args=(cleaned,),
+            daemon=True,
+        ).start()
+
+    @staticmethod
     def delete_folder(folder_id, username):
         db = DataManager._init_supabase()
         if not db: return False
         
         try:
-            db.table('folders').delete().eq('id', folder_id).eq('username', username).execute()
-            # Note: files and subfolders are CASCADE deleted by Postgres
-            
-            # Delete physical files from Storage bucket 'blop_documents'
-            # (In production, use a Database Trigger or Edge Function to clean up Storage buckets on Cascade delete!)
-            
+            folder_ids = DataManager._descendant_folder_ids(username, folder_id)
+            if not folder_ids:
+                return False
+
+            storage_paths: List[str] = []
+            try:
+                files_res = (
+                    db.table("files")
+                    .select("id, file_url, folder_id")
+                    .eq("username", username)
+                    .in_("folder_id", folder_ids)
+                    .execute()
+                )
+                storage_paths = [
+                    str(row.get("file_url"))
+                    for row in (files_res.data or [])
+                    if row.get("file_url")
+                ]
+            except Exception as e:
+                print(f"delete_folder file lookup: {e}")
+
+            # Delete files first so missing CASCADE constraints cannot block folder removal.
+            try:
+                db.table("files").delete().eq("username", username).in_("folder_id", folder_ids).execute()
+            except Exception as e:
+                print(f"delete_folder files: {e}")
+
+            deleted = (
+                db.table("folders")
+                .delete()
+                .eq("username", username)
+                .in_("id", folder_ids)
+                .execute()
+            )
+            if not deleted.data:
+                return False
+
+            DataManager._cleanup_storage_paths_async(storage_paths)
             return True
-        except: return False
+        except Exception as e:
+            print(f"delete_folder: {e}")
+            return False
 
     @staticmethod
     def rename_folder(folder_id, new_name, username):
@@ -414,6 +540,7 @@ class DataManager:
         
         # Upsert
         db.table('files').upsert(record).execute()
+        return record
 
     @staticmethod
     def update_file_content(username, folder_id, file_id, new_content):
@@ -430,14 +557,23 @@ class DataManager:
         if not db: return False
         
         try:
-            # Check if it was a storage file
-            file = db.table('files').select('file_url').eq('id', file_id).eq('username', username).execute()
-            if len(file.data) > 0 and file.data[0].get('file_url'):
-                db.storage.from_("blop_documents").remove([file.data[0]['file_url']])
-                
-            db.table('files').delete().eq('id', file_id).eq('username', username).execute()
+            query = db.table('files').select('file_url, folder_id').eq('id', file_id).eq('username', username)
+            if folder_id:
+                query = query.eq('folder_id', str(folder_id))
+            file = query.execute()
+            if not file.data:
+                return False
+            file_url = file.data[0].get('file_url')
+
+            deleted = db.table('files').delete().eq('id', file_id).eq('username', username).execute()
+            if not deleted.data:
+                return False
+            if file_url:
+                DataManager._cleanup_storage_paths_async([file_url])
             return True
-        except: return False
+        except Exception as e:
+            print(f"delete_file: {e}")
+            return False
 
     @staticmethod
     def rename_file(username, folder_id, file_id, new_name):
@@ -749,10 +885,10 @@ class DataManager:
         return {f.get("id") for f in (res.data or []) if f.get("id")}
 
     @staticmethod
-    def save_transcript(filename, content, username, folder_id):
+    def save_transcript(filename, content, username, folder_id, file_type="transcript"):
         file_id = f"transcript_{int(datetime.now().timestamp())}_{uuid.uuid4().hex[:6]}"
-        DataManager.save_file_metadata({
-            "id": file_id, "name": filename, "type": "transcript", "content": content
+        return DataManager.save_file_metadata({
+            "id": file_id, "name": filename, "type": file_type, "content": content
         }, username, folder_id)
 
     @staticmethod

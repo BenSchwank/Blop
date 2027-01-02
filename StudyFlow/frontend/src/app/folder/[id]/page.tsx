@@ -111,7 +111,19 @@ interface QuizQuestion {
     options?: string[];
     answer: string;
     explanation?: string;
+    type?: string;
+    accepted_answers?: string[];
+    blanks?: string[];
 }
+
+type MaterialProfile = {
+    subject?: string;
+    subject_label?: string;
+    summary?: string;
+    learn_content_mode?: string;
+    quiz_task_types?: string[];
+    smart_check_types?: string[];
+};
 
 const AI_CREATION_TYPES = new Set([
     "summary",
@@ -574,7 +586,8 @@ export default function FolderPage() {
     const [isSmartLearningConfigOpen, setIsSmartLearningConfigOpen] = useState(false);
     const [smartLearningFocus, setSmartLearningFocus] = useState('');
     const [smartLearningExamDate, setSmartLearningExamDate] = useState('');
-    const [smartLearningContentMode, setSmartLearningContentMode] = useState<'concepts' | 'flashcards' | 'mix'>('mix');
+    const [smartLearningContentMode, setSmartLearningContentMode] = useState<'auto' | 'concepts' | 'flashcards' | 'mix'>('auto');
+    const [materialProfile, setMaterialProfile] = useState<MaterialProfile | null>(null);
     const [smartLearningScopeIntensity, setSmartLearningScopeIntensity] = useState<'compact' | 'standard' | 'exam_week'>('exam_week');
     const [smartLearningDeepBudget, setSmartLearningDeepBudget] = useState<30 | 45 | 60 | 90>(45);
     const [smartLearningStartDeepAfter, setSmartLearningStartDeepAfter] = useState(false);
@@ -1175,7 +1188,30 @@ export default function FolderPage() {
         }
     };
 
-    const fetchFiles = useCallback(async () => {
+    const folderShellLoadedRef = useRef(false);
+
+    const loadMaterialProfile = useCallback(async () => {
+        const username = localStorage.getItem("username");
+        const sid = localStorage.getItem("session_id") || "";
+        if (!username || !folderId) return;
+        try {
+            const res = await fetch(
+                `${API_BASE}/folders/${folderId}/material-profile?username=${encodeURIComponent(username)}&session_id=${encodeURIComponent(sid)}`,
+                { headers: sessionHeaders() },
+            );
+            if (!res.ok) return;
+            const data = await res.json();
+            setMaterialProfile(data);
+        } catch {
+            /* profile is advisory */
+        }
+    }, [folderId]);
+
+    useEffect(() => {
+        if (isQuizConfigOpen || isSmartLearningConfigOpen) void loadMaterialProfile();
+    }, [isQuizConfigOpen, isSmartLearningConfigOpen, loadMaterialProfile]);
+
+    const fetchFiles = useCallback(async (options?: { includeShell?: boolean }) => {
         setFilesLoadError(null);
         try {
             const username = localStorage.getItem("username");
@@ -1184,13 +1220,23 @@ export default function FolderPage() {
                 setFilesLoadError("Bitte melde dich an, um Ordnerinhalte zu laden.");
                 return;
             }
+            const includeShell = options?.includeShell ?? !folderShellLoadedRef.current;
             const q = `username=${encodeURIComponent(username)}&session_id=${encodeURIComponent(sid)}`;
+            const filesPromise = fetch(`${API_BASE}/files/${folderId}?${q}`, { cache: "no-store", headers: sessionHeaders() });
+            const subfoldersPromise = fetch(`${API_BASE}/folders/${folderId}/subfolders?${q}`, { cache: "no-store", headers: sessionHeaders() });
+            const contextPromise = fetch(`${API_BASE}/folders/${folderId}/ai-context?${q}`, { cache: "no-store", headers: sessionHeaders() });
+            const userPromise = includeShell
+                ? fetch(`${API_BASE}/user/${username}?session_id=${encodeURIComponent(sid)}`, { cache: "no-store", headers: sessionHeaders() })
+                : Promise.resolve(null);
+            const folderPromise = includeShell
+                ? fetch(`${API_BASE}/folders/${folderId}?${q}`, { cache: "no-store", headers: sessionHeaders() })
+                : Promise.resolve(null);
             const [filesRes, subfoldersRes, contextRes, userRes, folderRes] = await Promise.all([
-                fetch(`${API_BASE}/files/${folderId}?${q}`, { cache: "no-store", headers: sessionHeaders() }),
-                fetch(`${API_BASE}/folders/${folderId}/subfolders?${q}`, { cache: "no-store", headers: sessionHeaders() }),
-                fetch(`${API_BASE}/folders/${folderId}/ai-context?${q}`, { cache: "no-store", headers: sessionHeaders() }),
-                fetch(`${API_BASE}/user/${username}?session_id=${encodeURIComponent(sid)}`, { cache: "no-store", headers: sessionHeaders() }),
-                fetch(`${API_BASE}/folders/${folderId}?${q}`, { cache: "no-store", headers: sessionHeaders() }),
+                filesPromise,
+                subfoldersPromise,
+                contextPromise,
+                userPromise,
+                folderPromise,
             ]);
 
             if (filesRes.ok) {
@@ -1216,18 +1262,21 @@ export default function FolderPage() {
                 const data = await contextRes.json();
                 setAiContextIncludedIds(data.included_file_ids ?? null);
             }
-            if (userRes.ok) {
+            if (userRes?.ok) {
                 const data = await userRes.json();
                 setGlobalPreferredModel(data.preferred_model || "");
             }
-            if (folderRes.ok) {
+            if (folderRes?.ok) {
                 const data = await folderRes.json();
                 setFolderName(typeof data.name === "string" ? data.name : "");
                 setFolderAncestors(Array.isArray(data.ancestors) ? data.ancestors : []);
-            } else {
+            } else if (includeShell && folderRes && !folderRes.ok) {
                 setFolderAncestors([]);
             }
-            setSelectedFileIds(new Set());
+            if (includeShell) {
+                folderShellLoadedRef.current = true;
+                setSelectedFileIds(new Set());
+            }
         } catch (error) {
             console.error("Failed to fetch files:", error);
             setFilesLoadError(error instanceof Error ? error.message : "Netzwerkfehler beim Laden.");
@@ -1316,6 +1365,8 @@ export default function FolderPage() {
         setSubfolders([]);
         setFolderName("");
         setFilesLoadError(null);
+        setSelectedFileIds(new Set());
+        folderShellLoadedRef.current = false;
         setLoading(true);
     }, [folderId]);
 
@@ -1542,13 +1593,15 @@ export default function FolderPage() {
             });
 
             if (res.ok) {
+                const data = await res.json().catch(() => ({}));
                 setIsUploadOpen(false);
-                await fetchFiles();
-                // Optionally open it right away for editing
-                setTimeout(() => {
-                    // Try to find the just created file. We fetch it again so it might not be in the state instantly.
-                    // This is a simple improvement for later. For now, just refresh the list.
-                }, 500);
+                if (data?.file?.id) {
+                    setFiles((prev) => [data.file, ...prev.filter((item) => item.id !== data.file.id)]);
+                    setSelectedFile(data.file);
+                    setIsEditingFile(true);
+                } else {
+                    await fetchFiles();
+                }
             } else {
                 const err = await res.json();
                 showToast(`Fehler beim Erstellen: ${err.detail || 'Unbekannt'}`);
@@ -1852,6 +1905,13 @@ export default function FolderPage() {
                 showToast(`Fehler beim Verschieben: ${err.detail || "Unbekannt"}`);
                 return false;
             }
+            setFiles((prev) => prev.filter((f) => f.id !== fileId));
+            setSelectedFileIds((prev) => {
+                if (!prev.has(fileId)) return prev;
+                const next = new Set(prev);
+                next.delete(fileId);
+                return next;
+            });
             return true;
         } catch {
             showToast("Netzwerkfehler beim Verschieben der Datei.");
@@ -1859,7 +1919,12 @@ export default function FolderPage() {
         }
     };
 
-    const archiveFile = async (file: FileData, archived: boolean) => {
+    const archiveFile = async (file: FileData, archived: boolean, options?: { skipToast?: boolean }) => {
+        const previous = file.archived;
+        setFiles((prev) => prev.map((f) => (f.id === file.id ? { ...f, archived } : f)));
+        if (archived && aiContextIncludedIds) {
+            setAiContextIncludedIds(aiContextIncludedIds.filter((id) => id !== file.id));
+        }
         try {
             const username = localStorage.getItem("username");
             const sid = localStorage.getItem("session_id") || "";
@@ -1869,17 +1934,19 @@ export default function FolderPage() {
                 body: JSON.stringify({ username, archived }),
             });
             if (!res.ok) {
+                setFiles((prev) => prev.map((f) => (f.id === file.id ? { ...f, archived: previous } : f)));
                 const err = await res.json().catch(() => ({}));
                 showToast(`Archivieren fehlgeschlagen: ${err.detail || "Unbekannt"}`);
-                return;
+                return false;
             }
-            setFiles((prev) => prev.map((f) => (f.id === file.id ? { ...f, archived } : f)));
-            if (archived && aiContextIncludedIds) {
-                setAiContextIncludedIds(aiContextIncludedIds.filter((id) => id !== file.id));
+            if (!options?.skipToast) {
+                showToast(archived ? "Datei archiviert." : "Datei wiederhergestellt.", "success");
             }
-            showToast(archived ? "Datei archiviert." : "Datei wiederhergestellt.", "success");
+            return true;
         } catch {
+            setFiles((prev) => prev.map((f) => (f.id === file.id ? { ...f, archived: previous } : f)));
             showToast("Netzwerkfehler beim Archivieren.");
+            return false;
         }
     };
 
@@ -2882,7 +2949,7 @@ export default function FolderPage() {
                     exam_date: smartLearningExamDate || undefined,
                     model_preference: effectiveModelPreference,
                     included_file_ids,
-                    learn_content_mode: smartLearningContentMode,
+                    learn_content_mode: smartLearningContentMode === "auto" ? undefined : smartLearningContentMode,
                     scope_intensity: smartLearningScopeIntensity,
                 }),
                 signal: ac.signal,
@@ -2902,7 +2969,9 @@ export default function FolderPage() {
                         focus_mode: "balanced",
                         exam_preset: "standard",
                     }),
-                    learn_content_mode: smartLearningContentMode,
+                    learn_content_mode: (smartLearningContentMode === "auto"
+                        ? journey.settings?.learn_content_mode || materialProfile?.learn_content_mode || "mix"
+                        : smartLearningContentMode) as "concepts" | "flashcards" | "mix",
                     scope: journey.settings?.scope || smartLearningScopeIntensity,
                     unlock_all_chapters:
                         journey.settings?.unlock_all_chapters ??
@@ -3076,10 +3145,15 @@ export default function FolderPage() {
             });
 
             if (res.ok) {
+                const nextName = renameFileValue;
+                const renamedId = fileToRename.id;
+                setFiles((prev) => prev.map((f) => (f.id === renamedId ? { ...f, name: nextName } : f)));
+                if (selectedFile?.id === renamedId) {
+                    setSelectedFile({ ...selectedFile, name: nextName });
+                }
                 setIsRenameFileOpen(false);
                 setFileToRename(null);
                 setRenameFileValue("");
-                fetchFiles();
             } else {
                 const err = await res.json();
                 showToast(`Fehler beim Umbenennen: ${err.detail || 'Unbekannt'}`);
@@ -3092,16 +3166,30 @@ export default function FolderPage() {
         }
     };
 
-    const handleDeleteFile = async (file: FileData) => {
-        if (!confirm(`"${file.name}" wirklich löschen?`)) return;
+    const handleDeleteFile = async (file: FileData, options?: { skipConfirm?: boolean }) => {
+        if (!options?.skipConfirm && !confirm(`"${file.name}" wirklich löschen?`)) return;
         const username = localStorage.getItem('username');
         const sid = localStorage.getItem('session_id') || '';
+        const previous = files;
+        setFiles((prev) => prev.filter((item) => item.id !== file.id));
+        setSelectedFileIds((prev) => {
+            if (!prev.has(file.id)) return prev;
+            const next = new Set(prev);
+            next.delete(file.id);
+            return next;
+        });
+        if (selectedFile?.id === file.id) {
+            setSelectedFile(null);
+            setIsEditingFile(false);
+        }
         const res = await fetch(
             `${API_BASE}/files/${file.id}?username=${encodeURIComponent(username || '')}&folder_id=${encodeURIComponent(folderId)}&session_id=${encodeURIComponent(sid)}`,
-            { method: 'DELETE' }
+            { method: 'DELETE', headers: { 'X-Session-Id': sid } }
         );
-        if (res.ok) fetchFiles();
-        else showToast('Fehler beim Löschen.');
+        if (!res.ok) {
+            setFiles(previous);
+            showToast('Fehler beim Löschen.');
+        }
     };
 
     const handleCopyFile = (file: FileData) => {
@@ -3189,9 +3277,10 @@ export default function FolderPage() {
                 showToast(`Unterordner löschen fehlgeschlagen: ${formatFastApiDetail(err?.detail || `HTTP ${res.status}`)}`);
                 return;
             }
+            setSubfolders((prev) => prev.filter((sf) => sf.id !== subfolderToDelete.id));
             setIsDeleteSubfolderOpen(false);
             setSubfolderToDelete(null);
-            await fetchFiles();
+            notifyFoldersChanged();
         } catch {
             showToast("Netzwerkfehler beim Löschen des Unterordners.");
         }
@@ -3892,6 +3981,37 @@ export default function FolderPage() {
                 try {
                     const username = localStorage.getItem("username");
                     const sid = localStorage.getItem("session_id") || "";
+
+                    if (String(selectedFile.id).startsWith("draft_")) {
+                        const createdRes = await fetch(
+                            `${API_BASE}/files/document?username=${encodeURIComponent(username || "")}&folder_id=${encodeURIComponent(folderId)}&session_id=${encodeURIComponent(sid)}`,
+                            {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json", "X-Session-Id": sid },
+                                body: JSON.stringify({
+                                    title: selectedFile.name || "Neues Dokument",
+                                    content: newContent,
+                                }),
+                            }
+                        );
+                        if (!createdRes.ok) {
+                            const err = await createdRes.json().catch(() => ({}));
+                            showToast(`Fehler beim Speichern: ${err.detail || "Unbekannt"}`);
+                            throw new Error("save failed");
+                        }
+                        const created = await createdRes.json().catch(() => ({}));
+                        const saved = created?.file;
+                        if (!saved?.id) {
+                            showToast("Dokument wurde gespeichert, konnte aber nicht geladen werden.");
+                            throw new Error("save failed");
+                        }
+                        const nextFile = { ...saved, content: newContent };
+                        setFiles((prev) => [nextFile, ...prev.filter((f) => f.id !== saved.id && f.id !== selectedFile.id)]);
+                        setSelectedFile(nextFile);
+                        if (opts?.close) setIsEditingFile(false);
+                        return;
+                    }
+
                     const res = await fetch(`${API_BASE}/files/update?session_id=${encodeURIComponent(sid)}`, {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json', 'X-Session-Id': sid },
@@ -4749,45 +4869,71 @@ export default function FolderPage() {
                                     }}
                                     onClearSelection={() => setSelectedFileIds(new Set())}
                                     onToggleAi={(id, checked) => toggleAiContextFile(id, checked)}
-                                    onSetGroupAsAiSources={(ids) => void persistAiContext(ids)}
                                     onOpen={(f) => void selectFileWithContent(f as FileData)}
                                     onRename={(f, name) => renameFileInline(f as FileData, name)}
                                     onArchive={(f, archived) => void archiveFile(f as FileData, archived)}
                                     onDelete={(f) => handleDeleteFile(f as FileData)}
                                     onBulkArchive={async () => {
-                                        const ids = [...selectedFileIds];
-                                        for (const id of ids) {
-                                            const f = files.find((x) => x.id === id);
-                                            if (f) await archiveFile(f, true);
-                                        }
+                                        const targets = files.filter((f) => selectedFileIds.has(f.id) && !f.archived);
                                         setSelectedFileIds(new Set());
+                                        const results = await Promise.all(
+                                            targets.map((f) => archiveFile(f, true, { skipToast: true })),
+                                        );
+                                        const ok = results.filter(Boolean).length;
+                                        if (ok) showToast(`${ok} Datei(en) archiviert.`, "success");
                                     }}
                                     onBulkDelete={async () => {
-                                        if (!window.confirm(`${selectedFileIds.size} Dateien wirklich löschen?`)) return;
-                                        for (const id of [...selectedFileIds]) {
-                                            const f = files.find((x) => x.id === id);
-                                            if (f) await handleDeleteFile(f);
-                                        }
+                                        const ids = [...selectedFileIds];
+                                        if (!ids.length) return;
+                                        if (!window.confirm(`${ids.length} Dateien wirklich löschen?`)) return;
+                                        const previous = files;
+                                        const idSet = new Set(ids);
+                                        setFiles((prev) => prev.filter((item) => !idSet.has(item.id)));
                                         setSelectedFileIds(new Set());
+                                        if (selectedFile && idSet.has(selectedFile.id)) {
+                                            setSelectedFile(null);
+                                            setIsEditingFile(false);
+                                        }
+                                        const username = localStorage.getItem("username");
+                                        const sid = localStorage.getItem("session_id") || "";
+                                        const results = await Promise.all(
+                                            ids.map(async (id) => {
+                                                try {
+                                                    const res = await fetch(
+                                                        `${API_BASE}/files/${id}?username=${encodeURIComponent(username || "")}&folder_id=${encodeURIComponent(folderId)}&session_id=${encodeURIComponent(sid)}`,
+                                                        { method: "DELETE", headers: { "X-Session-Id": sid } },
+                                                    );
+                                                    return { id, ok: res.ok };
+                                                } catch {
+                                                    return { id, ok: false };
+                                                }
+                                            }),
+                                        );
+                                        const failed = new Set(results.filter((r) => !r.ok).map((r) => r.id));
+                                        if (failed.size) {
+                                            setFiles((prev) => {
+                                                const restored = previous.filter((f) => failed.has(f.id));
+                                                const keep = prev.filter((f) => !failed.has(f.id));
+                                                return [...restored, ...keep];
+                                            });
+                                            showToast(`${failed.size} Datei(en) konnten nicht gelöscht werden.`);
+                                        }
                                     }}
                                     onBulkUseAsAi={() => {
                                         void persistAiContext([...selectedFileIds]);
                                         showToast("KI-Quellen aktualisiert.", "success");
                                     }}
                                     onBulkMove={async (targetFolderId) => {
-                                        let ok = 0;
-                                        for (const id of [...selectedFileIds]) {
-                                            if (await moveFileToFolder(id, targetFolderId)) ok += 1;
-                                        }
+                                        const ids = [...selectedFileIds];
                                         setSelectedFileIds(new Set());
+                                        const results = await Promise.all(ids.map((id) => moveFileToFolder(id, targetFolderId)));
+                                        const ok = results.filter(Boolean).length;
                                         notifyFoldersChanged();
-                                        void fetchFiles();
                                         if (ok) showToast(`${ok} Datei(en) verschoben.`, "success");
                                     }}
                                     onMoveFile={async (fileId, targetFolderId) => {
                                         if (await moveFileToFolder(fileId, targetFolderId)) {
                                             notifyFoldersChanged();
-                                            void fetchFiles();
                                             showToast("Datei verschoben.", "success");
                                         }
                                     }}
@@ -4986,6 +5132,17 @@ export default function FolderPage() {
                                 </button>
                             </div>
                             <div className="p-5 space-y-5">
+                                {materialProfile?.subject_label ? (
+                                    <div className="rounded-xl border border-yellow-500/25 bg-yellow-500/5 px-3 py-2.5">
+                                        <p className="text-xs font-medium text-yellow-200">Erkannt aus dem Material: {materialProfile.subject_label}</p>
+                                        <p className="text-[11px] text-gray-400 mt-1">{materialProfile.summary}</p>
+                                        {materialProfile.quiz_task_types?.length ? (
+                                            <p className="text-[11px] text-gray-500 mt-1">
+                                                Aufgabentypen: {materialProfile.quiz_task_types.join(", ")}
+                                            </p>
+                                        ) : null}
+                                    </div>
+                                ) : null}
                                 <div>
                                     <label className="block text-sm font-medium text-gray-300 mb-2">
                                         Fragenanzahl
@@ -5505,6 +5662,12 @@ export default function FolderPage() {
                                 </button>
                             </div>
                             <div className="p-5 space-y-4 overflow-y-auto min-h-0">
+                                {materialProfile?.subject_label ? (
+                                    <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/5 px-3 py-2.5">
+                                        <p className="text-xs font-medium text-indigo-200">Erkannt aus dem Material: {materialProfile.subject_label}</p>
+                                        <p className="text-[11px] text-gray-400 mt-1">{materialProfile.summary}</p>
+                                    </div>
+                                ) : null}
                                 <FocusTopicsField
                                     value={smartLearningFocus}
                                     onChange={setSmartLearningFocus}
@@ -5567,6 +5730,7 @@ export default function FolderPage() {
                                     <div className="flex flex-wrap gap-2">
                                         {(
                                             [
+                                                ["auto", "Automatisch aus Material"],
                                                 ["concepts", "Nur Lehrbuch"],
                                                 ["flashcards", "Nur Karteikarten"],
                                                 ["mix", "Lehrbuch + Karten"],
@@ -5587,7 +5751,7 @@ export default function FolderPage() {
                                         ))}
                                     </div>
                                     <p className="text-[11px] text-gray-500 mt-1.5">
-                                        Steuert den Lernmodus: Konzepte, Karteikarten oder beides — danach Wissenstest.
+                                        Standard: aus dem Ordnerinhalt ableiten (z. B. Vokabelkarten bei Sprachmaterial). Danach Wissenstest.
                                     </p>
                                 </div>
                                 <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3 space-y-2.5">
@@ -6604,10 +6768,16 @@ export default function FolderPage() {
                                             body: JSON.stringify({ name: newSubfolderName.trim(), username })
                                         });
                                         if (res.ok) {
+                                            const data = await res.json().catch(() => ({}));
+                                            const created = data?.subfolder;
+                                            if (created?.id) {
+                                                setSubfolders((prev) => [{ ...created, file_count: created.file_count ?? 0 }, ...prev.filter((sf) => sf.id !== created.id)]);
+                                            } else {
+                                                void fetchFiles();
+                                            }
                                             setNewSubfolderName('');
                                             setIsCreateSubfolderOpen(false);
                                             notifyFoldersChanged();
-                                            fetchFiles(); // refreshes subfolders too
                                         } else {
                                             showToast('Fehler beim Erstellen des Unterordners.');
                                         }

@@ -1826,6 +1826,17 @@ class FolderAiContextRequest(BaseModel):
     included_file_ids: Optional[List[str]] = None
 
 
+@app.get("/api/folders/{folder_id}/material-profile")
+def get_folder_material_profile(http_request: Request, folder_id: str, username: str = "", session_id: str = ""):
+    """Detect subject/language/task mix from the folder's current AI source materials."""
+    user = require_session_user(http_request, session_id=session_id or None, username=username or None)
+    from material_profile import detect_material_profile
+    context, debug_log = _get_folder_context(user, folder_id, configure_ai=False)
+    profile = detect_material_profile(context)
+    profile["debug"] = debug_log[-8:]
+    return profile
+
+
 @app.get("/api/folders/{folder_id}/ai-context")
 def get_folder_ai_context(http_request: Request, folder_id: str, username: str = "", session_id: str = ""):
     """Returns which file IDs are included for AI; null means source materials only (pdf, transcript)."""
@@ -2608,20 +2619,31 @@ def import_youtube(http_request: Request, username: str = "", folder_id: str = "
 
 class DocumentRequest(BaseModel):
     title: str
-    content: str
+    content: str = ""
     
 @app.post("/api/files/document")
 def create_document(http_request: Request, username: str = "", folder_id: str = "", session_id: str = "", request: DocumentRequest = None):
     """Creates a new custom text document."""
     user = require_session_user(http_request, session_id=session_id or None, username=username or None)
     try:
-        if not request or not request.title or not request.content:
-             raise HTTPException(status_code=400, detail="Titel und Inhalt dürfen nicht leer sein.")
+        if not request or not str(request.title or "").strip():
+             raise HTTPException(status_code=400, detail="Titel darf nicht leer sein.")
+        if request.content is None:
+             raise HTTPException(status_code=400, detail="Inhalt fehlt.")
              
-        # Re-use save_transcript as it saves purely text-based content
-        DataManager.save_transcript(request.title, request.content, user, folder_id)
-        
-        return {"status": "success", "message": "Dokument erstellt"}
+        created = DataManager.save_transcript(
+            request.title.strip(),
+            request.content,
+            user,
+            folder_id,
+            file_type="summary",
+        )
+        if not created:
+            raise HTTPException(status_code=500, detail="Dokument konnte nicht gespeichert werden.")
+        created["username"] = user
+        created["folder_id"] = str(folder_id)
+        created["archived"] = False
+        return {"status": "success", "message": "Dokument erstellt", "file": created}
         
     except HTTPException:
         raise
@@ -3426,6 +3448,8 @@ def create_smart_learning(request: SmartLearningRequest):
             print(error_msg)
             raise HTTPException(status_code=400, detail=error_msg)
 
+        from material_profile import detect_material_profile
+        profile = detect_material_profile(context)
         result = AIService.generate_smart_learning(
             context,
             focus=request.focus or "",
@@ -3438,10 +3462,12 @@ def create_smart_learning(request: SmartLearningRequest):
             custom_prompt=request.custom_prompt,
             exam_preset=request.exam_preset,
             scope_intensity=request.scope_intensity,
+            material_profile=profile,
+            learn_content_mode=request.learn_content_mode,
         )
         journey = result["data"]
         file_id = f"smart_main_{request.folder_id}"
-        # Persist learn-path preference from the generate dialog.
+        # Explicit dialog choice wins; otherwise the material profile already set the mode.
         lcm = str(request.learn_content_mode or "").strip().lower()
         if lcm in ("concepts", "flashcards", "mix"):
             settings = journey.get("settings") if isinstance(journey.get("settings"), dict) else {}
@@ -4058,7 +4084,7 @@ def _file_matches_ai_context(f: dict, context_set: set) -> bool:
     return False
 
 
-def _get_folder_context(username: str, folder_id: str, included_file_ids: Optional[List[str]] = None):
+def _get_folder_context(username: str, folder_id: str, included_file_ids: Optional[List[str]] = None, configure_ai: bool = True):
     """
     Aggregates material from the folder.
     If included_file_ids is passed, prefer it over DB. None = load DB filter.
@@ -4069,7 +4095,8 @@ def _get_folder_context(username: str, folder_id: str, included_file_ids: Option
     text-like files (PDFs use storage download — never DB content).
     """
     # Ensure GenAI is configured (redundant but safe for helper usage)
-    _configure_genai(username)
+    if configure_ai:
+        _configure_genai(username)
     
     debug_log = []
     try:
@@ -4321,6 +4348,8 @@ def create_quiz(request: GenRequest):
         quiz_difficulty = (request.quiz_difficulty or "gemischt").strip().lower()
         if quiz_difficulty not in {"leicht", "mittel", "schwer", "gemischt"}:
             quiz_difficulty = "gemischt"
+        from material_profile import detect_material_profile
+        profile = detect_material_profile(context)
         quiz_result = AIService.generate_quiz(
             context,
             model_preference=model_pref,
@@ -4328,6 +4357,7 @@ def create_quiz(request: GenRequest):
             difficulty=quiz_difficulty,
             focus=request.focus or "",
             return_meta=True,
+            material_profile=profile,
         )
         quiz = quiz_result["data"]
         file_id = f"quiz_main_{request.folder_id}"
@@ -4350,6 +4380,12 @@ def create_quiz(request: GenRequest):
             "status": "success",
             "quiz": quiz,
             "file_id": file_id,
+            "material_profile": {
+                "subject": profile.get("subject"),
+                "subject_label": profile.get("subject_label"),
+                "summary": profile.get("summary"),
+                "quiz_task_types": profile.get("quiz_task_types"),
+            },
             "used_model": quiz_result.get("used_model", model_pref or ""),
             "usage": quiz_result.get("usage", {}),
             **charge,

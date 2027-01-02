@@ -5,6 +5,7 @@ import json
 import os
 import re
 import secrets
+import threading
 import time
 from datetime import datetime, timezone
 import uuid
@@ -18,6 +19,11 @@ class AuthManager:
     _sessions_mtime = 0
     _session_touch_at = {}
     _SESSION_TOUCH_MIN_SEC = 60
+    # Short-lived username cache so bursty folder refreshes do not hit sessions once per request.
+    _session_user_cache = {}
+    _SESSION_USER_CACHE_TTL_SEC = 30
+    _session_lookup_locks = {}
+    _session_lookup_guard = threading.Lock()
 
     @staticmethod
     def _get_db():
@@ -260,10 +266,68 @@ class AuthManager:
         return session_id
 
     @staticmethod
+    def _session_lock(session_id: str):
+        with AuthManager._session_lookup_guard:
+            lock = AuthManager._session_lookup_locks.get(session_id)
+            if lock is None:
+                lock = threading.Lock()
+                AuthManager._session_lookup_locks[session_id] = lock
+            if len(AuthManager._session_lookup_locks) > 4000:
+                AuthManager._session_lookup_locks = {session_id: lock}
+            return lock
+
+    @staticmethod
+    def _cached_session_user(session_id: str):
+        cached = AuthManager._session_user_cache.get(session_id)
+        if not cached:
+            return None
+        username, expires_at = cached
+        if time.time() >= expires_at:
+            AuthManager._session_user_cache.pop(session_id, None)
+            return None
+        return username
+
+    @staticmethod
+    def _store_session_user(session_id: str, username: str) -> None:
+        if not session_id or not username:
+            return
+        AuthManager._session_user_cache[session_id] = (
+            username,
+            time.time() + AuthManager._SESSION_USER_CACHE_TTL_SEC,
+        )
+        if len(AuthManager._session_user_cache) > 4000:
+            now = time.time()
+            AuthManager._session_user_cache = {
+                sid: value
+                for sid, value in AuthManager._session_user_cache.items()
+                if value[1] > now
+            }
+
+    @staticmethod
+    def invalidate_session_cache(session_id: str) -> None:
+        if session_id:
+            AuthManager._session_user_cache.pop(session_id, None)
+
+    @staticmethod
     def validate_session(session_id):
         if not session_id:
             return None
 
+        cached_user = AuthManager._cached_session_user(session_id)
+        if cached_user:
+            return cached_user
+
+        with AuthManager._session_lock(session_id):
+            cached_user = AuthManager._cached_session_user(session_id)
+            if cached_user:
+                return cached_user
+            username = AuthManager._validate_session_uncached(session_id)
+            if username:
+                AuthManager._store_session_user(session_id, username)
+            return username
+
+    @staticmethod
+    def _validate_session_uncached(session_id):
         db = AuthManager._get_db()
         row = AuthManager._fetch_session_row(db, session_id) if db else None
         if row is not None:
@@ -318,6 +382,7 @@ class AuthManager:
     def logout_session(session_id):
         if not session_id:
             return
+        AuthManager.invalidate_session_cache(session_id)
 
         # Delete from Supabase
         db = AuthManager._get_db()
