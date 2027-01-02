@@ -53,6 +53,19 @@ public:
 #endif
   }
 
+  void setPinnedRootPath(const QString &path) {
+    m_pinnedRoot = QDir::cleanPath(path);
+  }
+
+  void refreshFilter() {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+    beginFilterChange();
+    endFilterChange();
+#else
+    invalidateFilter();
+#endif
+  }
+
   void setIcons(const QIcon &folder, const QIcon &file) {
     m_folder = folder;
     m_file = file;
@@ -86,6 +99,14 @@ protected:
       if (dotNamed(walk.data(Qt::DisplayRole).toString()))
         return false;
     }
+    const auto *fs = qobject_cast<const QFileSystemModel *>(sourceModel());
+    const QString path = fs ? fs->filePath(idx) : QString();
+    const bool isDir = fs && fs->isDir(idx);
+    // Keep the open library folder mapped. Rejecting it makes the tree root
+    // invalid, and clearing the filter then shows the filesystem root "/".
+    if (isDir && isPinnedRootOrAncestor(path))
+      return true;
+
     const QString name = idx.data(Qt::DisplayRole).toString();
     if (!nameMatches(name)) {
       if (m_needle.isEmpty() || !subtreeMatches(idx, 0))
@@ -100,14 +121,36 @@ private:
       return true;
     if (name.contains(m_needle, Qt::CaseInsensitive))
       return true;
-    return name.endsWith(QLatin1String(".bnote"), Qt::CaseInsensitive) &&
-           name.left(name.size() - 6).contains(m_needle, Qt::CaseInsensitive);
+    const auto strip = [&](const QLatin1String &ext) {
+      return name.endsWith(ext, Qt::CaseInsensitive) &&
+             name.left(name.size() - ext.size()).contains(m_needle,
+                                                          Qt::CaseInsensitive);
+    };
+    return strip(QLatin1String(".bnote")) || strip(QLatin1String(".blop")) ||
+           strip(QLatin1String(".struct"));
+  }
+
+  bool isPinnedRootOrAncestor(const QString &path) const {
+    if (m_pinnedRoot.isEmpty() || path.isEmpty())
+      return false;
+    const QString dir = QDir::cleanPath(path);
+    if (dir == m_pinnedRoot)
+      return true;
+    if (dir == QLatin1String("/"))
+      return m_pinnedRoot.startsWith(QLatin1Char('/'));
+    return m_pinnedRoot.startsWith(dir + QLatin1Char('/'));
   }
 
   bool subtreeMatches(const QModelIndex &idx, int depth) const {
     if (depth > 6 || !sourceModel())
       return false;
+    // Collapsed folders report rowCount 0 until the directory is fetched.
+    if (sourceModel()->canFetchMore(idx))
+      const_cast<QAbstractItemModel *>(sourceModel())->fetchMore(idx);
     const int rows = sourceModel()->rowCount(idx);
+    // Still loading: keep the folder so a later directoryLoaded can refilter.
+    if (rows == 0 && sourceModel()->canFetchMore(idx))
+      return true;
     for (int row = 0; row < rows; ++row) {
       const QModelIndex child = sourceModel()->index(row, 0, idx);
       if (!child.isValid())
@@ -123,6 +166,7 @@ private:
     return false;
   }
   QString m_needle;
+  QString m_pinnedRoot;
   QIcon m_folder;
   QIcon m_file;
 };
@@ -420,13 +464,47 @@ LibraryExplorerTree::LibraryExplorerTree(QWidget *parent) : QWidget(parent) {
           [this]() { refreshEmptyState(); });
   connect(m_proxy, &QAbstractItemModel::layoutChanged, this,
           [this]() { refreshEmptyState(); });
+  connect(m_model, &QFileSystemModel::directoryLoaded, this,
+          [this](const QString &) {
+            if (auto *proxy = static_cast<ExplorerFilterProxy *>(m_proxy))
+              proxy->refreshFilter();
+            rebindRootIndex();
+            if (!m_filterText.isEmpty() && m_tree)
+              m_tree->expandAll();
+            refreshEmptyState();
+          });
+}
+
+void LibraryExplorerTree::rebindRootIndex() {
+  if (!m_model || !m_tree || !m_proxy || m_rootPath.isEmpty())
+    return;
+  const QModelIndex sourceRoot = m_model->index(m_rootPath);
+  if (!sourceRoot.isValid())
+    return;
+  if (auto *proxy = static_cast<ExplorerFilterProxy *>(m_proxy))
+    proxy->setPinnedRootPath(m_rootPath);
+  const QModelIndex proxyRoot = m_proxy->mapFromSource(sourceRoot);
+  if (!proxyRoot.isValid())
+    return;
+  if (m_tree->rootIndex() != proxyRoot)
+    m_tree->setRootIndex(proxyRoot);
 }
 
 void LibraryExplorerTree::setRootPath(const QString &absolutePath) {
-  if (!m_model || !m_tree || !m_proxy)
+  if (!m_model || !m_tree || !m_proxy || absolutePath.isEmpty())
     return;
-  const QModelIndex root = m_model->setRootPath(absolutePath);
-  m_tree->setRootIndex(m_proxy->mapFromSource(root));
+  m_rootPath = QFileInfo(absolutePath).absoluteFilePath();
+  if (auto *proxy = static_cast<ExplorerFilterProxy *>(m_proxy))
+    proxy->setPinnedRootPath(m_rootPath);
+  const QModelIndex root = m_model->setRootPath(m_rootPath);
+  const QModelIndex sourceRoot =
+      root.isValid() ? root : m_model->index(m_rootPath);
+  const QModelIndex proxyRoot = m_proxy->mapFromSource(sourceRoot);
+  // An invalid root index is the filesystem root and shows a row named "/".
+  if (proxyRoot.isValid())
+    m_tree->setRootIndex(proxyRoot);
+  else
+    rebindRootIndex();
 }
 
 void LibraryExplorerTree::setAccentColor(const QColor &color) {
@@ -440,14 +518,18 @@ void LibraryExplorerTree::setFilterText(const QString &text) {
   m_filterText = text.trimmed();
   if (auto *proxy = static_cast<ExplorerFilterProxy *>(m_proxy))
     proxy->setNeedle(text);
+  rebindRootIndex();
+  if (!m_filterText.isEmpty() && m_tree)
+    m_tree->expandAll();
   refreshEmptyState();
 }
 
 void LibraryExplorerTree::refreshEmptyState() {
   if (!m_emptyLabel || !m_proxy || !m_tree)
     return;
+  rebindRootIndex();
   const QModelIndex root = m_tree->rootIndex();
-  const int rows = m_proxy->rowCount(root);
+  const int rows = root.isValid() ? m_proxy->rowCount(root) : 0;
   const bool show = !m_filterText.isEmpty() && rows == 0;
   m_emptyLabel->setVisible(show);
   if (show) {
@@ -457,6 +539,8 @@ void LibraryExplorerTree::refreshEmptyState() {
 }
 
 QString LibraryExplorerTree::rootPath() const {
+  if (!m_rootPath.isEmpty())
+    return m_rootPath;
   return m_model ? m_model->rootPath() : QString();
 }
 
